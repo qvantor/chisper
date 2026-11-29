@@ -1,0 +1,388 @@
+---
+title: 'Efectos de sintetizador: reverb, delay, chorus, compresor y EQ'
+h1: 'Efectos: distorsión, filtro, chorus, delay, compresor, reverb y EQ'
+description: 'Los siete efectos de Chisper: distorsión, filtro, chorus, delay, compresor multibanda, reverb y EQ, en cualquier orden, con Mix, presets y sincronización.'
+nav: 'Efectos'
+updated: 2026-11-30
+preset: warehouse-lead
+image: effects
+---
+
+Chisper tiene siete efectos: **Distortion**, **Filter**, **Chorus**, **Delay**, **Compressor**, **Reverb** y **EQ**.
+Procesan el sonido entero, una vez mezcladas todas las notas, uno tras otro en una cadena de efectos que puedes
+reordenar. Cada efecto tiene su propio **Mix** y sus presets, y cualquier perilla se puede modular con una envolvente,
+un LFO, un macro o la velocidad. Después del último efecto vienen **Master** y un limitador que evita que los picos
+saturen.
+
+Un preset guarda la cadena entera: qué efectos hay en ella, su orden y cada perilla. Los efectos convierten la señal
+seca del oscilador en un sonido terminado: la aspereza de un bajo, la anchura de un pad, los ecos y el espacio
+alrededor de un lead.
+
+## ¿Dónde están los efectos?
+
+Pulsa **FX** en la cabecera (los botones **OSC | FX**) y la fila de arriba pasa de los controles de los osciladores a
+los efectos; **OSC** la devuelve a los osciladores. Las envolventes, los LFO y los macros de la fila de abajo se quedan
+donde están. En un teléfono, **FX** es una de las pantallas de la cabecera, junto a **OSC** y **CLIP**.
+
+<Figure name='effects' alt='La pantalla FX de Chisper: a la izquierda la lista de los siete efectos con Distortion, Delay y Reverb encendidos, a la derecha sus paneles con sus perillas, gráficos, presets y Mix'>
+
+La lista de efectos a la izquierda y los paneles de los efectos de la cadena a la derecha, con el preset *Warehouse
+Lead*.
+
+</Figure>
+
+- **Effects** (a la izquierda): los siete, cada uno con una luz, un icono y su nombre. Una luz encendida y una fila
+  blanca indican que el efecto está en la cadena.
+- Los paneles (a la derecha): uno por cada efecto de la cadena actual, en el orden de la cadena. Cada panel tiene una
+  barra de título (una casilla que lo activa o desactiva y el nombre, con los presets a la derecha) y sus perillas en
+  grupos; el último grupo, **Out**, termina con **Mix**.
+- Con la cadena vacía, a la derecha aparece *Turn on an effect in the list*.
+
+## ¿Cómo añado, desactivo y reordeno los efectos?
+
+| Gesto | Qué hace |
+|---|---|
+| Clic en una fila de la lista | Añade el efecto a la cadena o lo quita |
+| Arrastrar una fila hacia arriba o hacia abajo | Mueve el efecto en la cadena (los puntos a la derecha de una fila indican que se puede arrastrar) |
+| Clic en la barra de título de un panel | Activa o desactiva el efecto sin quitarlo de la cadena |
+| ◀ ▶ o el nombre a la derecha de la barra de título | Carga un preset del efecto |
+| Clic derecho en una perilla (en una pantalla táctil, mantenerla pulsada) | Abre el menú de la perilla: sus rutas de modulación, **Default** y **MIDI Learn** |
+
+El orden de la lista es el flujo de la señal: el primer efecto procesa las notas y cada uno de los siguientes procesa
+la salida del anterior. Por defecto, el orden es **Distortion**, **Filter**, **Chorus**, **Delay**,
+**Compressor**, **Reverb**, **EQ**: el filtro da forma a la señal distorsionada y los ecos entran en la reverb. Pon
+**Reverb** antes de **Delay** y cada eco repite la sala; pon **Compressor** el primero e iguala las notas antes de que
+lleguen a la distorsión.
+
+Un efecto desactivado en su barra de título sigue en la cadena con las perillas en gris, así que puedes comparar el
+sonido con él y sin él. Un efecto que quitas de la cadena conserva sus ajustes, y el preset también los guarda: están
+listos la próxima vez que lo añadas.
+
+## Mix, presets y sincronización con el tempo
+
+**Mix** (en **Out**, el último grupo de cada panel) fija el balance entre la señal seca y la procesada (dry/wet):
+cuánto oyes de la señal procesada frente a la señal seca que entra, de 0 a 100 %. En 0 % solo oyes la señal seca (solo
+sigue contando el **Level** del **Filter**).
+
+| Efecto | Mix por defecto | Qué hace Mix |
+|---|---|---|
+| Distortion | 100 % | Mezcla la señal distorsionada con la limpia |
+| Filter | 100 % | Mezcla la señal filtrada con la que no lo está |
+| Chorus | 50 % | Mezcla las copias moduladas con la señal seca |
+| Delay | 30 % | Mezcla los ecos con la señal seca; hasta el 50 % la señal seca se mantiene casi a nivel completo |
+| Compressor | 100 % | Mezcla la señal comprimida con la que no lo está (compresión en paralelo) |
+| Reverb | 30 % | Mezcla la reverb con la señal seca |
+| EQ | 100 % | Déjalo en 100 %: por debajo, la señal seca que vuelve a mezclarse puede cancelar algunas frecuencias (el EQ desplaza su fase) |
+
+Los presets de un efecto están a la derecha de su barra de título: ◀ y ▶ los recorren y un clic en el nombre abre la
+lista. Un preset fija las perillas y el **Mix** de ese efecto y nada más. El primero, *Default*, es el efecto tal como
+está la primera vez que lo añades. Cuando los ajustes actuales no coinciden con ningún preset, el nombre dice *Custom*;
+desde ahí ▶ va al primer preset y ◀ al último.
+
+**BPM.** Dos perillas pueden seguir el tempo: **Time** del delay y **Rate** del chorus. El botón **BPM** que tiene cada
+una al lado pasa la perilla de milisegundos o hercios a valores de nota al tempo del piano roll. El botón de tresillo
+y el de puntillo, bajo **BPM**, añaden a los pasos de la perilla los tresillos (⅔ de la duración, 1/8T) y las notas con
+puntillo (1,5 veces más largas, 1/8D): enciende uno y gira la perilla hasta uno de los pasos nuevos. Al encender
+**BPM** se elige el valor de nota más cercano. Al apagarlo se conserva el tiempo, hasta 1 s en el delay (el **Time** más
+largo de la perilla). Un preset con un efecto en **BPM** muestra el icono *Tempo-sync* en la lista de presets.
+
+## Modular los efectos y MIDI Learn
+
+Todas las perillas de los efectos, **Mix** incluido, admiten rutas de modulación: arrastra sobre ellas la pestaña de
+una envolvente, un LFO, un macro o VELO ([Modulación](/es/manual/modulacion-envolventes-lfo/)). Los interruptores no se
+pueden modular: los modos, los tipos, **Era**, los botones del tempo y el botón de paso alto del chorus. Mantén una
+pestaña arrastrada un momento sobre **FX** en la cabecera y el sintetizador cambia a los efectos.
+
+Un LFO sigue moviendo las perillas sin ninguna nota pulsada, y un macro las mueve en cualquier momento: un LFO lento en
+**Cutoff** del filtro barre un pad, y un macro en el **Mix** de la reverb lanza un lead a la sala.
+
+<Note>
+
+Los efectos procesan la mezcla de todas las notas, así que una envolvente o VELO en una de sus perillas sigue la
+última nota que tocaste. Una ruta solo funciona mientras su efecto está en la cadena y activado.
+
+</Note>
+
+**MIDI Learn** asigna cualquier perilla, modo, tipo o botón de un efecto, y la casilla de su barra de título, a un
+control de tu controlador MIDI: haz clic derecho en él ([Teclados y dispositivos MIDI](/es/manual/teclado-midi/)).
+
+## Distortion: soft clip y hard clip
+
+La distorsión lleva la señal a una curva que redondea o recorta sus picos. Así le añade armónicos: el sonido se vuelve
+más brillante, más denso y más áspero. El gráfico muestra la curva: el nivel de entrada en el eje
+horizontal, el de salida en el vertical, y la diagonal fina es la señal limpia.
+
+| Perilla | Rango | Por defecto | Qué hace |
+|---|---|---|---|
+| Mode | Soft clip, Hard clip | Soft clip | **Soft clip** redondea los picos para un sonido más cálido; **Hard clip** los corta en plano para uno más áspero |
+| Drive | de 0 a +12 dB | +8 dB | Con cuánta fuerza entra la señal en la curva |
+| Tone | de 500 Hz a 20 kHz | Open | Un filtro paso bajo después de la curva; bájalo para una distorsión más oscura |
+| Level | de −24 a +12 dB | 0 dB | Nivel de salida; en 0 dB una nota suena más o menos igual de fuerte que sin la distorsión |
+
+Haz clic en el selector **Mode** (o en sus ◀ ▶) para cambiar de modo. Presets: *Warm*, *Overdrive*, *Crunch*, *Fuzz*,
+*Parallel grit*, *Lo-fi*.
+
+## Filter: un filtro sobre todo el sonido
+
+El efecto **Filter** (el filtro FX) procesa toda la mezcla, después de las notas. El **Filter** de la fila de arriba (el
+filtro de voz) procesa cada voz: cada nota tiene su propio filtro, que su envolvente puede abrir en cada tecla. El
+filtro FX barre todo a la vez: un acorde, sus ecos, un riser entero. Tiene los tipos del filtro de voz, salvo los EQ y
+los Biquad, y funcionan igual.
+
+<Figure name='fx-filter' alt='El efecto Filter de Chisper con su preset Squelch: los cuatro botones de categoría, el tipo Ladder 24, la respuesta con un pico resonante en 900 Hz y las perillas Cutoff, Res, Drive, Fat, Pan, Level y Mix'>
+
+El preset *Squelch*: un **Ladder 24** resonante y saturado en 900 Hz.
+
+</Figure>
+
+**Tipos.** Cuatro botones eligen una categoría: **Low Pass** (corta los agudos por encima de la frecuencia de corte),
+**High Pass** (corta los graves por debajo), **Band Pass** (deja una banda alrededor) y **Notch & Peak** (corta una
+banda estrecha en la frecuencia de corte, o la realza). El nombre debajo recorre los tipos de la categoría con ◀ ▶, y
+un clic en él abre la lista completa: de **Ladder 6** a **Ladder 24**, de **Low 6** a **Low 24**, de **High 6** a
+**High 24**, **Band 12** y **24**, **Notch 12** y **24**, **Peak 12** y **24**. El número es la pendiente en dB por
+octava: cuanto más alto, más empinado el corte. Un filtro recién añadido es un **Ladder 6** en 425 Hz.
+
+**La pantalla** dibuja la respuesta del filtro. Arrastra su punto en horizontal para ajustar **Cutoff** y en vertical
+para **Res**; la rueda del ratón sobre él cambia **Res** y un doble clic devuelve **Res** a 0.
+
+| Perilla | Rango | Por defecto | Qué hace |
+|---|---|---|---|
+| Cutoff | de 8 Hz a 22,1 kHz | 425 Hz | La frecuencia donde corta el filtro |
+| Res | de 0 a 100 % | 0 % | Un pico resonante en la frecuencia de corte, hasta un silbido arriba del todo (no en Low 6 ni en High 6) |
+| Drive | de 0 a 100 % | 0 % | Satura la señal antes del filtro: más gruesa y más sucia |
+| Fat | de 0 a 100 % | 0 % | Satura más el filtro cuanto más sube **Res**: una resonancia más gorda y saturada (no en Low 6, High 6 ni los Notch) |
+| Pan | de 0 a 100 % | C (50 %) | Separa las frecuencias de corte de los canales izquierdo y derecho, para un filtro con más anchura estéreo |
+| Level | de −∞ a +12 dB | 0 dB | Nivel de salida del efecto, tanto de la señal filtrada como de la seca |
+
+Presets: *Warm Ladder*, *Dark*, *Low Cut*, *Radio*, *Squelch*, *Wide*.
+
+## Chorus: anchura para pads y supersaws
+
+Un chorus reproduce copias retardadas de la señal de entrada, unos milisegundos más tarde. El de Chisper hace cuatro
+copias (dos por canal), y un LFO mueve despacio sus retardos arriba y abajo. Las copias se desafinan un poco frente a
+la señal seca, y el sonido se vuelve ancho y ondulante. Es el sonido de las string machines, de los pads anchos y de
+los teclados clásicos de los 80; con retardos cortos y mucho **Feedback** se convierte en un flanger.
+
+<Figure name='fx-chorus' alt='El efecto Chorus de Chisper con su preset Wide mientras suena un acorde: las perillas Rate y Depth, la pantalla de los cuatro taps moviéndose en sus carriles L y R, y las perillas Delay 1, Delay 2, Feedback, Cutoff, Level y Mix'>
+
+El preset *Wide* mientras suena un acorde: cada tap se mueve a lo largo de su barra.
+
+</Figure>
+
+**La pantalla** tiene un carril por cada copia (un tap): dos para el canal izquierdo (**L**) y dos para el canal
+derecho (**R**). Cada tap se mueve a lo largo de una barra, de su retardo a su retardo más **Depth**, con una estela
+corta detrás. Los puntos pequeños a su derecha son sus repeticiones por la realimentación, a dos, tres y más veces su
+retardo. El resplandor detrás de los carriles muestra el filtro: pasa de violeta a cian al subir **Cutoff**, en el
+centro con un paso bajo y en los bordes con un paso alto. Arrastra el inicio de una barra para fijar **Delay 1** o
+**Delay 2**, y su final para fijar **Depth**.
+
+| Perilla | Rango | Por defecto | Qué hace |
+|---|---|---|---|
+| Rate | de 0 a 20 Hz | 0,078 Hz | La rapidez del LFO: lo rápido que se mueven los taps (en **BPM**: un ciclo cada 8 compases hasta cada 1/32; hasta 8 bar D con el botón de puntillo y hasta 1/32T con el de tresillo) |
+| Depth | de 0 a 62,5 ms | 62,5 ms | Cuánto mueve el LFO el retardo de cada tap |
+| Delay 1, Delay 2 | de 0 a 20 ms | 5 ms, 0 ms | El retardo más corto de cada tap: un tap de cada canal empieza en **Delay 1**, el otro en **Delay 2** |
+| Feedback | de 0 a 95 % | 10 % | Devuelve cada tap a sí mismo: de un chorus más rico a un flanger que resuena |
+| Cutoff | de 20 Hz a 20 kHz | 1 kHz | Un filtro solo sobre la señal del chorus: corta los agudos, o los graves con el botón de paso alto de al lado encendido |
+| Level | de −∞ a +12 dB | 0 dB | Nivel de la señal del chorus; la señal seca no cambia |
+
+Con el botón de paso alto encendido, los graves se quedan limpios y en el centro y solo los agudos se abren por el
+campo estéreo: funciona bien en un bajo. Presets: *Subtle*, *Wide*, *Ensemble*, *Flange*, *Warble*, *Dark*, *Air*,
+*Tempo sweep* (un barrido de dos compases en **BPM**).
+
+## Delay: ecos, ping-pong y sincronización con el tempo
+
+Un delay reproduce la señal de entrada al cabo de **Time**, y luego otra vez y otra, cada eco más bajo que el anterior
+según **Feedback**. Cada eco pasa por un filtro de banda, así que los ecos pierden poco a poco graves y agudos a medida
+que se repiten, como un eco de cinta.
+
+| Perilla | Rango | Por defecto | Qué hace |
+|---|---|---|---|
+| Mode | Normal, Ping-pong | Normal | **Normal**: cada canal repite su propia señal. **Ping-pong**: la entrada se suma a mono y sus ecos alternan entre izquierda y derecha |
+| Pan | de L 50 ms a R 50 ms | 0 ms | Desfase estéreo: retrasa los ecos de un canal frente al otro, hasta 50 ms, y parecen llegar del lado que muestra la perilla (L o R) |
+| Time | de 10 ms a 1 s | 200 ms | El intervalo entre ecos sucesivos (en **BPM**: de 1/64 a 1 compás; desde 1/64T con el botón de tresillo y hasta 1 bar D con el de puntillo; 4 s como máximo) |
+| Feedback | de 0 a 90 % | 50 % | Cuánto de cada eco vuelve a entrar en el delay: más alto, más repeticiones |
+| Freq | de 50 Hz a 17 kHz | 1 kHz | La frecuencia central del filtro de banda de los ecos |
+| Q | de 0,01 a 3 | 0,01 | El ancho de la banda: más alto, una banda más estrecha y ecos más finos y resonantes |
+
+El gráfico junto a **Freq** y **Q** dibuja la banda. Girar **Time** mientras suenan ecos hace subir o bajar su altura,
+como en un delay de cinta. Con un **Time** de pocos milisegundos, sin realimentación y **Pan** hacia un lado, el delay
+simplemente ensancha el sonido: es el preset *Stereo widener*.
+
+Para que los ecos se queden detrás del sonido, empieza con **Feedback** en 30–50 % y **Mix** en 20–30 %. Ten cuidado
+cerca del máximo de **Feedback**: los ecos suenan mucho tiempo y se acumulan bajo las notas siguientes.
+
+Presets: *Slapback*, *Stereo widener*, *Digital echo*, *Ping-pong 250ms*, *Echo 375ms*, *Echo 500ms*, *Wide
+ping-pong*, *Tape echo*, *Dub*, *Ambient wash*, *Lo-fi*, *Metallic comb*, y dos en **BPM**: *Dotted 1/8* y
+*Ping-pong 1/4*.
+
+## Compressor: una banda o tres (OTT)
+
+Un compresor baja las partes fuertes de la señal, y así su nivel se vuelve más parejo: las notas se asientan juntas, un
+pluck conserva su cuerpo y un bajo se mantiene firme. **Mode** cambia entre una banda (**Single**) y tres bandas
+(**Multiband**).
+
+<Figure name='fx-compressor' alt='El efecto Compressor de Chisper en Multiband con su preset OTT: las frecuencias de cruce High y Low, las tres bandas con sus ganancias H, M y L de unos +10, +6 y +10 dB, y las perillas Thresh, Ratio, Below, Release, Gain, Level y Mix'>
+
+El preset *OTT*: tres bandas, cada una comprimida por encima de su umbral y levantada por debajo.
+
+</Figure>
+
+**Single** comprime toda la señal a la vez. Su pantalla dibuja el nivel de salida frente al nivel de entrada, con un
+punto blanco que marca el nivel actual y la reducción de ganancia como una barra a lo largo de la parte de arriba.
+
+**Multiband** divide la señal en graves, medios y agudos y comprime cada banda por separado, así que un bajo fuerte ya
+no hunde los agudos. **Below** levanta además las partes suaves de cada banda (compresión ascendente): las colas, el
+ruido y el aire de un sonido suben, y todo suena denso y cercano. Es el sonido del preset *OTT*. Su pantalla tiene las
+frecuencias hacia arriba y una fila por banda:
+
+- **Low** y **High** (a la izquierda): las dos frecuencias de cruce. **Low** es donde acaba la banda grave y empieza
+  la media, **High** donde acaba la media y empieza la aguda. Arrástralas, o arrastra sus líneas en la pantalla hacia
+  arriba y hacia abajo.
+- **H**, **M** y **L** (a la derecha): el nivel de salida de cada banda después de la compresión, de −24 a +24 dB.
+  Arrástralos, o arrastra en horizontal el punto de una banda.
+- Mientras suena algo, una barra muestra qué le pasa a cada banda: hacia la izquierda se comprime, hacia la derecha se
+  levanta.
+
+| Perilla | Rango | Por defecto | Qué hace |
+|---|---|---|---|
+| Thresh | de +1,4 a −118,6 dB | −16,7 dB | El nivel por encima del cual la señal se comprime; gírala a la derecha para bajarlo y comprimir más (en el extremo izquierdo no se comprime casi nada) |
+| Ratio | de 1:1 a 30:1 | 4:1 | Con cuánta fuerza: a 4:1, una señal 4 dB por encima del umbral sale 1 dB por encima |
+| Attack | de 0,1 ms a 1 s | 90 ms | Solo en **Single**: lo rápido que reacciona (un ataque lento deja pasar el inicio de una nota) |
+| Below | de 0 a 100 % | 0 % | Solo en **Multiband**, en lugar de **Attack**: cuánto se levantan las partes suaves |
+| Release | de 0,1 ms a 1 s | 90 ms | Lo rápido que suelta |
+| Gain | de 0 a +30,1 dB | 0 dB | Ganancia de compensación: devuelve el nivel a la señal comprimida |
+| Level | de −∞ a +12 dB | 0 dB | Nivel de salida de la señal comprimida |
+
+En **Multiband**, **Thresh** muestra los umbrales de las tres bandas (−32,4 / −28,8 / −34,1 dB por defecto), y la única
+perilla los mueve juntos.
+
+En **Single**, empieza con **Ratio** entre 2:1 y 4:1 y gira **Thresh** a la derecha hasta que la barra de arriba
+muestre unos pocos dB de reducción en las notas más fuertes. Después recupera el nivel con **Gain**, con cuidado:
+suelen bastar unos pocos dB, y +30 dB es mucho. Presets: *Glue*, *Tight*, *Parallel*, *OTT*, *OTT 50%*, *Multiband
+glue*.
+
+## Reverb: salas, placas y halls
+
+Una reverb sitúa el sonido en un espacio: las primeras reflexiones de las paredes y, después, una cola que se apaga.
+Una reverb corta y discreta pone un sonido en una sala; una larga convierte unas pocas notas en un fondo ambiental.
+
+| Perilla | Rango | Por defecto | Qué hace |
+|---|---|---|---|
+| Era | Now, 80s, 70s | 80s | El carácter de las reverbs de cada época: **Now** es limpia y de rango completo, **80s** más oscura, **70s** aún más oscura y cálida |
+| Low cut | de 20 Hz a 1 kHz | 20 Hz | Quita los graves de la señal que entra en la reverb, así que un bajo se queda limpio |
+| Predelay | de 0 a 300 ms | 20 ms | El retardo entre la señal seca y el inicio de la reverb: la señal seca se queda delante de la sala |
+| Size | de 0 a 100 % | 50 % | El tamaño de la sala: de una habitación pequeña a un hall cuya cola empieza tarde |
+| Decay | de 0,1 a 20 s | 2 s | Cuánto suena la cola |
+| Hi damp | de 500 Hz a 20 kHz | 6 kHz | Por encima de esta frecuencia la cola se apaga antes: bájalo para una sala más oscura |
+| Bass | de ×0,25 a ×4 | ×1 | Cuánto suenan los graves en relación con el resto de la cola |
+| ER | de 0 a 100 % | 50 % | Nivel de las primeras reflexiones en relación con la cola |
+| Sep | de 0 a 200 % | 100 % | Anchura estéreo: 0 es mono, 100 natural, 200 extra ancha |
+| Mod | de 0 a 100 % | 20 % | Modula despacio la cola para evitar un timbre metálico |
+
+**ER**, **Sep** y **Mod** son faders del grupo **Levels**. El gráfico junto a **Decay** dibuja cuánto suena cada
+frecuencia; sigue a **Size**, **Decay**, **Hi damp** y **Bass**.
+
+Para una sala detrás de un lead, empieza con **Mix** en 15–30 % y **Predelay** en 20–40 ms; un pad admite más **Mix**.
+Si los graves se embarran, sube **Low cut** a 200–300 Hz.
+
+Presets: *Small room*, *Medium room*, *Bright room*, *Dark chamber*, *Plate*, *Vintage plate*, *Vocal plate*,
+*Large hall*, *Cathedral*, *Lush modulated*, *Ambient wash*.
+
+## EQ: dos bandas
+
+Un EQ (ecualizador) sube o baja partes del espectro: el barro bajo un pad, los medios de un bajo, el aire encima de un
+lead. El EQ de Chisper tiene dos bandas.
+
+<Figure name='fx-eq' alt='El efecto EQ de Chisper con su preset Mid Scoop: la banda 1 un Peak, la curva de la pantalla con un valle en 700 Hz, la banda 2 un High shelf, las perillas Freq, Q y Gain de cada banda, Level y Mix'>
+
+El preset *Mid Scoop*: la banda 1 es un **Peak** que baja 8 dB en 700 Hz.
+
+</Figure>
+
+- **Band 1**: **Low shelf** (un estante: sube o baja todo lo que hay por debajo de **Freq**), **Peak** (una campana
+  alrededor de **Freq**) o **Low cut** (un paso alto: quita los graves por debajo de **Freq**).
+- **Band 2**: **High shelf** (todo lo que hay por encima de **Freq**), **Peak** o **High cut** (un paso bajo: quita
+  los agudos por encima de **Freq**).
+
+Haz clic en el tipo de una banda (o en sus ◀ ▶) para cambiarlo. Cada banda tiene **Freq** (de 22 Hz a 20 kHz; 210 Hz y
+2 kHz por defecto), **Q** (de 0 a 100 %, 60 % por defecto: lo estrecha que es una campana, lo empinado que es un
+estante; en un paso alto o bajo, la resonancia: al subirla crece un pico resonante en **Freq**) y **Gain** (de −24 a
++24 dB, 0 dB por defecto; un paso alto o bajo no tiene). Un EQ recién añadido no cambia nada: los dos estantes están en
+0 dB.
+
+**La pantalla** dibuja la curva de cada banda en su color y las dos combinadas. Arrastra el punto de una banda en
+horizontal para **Freq** y en vertical para **Gain** (para **Q** en un paso alto o bajo), o gira la rueda del ratón
+sobre él para **Q**; un doble clic devuelve **Gain** (en un paso alto o bajo, **Q**) a su valor por defecto.
+
+Presets: *Low Cut*, *Air*, *Mid Scoop*, *Telephone*.
+
+## Presets, cambio de sonido y exportación WAV
+
+- Un preset guarda el orden de la cadena y, de cada efecto, si está en la cadena y activado, su **Mix** y cada
+  perilla.
+- Abrir otro preset corta las colas del anterior: ningún eco ni reverb del último sonido suena dentro del siguiente.
+- Un clip exportado como WAV incluye los efectos; **Clip + tail** conserva los ecos y la reverb después de la última
+  nota ([Primeros pasos](/es/manual/primeros-pasos/)).
+- **Master** (en la cabecera, de −40 a +12 dB) va después de todos los efectos, seguido de un limitador que evita que
+  los picos saturen.
+
+<Tip>
+
+Una distorsión fuerte o *OTT* pueden llegar al limitador. Baja el **Level** del efecto en vez de **Master**: un preset
+guarda **Level**, pero no **Master**, así que el sonido se queda por debajo del limitador para cualquiera que lo abra.
+
+</Tip>
+
+## Cuatro ejercicios
+
+<Try title='Ecos a tempo: un delay ping-pong con puntillo' preset='supersaw-lead'>
+
+1. Carga *Init* (la flecha circular junto al nombre del preset) y pulsa **FX** en la cabecera.
+2. Haz clic en **Delay** en la lista. Se abre su panel con el delay activado.
+3. Pon **Mode** en **Ping-pong** y enciende **BPM**; después enciende el botón de puntillo (bajo **BPM**) y gira
+   **Time** a 1/8D.
+4. Sube **Mix** a un 40 % y toca notas cortas.
+
+Deberías oír cada nota volver desde la izquierda y luego desde la derecha, a una corchea con puntillo: el ritmo de los
+leads de trance y de pop. El preset de abajo tiene los mismos ecos **Ping-pong** fijados en milisegundos: cada 375 ms,
+una corchea con puntillo a 120 BPM.
+
+</Try>
+
+<Try title='Un chorus ancho' preset='halo-vibrato'>
+
+1. Carga *Init*, pon **Unison** del Osc 1 en 4 y mantén un acorde.
+2. Pulsa **FX** y haz clic en **Chorus** en la lista.
+3. Elige el preset *Wide* (el nombre a la derecha de su barra de título). Haz clic en su barra de título para
+   desactivar y activar el chorus y comparar.
+4. Gira **Rate** hasta unos 3 Hz: la ondulación lenta se convierte en una oscilación de la altura.
+
+Deberías oír el acorde abrirse por el campo estéreo y ondular despacio. El preset de abajo es un lead suave con un
+chorus, un delay ping-pong y una reverb.
+
+</Try>
+
+<Try title='OTT: tres bandas hacia abajo y hacia arriba' preset='synth-guitar-bass'>
+
+1. Carga *Init*, pulsa **FX** y mantén una nota.
+2. Haz clic en **Compressor** en la lista y elige el preset *OTT*.
+3. Baja **Below** a 0 y vuelve a subirlo mientras suena la nota.
+4. Prueba después el preset *OTT 50%*: lo mismo, mezclado con la señal seca.
+
+Deberías oír la nota más brillante y densa con *OTT*. Con **Below** en 0 sus agudos suaves ya no se levantan y vuelve a
+sonar más apagada. El preset de abajo es un bajo con un compresor **Multiband** que levanta sus partes suaves, además
+de una distorsión, un chorus, un EQ, un delay y una reverb.
+
+</Try>
+
+<Try title='Un barrido de filtro sobre todo el sonido'>
+
+1. Carga *Init*, pulsa **FX**, mantén un acorde y haz clic en **Filter** en la lista.
+2. Elige el preset *Warm Ladder*: un **Ladder 24** en 1,2 kHz.
+3. Arrastra la pestaña de **MACRO 1** (abajo a la izquierda) sobre **Cutoff** del filtro: la ruta se añade a +50 %.
+4. Sube despacio la perilla de **MACRO 1** y vuelve a bajarla mientras suena el acorde.
+
+Deberías oír el acorde entero abrirse y cerrarse como un solo sonido, como la subida antes de un drop. Añade **Reverb**
+y arrastra **Filter** debajo de ella en la lista: ahora la reverb también se barre.
+
+</Try>

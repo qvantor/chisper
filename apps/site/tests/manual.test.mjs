@@ -32,6 +32,7 @@ const GLOSSARY = {
   'wavetable-synthesis': ['Wave', 'Detune', 'Blend', 'Unison', 'ENV 2', 'LFO 1', 'Osc 1', 'Basic Shapes'],
   modulation: ['ENV 2', 'LFO 1', 'VELO', 'Cutoff', 'Uni', 'Bi', 'Pump', 'Retrig', 'Free', 'BPM', 'Amp'],
   wavetables: ['Wave', 'W Count', 'Size', 'Grid X', 'Audio file', 'Choose a file'],
+  effects: ['OSC | FX', 'Effects', 'Mix', 'BPM', 'Ping-pong', 'Multiband', 'Below', 'Era', 'Cutoff'],
   midi: ['Midi', 'Channel', 'Sync to MIDI Clock', 'Auto', 'Low', 'Normal', 'EXT'],
 };
 

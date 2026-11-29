@@ -9,6 +9,12 @@ export const MANUAL_PRESETS = [
     name: 'Pumping House Chords',
   },
   { slug: 'dubstep-wobble', presetId: '5148c5de-4c54-464d-8da0-82ba3d1a3f6e', name: 'Dubstep Wobble' },
+  { slug: 'halo-vibrato', presetId: 'e7e565f7-0f2b-4032-8f8a-00851debc49e', name: 'Halo Vibrato' },
+  {
+    slug: 'synth-guitar-bass',
+    presetId: '15c2cdfe-81c9-4100-8a65-f9714c979b45',
+    name: 'Synth Guitar Bass',
+  },
 ] as const;
 
 export type ManualPresetSlug = (typeof MANUAL_PRESETS)[number]['slug'];

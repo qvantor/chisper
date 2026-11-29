@@ -29,6 +29,11 @@ export const MANUAL = {
     de: '/de/anleitung/modulation-huellkurven-lfo/',
   },
   wavetables: { en: '/manual/wavetables/', es: '/es/manual/wavetables/', de: '/de/anleitung/wavetables/' },
+  effects: {
+    en: '/manual/effects-reverb-delay-chorus/',
+    es: '/es/manual/efectos-reverb-delay-chorus/',
+    de: '/de/anleitung/effekte-reverb-delay-chorus/',
+  },
   midi: {
     en: '/manual/midi-keyboard-setup/',
     es: '/es/manual/teclado-midi/',

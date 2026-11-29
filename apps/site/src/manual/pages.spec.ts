@@ -51,8 +51,9 @@ describe('the pages of the manual and of Learn', () => {
 
   it('go in the order of the nav of their section, each between the one before and after it', () => {
     expect(neighbours('getting-started')).toEqual({ prev: undefined, next: 'modulation' });
-    expect(neighbours('wavetables')).toEqual({ prev: 'modulation', next: 'midi' });
-    expect(neighbours('midi')).toEqual({ prev: 'wavetables', next: undefined });
+    expect(neighbours('wavetables')).toEqual({ prev: 'modulation', next: 'effects' });
+    expect(neighbours('effects')).toEqual({ prev: 'wavetables', next: 'midi' });
+    expect(neighbours('midi')).toEqual({ prev: 'effects', next: undefined });
     // a page of Learn has none of the manual beside it
     expect(neighbours('wavetable-synthesis')).toEqual({ prev: undefined, next: undefined });
   });

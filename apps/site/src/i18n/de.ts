@@ -108,6 +108,7 @@ export const de: Messages = {
       text: [
         'Mach den Sound im Synthesizer fertig: Distortion (Soft oder Hard Clip, mit Oversampling), ein Filter auf dem ganzen Sound (die Typen des Filters einer Stimme, mit Drive und einem Pan, der die Cutoffs des linken und des rechten Kanals auseinanderschiebt: Sweeps mit einem LFO oder einem Makro), ein Chorus (vier Stimmen, bewegt von einem LFO, der dem Tempo folgen kann: die Breite von Pads und Supersaws), ein Delay (normal oder Ping-Pong, mit Bandfilter im Feedback und Haas-Stereoversatz), ein Kompressor (ein Band oder drei Bänder, die nach unten und nach oben komprimiert werden: der dichte Sound moderner Bässe), ein algorithmischer Reverb mit 16 Delay-Lines und ein EQ mit zwei Bändern (je ein Kuhschwanz, eine Glocke oder ein Hoch- oder Tiefpass: die Tiefen aufgeräumt, die Mitten abgesenkt, Luft in den Höhen). Die Reihenfolge änderst du per Drag & Drop, jeder Effekt hat seinen Mix und eigene Presets. Ein Limiter auf dem Master verhindert Übersteuerung.',
       ],
+      more: 'Effekte: Reverb, Delay, Chorus, Kompressor, EQ',
     },
     playing: {
       h2: 'Spielen mit MIDI, Computertastatur oder Touchscreen',
