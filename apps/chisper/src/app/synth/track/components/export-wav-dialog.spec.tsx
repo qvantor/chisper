@@ -273,10 +273,10 @@ describe('Export WAV', () => {
     expect(facts()).toEqual(['2 bars 1 beat', '5.54 s', '1.1 MB']);
     choose('Sample rate', '44100');
     choose('Length', 'clip');
-    // a beat: 88 KB of samples, 6 KB of tags (the knob of its cover mostly)
+    // a beat: 88 KB of samples, 5 KB of tags (the icon of its cover mostly)
     act(() => modules.transport[1].setBpm(120));
     act(() => track[1].setLength(CLIP_PPQ));
-    expect(facts()).toEqual(['1 beat', '0.50 s', '94 KB']);
+    expect(facts()).toEqual(['1 beat', '0.50 s', '93 KB']);
   });
 
   it('its keys named in words (a number over its unit, an icon by its label)', async () => {
