@@ -1,6 +1,6 @@
 {
   "a chord through every effect, released into their tails": {
-    "sha256": "728277f7ac38398d46c05bfbfd8ac66aef68f34ca20183ffcae7356bb385e23b",
+    "sha256": "4ce9dcf614513cac8cf05ada02527592df6adb7688c0cb1f1892d00f57951c6b",
     "at": 114,
     "head": [
       1.1518653665978408e-14,
@@ -14,7 +14,7 @@
     ]
   },
   "a preset switch: the output fades, the voices end, the tails are forgotten, a new chord": {
-    "sha256": "c1f8125b0ade72e74025347a9b6df1ec9f9a3c0f3142d16c673ebd5b9cbd7a19",
+    "sha256": "c71c459c5078efe03af1363f077298686bdeb5556c9f70822d1f147d18478645",
     "at": 113,
     "head": [
       0.0008870673482306302,
@@ -28,7 +28,7 @@
     ]
   },
   "at 96 kHz without the limiter: the render of an export": {
-    "sha256": "e4ba6cc6caa96d3f2d494a2fcb2c30cfdda26e323e95ef3bb3e36f87ede597f2",
+    "sha256": "614dec0e2a20aa65d58bd03baeddf8f621b89d3c82036f9226e361935f176c01",
     "at": 2,
     "head": [
       -5.381529809723052e-15,
@@ -42,7 +42,7 @@
     ]
   },
   "no effect: a chord over the ceiling into the limiter": {
-    "sha256": "4b67916ab7bf2d54c8e7cdd2d1b8a9030f799d7b547ae57e5e665c4652f26793",
+    "sha256": "749a77d34ae3b843d79fd61897d5e58e0f727c5ecaed68c78faa982856bf7aa5",
     "at": 113,
     "head": [
       0.006458694115281105,
@@ -56,7 +56,7 @@
     ]
   },
   "the knobs of the effects follow the note and the LFOs under the voices": {
-    "sha256": "f2a4b8e831c55c5303958b859f0bfc9ef56d157d6394180ff8a96aee392d5af4",
+    "sha256": "4cb663bf9bba44e6ba5a46989b4245203cd4ad20cf1949300c4b5396218fd389",
     "at": 106,
     "head": [
       -5.578035524255419e-15,

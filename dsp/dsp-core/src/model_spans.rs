@@ -24,11 +24,17 @@ pub const REFRESH: usize = 4;
 // Res (%) from which the resonance of a model type saturates in a pass without Drive and FAT
 pub const RESONANT: f32 = 40.0;
 // The coefficients of a span whose knobs moved go to those of its knobs as a line from where the span before left
-// them, a step every REFRESH samples of a model type (every sample of a fast one: FINE), every sample of a type of a
-// BiquadFilterNode (held a span each they were a stair of SEGMENT samples: a noise over the note, more of a steeper
-// type). The knobs of a span are read at its end, a point of the routes (the last sample of a pass for its last span):
-// its line goes from those of the end of the span before to them (read at its start, the filter of a voice was a span
-// behind its knobs: the top of a pluck came 0.7 ms late, the start of the note darker). The first span of a note of the
+// them, a step every sample (held a span each they were a stair of SEGMENT samples: a noise over the note, more of a
+// steeper type): of a model type what its sections read at every sample (the gain of FAT, the taps, the steps of the
+// integrators of a plain section, the one-pole: `advance_line`; held a refresh each they were a stair of 4 samples,
+// its images of the note around fs/4 and fs/2: under the chain of a preset that lifts the highs 80 dB a line at 11 kHz
+// over its whole tail; the steps alone or the taps alone left them 45 to 50 dB over a line at every sample), what it
+// reads at a refresh a step a refresh (the gain of Drive, g, k0, a, l of a saturating section: `line_refresh`, the
+// steps of the section on their way at every sample from those of the coefficients before at the level of the
+// refresh), all of it every sample of a fast line (FINE). The knobs of a span are read at its end, a point of the
+// routes (the last sample of a pass for its last span): its line goes from those of the end of the span before to
+// them (read at its start, the filter of a voice was a span behind its knobs: the top of a pluck came 0.7 ms late, the
+// start of the note darker). The first span of a note of the
 // voice (and the first after a change of type) is a line too, from the design of its knobs at its start (`Pass::start`
 // of the voice: at once to those of its end, a span ahead of them, a fall of the cutoff from the top of an envelope lost
 // its top, its first 3 ms 3 to 23 dB further from a design at every sample), and so is the first after a retrigger of
@@ -88,11 +94,12 @@ pub fn piece_knobs<const N: usize>(from: [f64; N], to: [f64; N], s: usize, e: us
 }
 
 // A line whose cutoff goes faster than FINE octaves a sample (an eighth of an octave a span: the attack of an envelope
-// of a few ms over octaves, its pieces) steps every sample, the steps of its saturating sections too (`fine`): a step
-// every REFRESH samples of so fast a line was a stair at a quarter of the rate, its images around fs/4 and fs/2 over
-// the highs of the note (of an attack of 3 ms over 6 octaves 10 to 15 dB over the highs around them; a threshold of
-// half an octave a span left them, the slow start of a curved attack under it). Slower lines (an LFO of 4 Hz over ±1 octave
-// goes a sixtieth of an octave a span at most) step every refresh: their images are under those of the reference
+// of a few ms over octaves, its pieces) steps every sample what is read at a refresh too, the steps of its saturating
+// sections worked out at every sample (`fine`): its saturation a step every REFRESH samples of so fast a line was a
+// stair at a quarter of the rate, its images around fs/4 and fs/2 over the highs of the note (of an attack of 3 ms over
+// 6 octaves 10 to 15 dB over the highs around them; a threshold of half an octave a span left them, the slow start of a
+// curved attack under it). Slower lines (an LFO of 4 Hz over ±1 octave goes a sixtieth of an octave a span at most)
+// work their saturation out every refresh
 const FINE: f64 = 1.0 / 256.0;
 // 2^(FINE · SEGMENT): how far apart the cutoffs of a span of SEGMENT samples are on a fast line (no logarithm a span)
 const FINE_SEGMENT: f64 = 1.0905077326652577;
@@ -139,10 +146,12 @@ pub struct ModelSlot {
     fresh: bool,
     pub narrow: Option<(ModelType, [f64; 2], u32)>,
     designed: Option<DesignKey>,
-    // its span is a line (`step`), a step every sample (`fine`), 1 / its steps (its refreshes, or samples; 0: none)
+    // its span is a line (`step`), a step every sample (`fine`), 1 / its steps (its refreshes, or samples; 0: none),
+    // 1 / its samples (what a line moves at every sample: `inv_line` of LaneCoefs::steer; 0 where it has no step)
     pub ramps: bool,
     fine: bool,
     inv: f32,
+    inv_line: f32,
 }
 
 /// the state of a channel of a model type
@@ -214,8 +223,15 @@ impl ModelSlot {
         self.ramps = line;
         self.fine = line && fast(self.last[0], f, next - s);
         if line {
+            // (a span with no step, no refresh in it, holds all of it: what is read at a refresh and along the span
+            // alike, the block after takes its knobs at once; its taps along it and its saturation held were two
+            // filters)
             let count = if self.fine { next - s } else { refreshes(s, next) };
-            self.inv = if count > 0 { 1.0 / count as f32 } else { 0.0 };
+            (self.inv, self.inv_line) = if count > 0 {
+                (1.0 / count as f32, 1.0 / (next - s) as f32)
+            } else {
+                (0.0, 0.0)
+            };
         }
         if redesign {
             // (its designs and cells by the knobs it is designed by: one it is not designed by may move)
@@ -491,6 +507,8 @@ pub fn lanes_of(p: &[ModelChannel; 2], q: &[ModelChannel; 2]) -> LaneState {
                 lanes(|c| c.sat[1][2]),
             ],
         ],
+        // (none from a block to the next: its spans end with it)
+        glide: Default::default(),
     }
 }
 pub fn channels_of(state: &LaneState, half: usize) -> [ModelChannel; 2] {
@@ -512,13 +530,14 @@ pub fn channels_of(state: &LaneState, half: usize) -> [ModelChannel; 2] {
 }
 
 // the sections of a model type with the curve of Drive (Drive over 0), the gain of FAT (over 0, of a type that has
-// it: the variation of an EQ type is the gain of its band, the FAT of a one-pole or a notch a gain of 1) and the
-// saturation of the resonance: the resonance saturates under Res 40 %, without Drive and FAT, by under 0.3 dB at the
-// cutoff (a sine at full scale): the plain sections there
+// it: the variation of an EQ type is the gain of its band, the FAT of a one-pole or a notch a gain of 1; at every Var
+// of a type whose gain at DC goes on the input with it: ModelType::gain_in) and the saturation of the resonance: the
+// resonance saturates under Res 40 %, without Drive and FAT, by under 0.3 dB at the cutoff (a sine at full scale): the
+// plain sections there
 pub fn gated(ty: ModelType, drive: bool, fat: bool, resonant: bool) -> Layout {
     let layout = ty.layout();
-    let fat = fat && ty.has_fat();
-    let resonant = drive || fat || resonant;
+    let resonant = drive || (fat && ty.has_fat()) || resonant;
+    let fat = (fat || ty.gain_in()) && ty.has_fat();
     Layout {
         drive,
         fat,
@@ -530,7 +549,7 @@ pub fn gated(ty: ModelType, drive: bool, fat: bool, resonant: bool) -> Layout {
 
 // A group of REFRESH samples from a refresh on (`rows`: those of each lane) through the sections of a layout: the
 // four samples of the lanes turned into the lanes of each sample and back (no sample goes in and out lane by lane),
-// the refresh at its first one (no branch a sample); each sample the operations of `tick` alone
+// the refresh at its first one (no branch a sample); each sample the operations of `sample` alone
 #[inline(always)]
 pub fn group(
     layout: Layout,
@@ -541,15 +560,17 @@ pub fn group(
 ) -> [F32x4; 4] {
     let x = transpose(rows);
     transpose([
-        sample(layout, c, d, state, x[0], true),
-        sample(layout, c, d, state, x[1], false),
-        sample(layout, c, d, state, x[2], false),
-        sample(layout, c, d, state, x[3], false),
+        sample(layout, c, d, state, x[0], 0),
+        sample(layout, c, d, state, x[1], 1),
+        sample(layout, c, d, state, x[2], 2),
+        sample(layout, c, d, state, x[3], 3),
     ])
 }
 
-// a sample of the lanes through the sections of a layout (filter_model::tick), their coefficients a step on before
-// it at a refresh in a span that is a line (`d`: the step a refresh)
+// a sample of the lanes through the sections of a layout (filter_model::tick), the sample j after a refresh (0: a
+// refresh); in a span that is a line (`d`: its steps) their coefficients a step on before it, of what is read at a
+// refresh there (filter_model::line_refresh), of the rest at every sample (`advance_line`; the steps of a saturating
+// section on their way: `line_steps`)
 #[inline(always)]
 pub fn sample(
     layout: Layout,
@@ -557,19 +578,29 @@ pub fn sample(
     d: Option<&LaneCoefs>,
     state: &mut LaneState,
     x: F32x4,
-    refresh: bool,
+    j: usize,
 ) -> F32x4 {
-    if let (Some(d), true) = (d, refresh) {
-        c.advance(layout, d);
+    let refresh = j == 0;
+    match d {
+        Some(d) => {
+            if refresh {
+                filter_model::line_refresh(layout, c, d, state);
+            } else {
+                filter_model::line_steps(layout, state);
+            }
+            c.advance_line(layout, d);
+            filter_model::tick(layout, c, state, x, false)
+        }
+        None => filter_model::tick(layout, c, state, x, refresh),
     }
-    filter_model::tick(layout, c, state, x, refresh)
 }
 const _: () = assert!(REFRESH == 4);
 
-/// A sample of the lanes of a span some lanes of which step every sample (`fine`, FINE): their coefficients a step on
-/// before it, `d` at a refresh, `every` at the others (-0 of the lanes that step every refresh: x + -0 is x bit for
-/// bit), the steps of their saturating sections worked out at every sample (of the others at a refresh): each lane the
-/// operations `sample` does of its own
+/// A sample of the lanes of a span some lanes of which step every sample (`fine`, FINE): what is read at a refresh a
+/// step on, `d` at a refresh, `every` at the others (-0 of the lanes that step every refresh: x + -0 is x bit for
+/// bit), the steps of their saturating sections worked out at every sample (of the others on their way from a
+/// refresh: `line_refresh`); the rest a step `d` at every sample in every lane: each lane the operations `sample` does
+/// of its own (the sample j after a refresh)
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub fn fine_sample(
@@ -580,22 +611,25 @@ pub fn fine_sample(
     fine: U32x4,
     state: &mut LaneState,
     x: F32x4,
-    refresh: bool,
+    j: usize,
 ) -> F32x4 {
-    if refresh {
-        c.advance(layout, d);
-        return filter_model::tick(layout, c, state, x, true);
+    if j == 0 {
+        filter_model::line_refresh(layout, c, d, state);
+    } else {
+        c.advance_ends(layout, every);
+        filter_model::line_steps(layout, state);
     }
-    c.advance(layout, every);
     filter_model::refresh_steps(layout, c, state, fine);
+    c.advance_line(layout, d);
     filter_model::tick(layout, c, state, x, false)
 }
 
 // (the spans of a pass that starts at 0 start at a refresh)
 const _: () = assert!(SEGMENT.is_multiple_of(REFRESH));
 
-/// the coefficients of the lanes over a span (`take_spans`): those of their knobs, still; lines, a step every
-/// refresh; lines some lanes of which step every sample (`Fine`: those lanes, FINE)
+/// the coefficients of the lanes over a span (`take_spans`): those of their knobs, still; lines, what is read at a
+/// refresh a step every refresh, the rest a step every sample; lines some lanes of which step all of it every sample
+/// (`Fine`: those lanes, FINE)
 #[derive(Clone, Copy)]
 pub enum Line {
     Still,
@@ -613,12 +647,16 @@ impl Line {
 // The coefficients `c` of the lanes of two voices for the samples from here on, where the span of each one that
 // `stepped` starts, and whether a span of theirs is a line. None is: those of their knobs, as they were held before
 // the lines. One is: a voice whose span is a line goes on from where its coefficients are (`c`; before the first
-// span of a pass those of the block before: `before`), a step `d` a refresh to those of its knobs (LaneCoefs::steer);
-// another that stepped has those of its knobs, still; one that did not goes on along its line (one function for a
-// voice alone, a pair and the pairs of a group: in each of them it would be a fifth of the core). A line that steps
-// every sample (FINE) has its step in `every` too, the step at the samples between the refreshes; `every` None: no
-// lane's line does (the others' are -0 there)
+// span of a pass those of the block before: `before`), a step `d` a sample to those of its knobs, of what is read at a
+// refresh a step a refresh (LaneCoefs::steer); another that stepped has those of its knobs, still; one that did not
+// goes on along its line (one function for a voice alone, a pair and the pairs of a group: in each of them it would be
+// a fifth of the core). A line that steps every sample (FINE) has its step in `every` too, the step at the samples
+// between the refreshes; `every` None: no lane's line does (the others' are -0 there). The steps of the saturating
+// sections of a voice whose span is a line go on their way from the last refresh of the span before up to the first
+// of its own (a span that starts between two: a note that starts there); of one that stepped onto no line they stay
+// (`glide` 0 in `state`: alone it runs no line, next to one its samples up to its first refresh hold them too)
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 pub fn take_spans<const MIXED: bool>(
     layout: Layout,
     c: &mut LaneCoefs,
@@ -627,25 +665,42 @@ pub fn take_spans<const MIXED: bool>(
     slots: [&ModelSlot; 2],
     ramps: [bool; 2],
     stepped: [bool; 2],
+    state: &mut LaneState,
 ) -> Line {
     let to = lanes_of_coefs::<MIXED>(slots);
     let halves_of = |two: [bool; 2]| if MIXED { mixed_of(two) } else { halves_of(two) };
+    let jumps = [stepped[0] && !ramps[0], stepped[1] && !ramps[1]];
+    if jumps[0] || jumps[1] {
+        let (none, mask) = (F32x4::splat(0.0), halves_of(jumps));
+        state.glide = state.glide.map(|row| row.map(|g| none.or_else(mask, g)));
+    }
     if !ramps[0] && !ramps[1] {
         // (still: next to lanes that are on a line, a pair of a group, they step by nothing)
         (*c, *d, *every) = (to, LaneCoefs::still(), None);
         return Line::Still;
     }
-    let jumps = [stepped[0] && !ramps[0], stepped[1] && !ramps[1]];
     if jumps[0] || jumps[1] {
         *c = to.pick(c, halves_of(jumps));
     }
     let ramping = [stepped[0] && ramps[0], stepped[1] && ramps[1]];
-    let inv = if MIXED {
-        F32x4::new(slots[0].inv, slots[1].inv, slots[0].inv, slots[1].inv)
-    } else {
-        F32x4::new(slots[0].inv, slots[0].inv, slots[1].inv, slots[1].inv)
+    let lanes = |of: fn(&ModelSlot) -> f32| {
+        let [p, q] = slots.map(of);
+        if MIXED {
+            F32x4::new(p, q, p, q)
+        } else {
+            F32x4::new(p, p, q, q)
+        }
     };
-    c.steer(d, &to, layout, inv, halves_of(ramping), halves_of(stepped));
+    let (inv, inv_line) = (lanes(|slot| slot.inv), lanes(|slot| slot.inv_line));
+    c.steer(
+        d,
+        &to,
+        layout,
+        inv,
+        inv_line,
+        halves_of(ramping),
+        halves_of(stepped),
+    );
     let fine = [ramps[0] && slots[0].fine, ramps[1] && slots[1].fine];
     if !fine[0] && !fine[1] {
         *every = None;
@@ -655,7 +710,15 @@ pub fn take_spans<const MIXED: bool>(
     // `steer` gives `d` again, its coefficients read at the ends as they are already)
     let fining = [ramping[0] && fine[0], ramping[1] && fine[1]];
     let steps = every.get_or_insert_with(LaneCoefs::still);
-    c.steer(steps, &to, layout, inv, halves_of(fining), halves_of(stepped));
+    c.steer(
+        steps,
+        &to,
+        layout,
+        inv,
+        inv_line,
+        halves_of(fining),
+        halves_of(stepped),
+    );
     Line::Fine(halves_of(fine))
 }
 
@@ -672,9 +735,10 @@ pub fn spans<const MIXED: bool>(
     ramps: [bool; 2],
     moving: bool,
     stepped: [bool; 2],
+    state: &mut LaneState,
 ) -> Line {
     if moving {
-        return take_spans::<MIXED>(layout, c, d, every, slots, ramps, stepped);
+        return take_spans::<MIXED>(layout, c, d, every, slots, ramps, stepped, state);
     }
     *c = lanes_of_coefs::<MIXED>(slots);
     Line::Still
@@ -736,7 +800,8 @@ pub fn model_span(
     end_span(layout, c, lanes, last);
 }
 
-/// the same of a span that is a line: its coefficients from `c` on, a step `d` a refresh
+/// the same of a span that is a line: its coefficients from `c` on, a step `d` a sample (of what is read at a refresh a
+/// step a refresh: `sample`)
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 pub fn model_line(
@@ -752,14 +817,15 @@ pub fn model_line(
     line_samples(layout, c, d, lanes, a, b, left, right);
 }
 
-// whether the sections of a layout are the plain ones: no curve of Drive, no FAT, no saturation (the clip of a
-// ladder is of its saturation: none without it)
+// whether the sections of a layout are the plain ones: no curve of Drive, no saturation (the clip of a ladder is of
+// its saturation: none without it); FAT, a gain on the input alone, they may have (the gain at DC of a lowpass with
+// it at every Var)
 pub fn plain(layout: Layout) -> bool {
-    !(layout.drive || layout.fat || layout.sat || layout.sat2)
+    !(layout.drive || layout.sat || layout.sat2)
 }
 
-// `model_line` of plain sections (`plain`: the types of Normal under Res 40 % without Drive and FAT, the EQ types), the
-// same operations: a loop without the coefficients and the state of the others (with them a span keeps more than
+// `model_line` of plain sections (`plain`: the types of Normal under Res 40 % without Drive and FAT, the EQ types; the
+// gain of FAT they may have, the gain at DC of a lowpass on its input at every Var), the same operations: a loop without the coefficients and the state of the others (with them a span keeps more than
 // the registers hold)
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -773,10 +839,9 @@ fn model_line_plain(
     left: &mut [f32],
     right: &mut [f32],
 ) {
-    // (what a plain layout has not, written out: its loop is compiled without the rest)
+    // (what a plain layout has not, written out: its loop is compiled without the rest; FAT as the layout has it)
     let layout = Layout {
         drive: false,
-        fat: false,
         sat: false,
         sat2: false,
         clip: false,
@@ -817,15 +882,7 @@ fn line_samples(
             continue;
         }
         let x = F32x4::new(left[i], right[i], left[i], right[i]);
-        let y = sample(
-            layout,
-            &mut now,
-            Some(d),
-            &mut state,
-            x,
-            i.is_multiple_of(REFRESH),
-        )
-        .lanes();
+        let y = sample(layout, &mut now, Some(d), &mut state, x, i % REFRESH).lanes();
         left[i] = y[0];
         right[i] = y[1];
         i += 1;
@@ -853,7 +910,8 @@ pub fn halves_of([p, q]: [bool; 2]) -> U32x4 {
 }
 
 /// the samples s..e of a stereo signal through the sections of a layout, the span a line (`line`: from `c` on, a step
-/// `d` a refresh, of the lanes that step every sample `d` and `every`) or still
+/// `d` a sample, of what is read at a refresh a step `d` a refresh, of the lanes that step all of it every sample `d`
+/// and `every`) or still
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub fn run_span(
@@ -897,8 +955,7 @@ pub fn fine_line(
     let (mut state, mut now) = (*lanes, *c);
     for i in a..b {
         let x = F32x4::new(left[i], right[i], left[i], right[i]);
-        let refresh = i.is_multiple_of(REFRESH);
-        let y = fine_sample(layout, &mut now, d, every, fine, &mut state, x, refresh).lanes();
+        let y = fine_sample(layout, &mut now, d, every, fine, &mut state, x, i % REFRESH).lanes();
         left[i] = y[0];
         right[i] = y[1];
     }
@@ -933,6 +990,132 @@ pub fn crossfade(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const RATE: f64 = 48000.0;
+
+    // two slots of the type `ty` at the design of their knobs at s (as a note starts there: `Pass::start` of a voice),
+    // the coefficients of the lanes there and the state of a fresh filter (the steps of its small signal)
+    fn started(ty: ModelType, knobs: [f64; 4], s: usize) -> ([ModelSlot; 2], LaneCoefs, LaneState) {
+        let mut slot = ModelSlot::default();
+        slot.reset();
+        slot.step(ty, knobs, s, s, false, false, None, RATE, false);
+        let c = lanes_of_coefs::<false>([&slot, &slot]);
+        let mut state = LaneState::default();
+        filter_model::keep_steps(&c, &mut state);
+        ([slot, slot], c, state)
+    }
+
+    // A span that ends between two refreshes (a note that starts at 5: its spans 5..37, 37..69) leaves the steps of its
+    // saturating sections a share of their way from its last refresh (36); the next span, a line too, takes them on up
+    // to its first refresh (37, 38, 39: there at 39 as within a span; zeroed at the edge they stayed a quarter of the
+    // way, then jumped the rest at 40, a stair once a span). A voice next to it that steps onto no line holds its steps
+    // there (alone it runs no line: the same bits). A Low 24 with Drive at Res 80 %: both its sections saturate
+    #[test]
+    fn a_span_that_ends_between_two_refreshes_leaves_its_steps_on_their_way() {
+        let ty = ModelType::Low24;
+        let layout = gated(ty, true, false, true);
+        assert!(layout.sat && layout.sat2);
+        let knobs = |f: f64| [f, 80.0, 40.0, 0.0];
+        let ([mut p, mut q], mut c, mut state) = started(ty, knobs(2000.0), 5);
+        let (mut d, mut every) = (LaneCoefs::still(), None);
+        let mut left: Vec<f32> = (0..128)
+            .map(|i| (0.5 * cos(2.0 * PI * 220.0 * i as f64 / RATE)) as f32)
+            .collect();
+        let mut right = left.clone();
+        // (5..37: both on a line, not a fast one)
+        for slot in [&mut p, &mut q] {
+            slot.step(ty, knobs(1900.0), 5, 37, true, false, None, RATE, false);
+            assert!(slot.ramps && !slot.fine);
+        }
+        let slots = [&p, &q];
+        let line = take_spans::<false>(
+            layout, &mut c, &mut d, &mut every, slots, [true; 2], [true; 2], &mut state,
+        );
+        run_span(
+            layout, line, &mut c, &d, &every, &mut state, 5, 37, &mut left, &mut right,
+        );
+        state.flush();
+        let (sat, glide) = (state.sat, state.glide);
+        // (37..69: the first voice on along a line, the second still)
+        p.step(ty, knobs(1805.0), 37, 69, true, false, None, RATE, false);
+        q.step(ty, knobs(1900.0), 37, 69, true, false, None, RATE, false);
+        assert!(p.ramps && !q.ramps);
+        let slots = [&p, &q];
+        let line = take_spans::<false>(
+            layout,
+            &mut c,
+            &mut d,
+            &mut every,
+            slots,
+            [true, false],
+            [true; 2],
+            &mut state,
+        );
+        run_span(
+            layout, line, &mut c, &d, &every, &mut state, 37, 40, &mut left, &mut right,
+        );
+        let bits = |x: F32x4| x.lanes().map(f32::to_bits);
+        for i in 0..2 {
+            for k in 0..3 {
+                let g = glide[i][k].lanes();
+                assert!(g.iter().all(|g| *g != 0.0), "{i} {k}: {g:?}");
+                let on = ((sat[i][k] + glide[i][k]) + glide[i][k]) + glide[i][k];
+                let now = bits(state.sat[i][k]);
+                assert_eq!(now[..2], bits(on)[..2], "{i} {k}: on their way");
+                assert_eq!(now[2..], bits(sat[i][k])[2..], "{i} {k}: held");
+                assert_eq!(state.glide[i][k].lanes()[2..], [0.0; 2], "{i} {k}");
+            }
+        }
+    }
+
+    // A span with no refresh in it (a note that starts at 125 of a block of 128, not a fast line) steps nothing: what
+    // is read at a refresh (Drive, the saturation of a section) and what along the span (its taps, FAT) alike held, the
+    // block after takes the knobs of its end at once (the taps along it, the saturation held: two filters)
+    #[test]
+    fn a_span_with_no_refresh_holds_its_coefficients_together() {
+        let ty = ModelType::Low12;
+        let layout = gated(ty, true, true, true);
+        assert!(layout.sat && layout.fat && layout.drive);
+        let ([mut p, _], mut c, mut state) = started(ty, [2000.0, 80.0, 40.0, 30.0], 125);
+        p.step(
+            ty,
+            [1995.0, 82.0, 40.0, 30.0],
+            125,
+            128,
+            true,
+            false,
+            None,
+            RATE,
+            false,
+        );
+        assert!(p.ramps && !p.fine && refreshes(125, 128) == 0);
+        let (mut d, mut every) = (LaneCoefs::still(), None);
+        let was = c;
+        let line = take_spans::<false>(
+            layout,
+            &mut c,
+            &mut d,
+            &mut every,
+            [&p, &p],
+            [true; 2],
+            [true; 2],
+            &mut state,
+        );
+        assert!(line.moves());
+        let (mut left, mut right) = (vec![0.25f32; 128], vec![0.25f32; 128]);
+        run_span(
+            layout, line, &mut c, &d, &every, &mut state, 125, 128, &mut left, &mut right,
+        );
+        let along = |c: &LaneCoefs| -> Vec<f32> {
+            let s = &c.svf[0];
+            [s[3], s[4], s[5], c.fat, c.drive]
+                .into_iter()
+                .chain(c.saturation[0])
+                .flat_map(F32x4::lanes)
+                .collect()
+        };
+        assert_eq!(along(&c), along(&was));
+    }
 
     // a span of SEGMENT samples is fast past the ratio of FINE (FINE_SEGMENT), one of another length past its own
     #[test]

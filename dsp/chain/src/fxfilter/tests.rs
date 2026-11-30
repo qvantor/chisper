@@ -8,6 +8,7 @@ use crate::tests::{bits, blocks_of, noise, sine};
 use alloc::vec;
 use alloc::vec::Vec;
 use dsp_core::filter_model::{design_gain2, model_design, more_droop};
+use dsp_core::model_spans::SEGMENT;
 use dsp_core::simd::F32x4;
 use jsmath::cos;
 
@@ -455,8 +456,15 @@ fn designed_along(
     input: &[f32],
     cutoff: impl Fn(usize) -> f64,
 ) -> Vec<f64> {
+    designed_by(ty, layout, input, |i| [cutoff(i), res])
+}
+
+// a channel through a design at every sample of its knobs there (the cutoff in Hz, the resonance), its sections as a
+// voice alone runs them
+fn designed_by(ty: ModelType, layout: Layout, input: &[f32], knobs: impl Fn(usize) -> [f64; 2]) -> Vec<f64> {
     let coefs = |i: usize| {
-        let mut design = model_design(ty, cutoff(i), res / 100.0, 0.0, RATE);
+        let [cutoff, res] = knobs(i);
+        let mut design = model_design(ty, cutoff, res / 100.0, 0.0, RATE);
         design.droop = more_droop(design.droop, fx_droop(ty));
         let coefs = filter_model::Coefs::of(&design, 0.0);
         LaneCoefs::of(&coefs, &coefs)
@@ -476,6 +484,138 @@ fn off(out: &[f32], ideal: &[f64], window: core::ops::Range<usize>) -> f64 {
     let level = |x: &mut dyn Iterator<Item = f64>| x.map(|x| x * x).sum::<f64>();
     let apart = level(&mut window.clone().map(|i| out[i] as f64 - ideal[i]));
     10.0 * jsmath::log10(apart / level(&mut window.clone().map(|i| ideal[i])))
+}
+
+// An envelope on the cutoff (a fall of 4 octaves from 3.2 kHz over 170 ms, a saw of A1 up to 2 kHz in) and an LFO of
+// 100 Hz on Res (12 to 88 %, a sine of D3 in), at Pan 50 and past it (each channel at its own cutoff, the lanes
+// mixed): what the lines move goes its way at every sample, as in the filter of a voice (`model_spans`). Around fs/4
+// and fs/2 the envelope is a design at every sample along the same way of its knobs (from the knobs at the end of the
+// span before to those at its own end), -117 to -125 dB under it; over 8 kHz the LFO leaves no more than that design
+// does, a Low 12 -101 to -116 dB of the sound (the gain of the band passed on the input of its sections). Held a refresh
+// each the coefficients were a stair of 4 samples: the envelope -61 to -93 dB around fs/4 and fs/2, over 8 kHz the LFO
+// of a Low 12 -77 to -95, of a ladder -24, of a band -16 (the design -48 to -54)
+#[test]
+fn its_lines_go_their_way_at_every_sample() {
+    let frames = 64 * 128;
+    let window = 1024..1024 + 4096;
+    let fall: Vec<f64> = (0..frames).map(|i| -4.0 * i as f64 / frames as f64).collect();
+    let lfo: Vec<f64> = (0..frames)
+        .map(|i| 76.0 * (0.5 - 0.5 * cos(2.0 * PI * 100.0 * i as f64 / RATE)))
+        .collect();
+    // (the type, its resonance, the level of the saw: those that saturate quiet, their steps the small signal's)
+    for (ty, res, level) in [
+        (ModelType::Low12, 20.0, 1.0),
+        (ModelType::Low24, 30.0, 1.0),
+        (ModelType::Ladder24, 60.0, 0.02),
+        (ModelType::Band12, 30.0, 1.0),
+    ] {
+        let input = saw(frames, 55.0, 2000.0, level);
+        for pan in [50.0, 20.0] {
+            let knobs = params(&[(TYPE, index_of(ty)), (CUTOFF, 3200.0), (RES, res), (PAN, pan)]);
+            let mut filter = FxFilter::new(RATE, &knobs);
+            let lines = [fall.clone(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+            let out = render(&mut filter, &input, &mut blocks_of(128), |_, _| {}, Some(&lines));
+            let layout = gated(ty, false, false, res >= RESONANT as f64);
+            for (channel, sign) in [(0, 1.0), (1, -1.0)] {
+                let octaves = |i: usize| log2(3200.0) + at_points(&fall, i) + sign * pan_octaves(pan);
+                let ideal = designed_by(ty, layout, &input[channel], |i| [pow(2.0, octaves(i)), res]);
+                for (band, lo, hi) in [("fs/4", 0.2, 0.3), ("fs/2", 0.42, 0.5)] {
+                    let off = off_in(&out[channel][window.clone()], &ideal[window.clone()], lo, hi);
+                    std::println!("{ty:?} pan {pan} channel {channel} {band}: {off:.1} dB");
+                    assert!(off < -110.0, "{ty:?} pan {pan} channel {channel} {band}: {off}");
+                }
+            }
+        }
+    }
+    let input = sine(146.83, frames, 0.5, RATE);
+    for ty in [ModelType::Low12, ModelType::Ladder24, ModelType::Band12] {
+        for pan in [50.0, 20.0] {
+            let knobs = params(&[(TYPE, index_of(ty)), (CUTOFF, 300.0), (RES, 12.0), (PAN, pan)]);
+            let mut filter = FxFilter::new(RATE, &knobs);
+            let lines = [Vec::new(), lfo.clone(), Vec::new(), Vec::new(), Vec::new()];
+            let out = render(&mut filter, &input, &mut blocks_of(128), |_, _| {}, Some(&lines));
+            let layout = gated(ty, false, false, true);
+            for (channel, sign) in [(0, 1.0), (1, -1.0)] {
+                let cutoff = pow(2.0, log2(300.0) + sign * pan_octaves(pan));
+                let ideal = designed_by(ty, layout, &input[channel], |i| {
+                    [cutoff, 12.0 + at_points(&lfo, i)]
+                });
+                let (lo, hi) = (8000.0 / RATE, 0.5);
+                let ours = share_in(&out[channel][window.clone()], lo, hi);
+                let ideal: Vec<f32> = ideal[window.clone()].iter().map(|&x| x as f32).collect();
+                let ideal = share_in(&ideal, lo, hi);
+                std::println!(
+                    "{ty:?} pan {pan} channel {channel} over 8 kHz: {ours:.1} dB, the design {ideal:.1}"
+                );
+                assert!(
+                    ours < ideal + 3.0,
+                    "{ty:?} pan {pan} channel {channel}: {ours} {ideal}"
+                );
+                if ty == ModelType::Low12 {
+                    assert!(ours < -95.0, "pan {pan} channel {channel}: {ours}");
+                }
+            }
+        }
+    }
+}
+
+// a line as the filter reads it at a sample: at the points (the end of each span of 32 samples in blocks of 128, the
+// last at the last sample of a block), from the point of the span before to that of its own, a sample on each
+fn at_points(line: &[f64], i: usize) -> f64 {
+    let read = |s: usize| {
+        let e = s + SEGMENT;
+        line[if e.is_multiple_of(128) { e - 1 } else { e }]
+    };
+    let s = i / SEGMENT * SEGMENT;
+    let from = if s == 0 { line[0] } else { read(s - SEGMENT) };
+    from + (read(s) - from) * (i - s + 1) as f64 / SEGMENT as f64
+}
+
+// a saw of `f` Hz of its harmonics up to `top` Hz, of the amplitude 0.5 times `level`, in both channels
+fn saw(frames: usize, f: f64, top: f64, level: f64) -> [Vec<f32>; 2] {
+    let count = (top / f) as usize;
+    let left: Vec<f32> = (0..frames)
+        .map(|i| {
+            let t = 2.0 * PI * f * i as f64 / RATE;
+            (level * 0.5 * 2.0 / PI * (1..=count).map(|k| sin(k as f64 * t) / k as f64).sum::<f64>()) as f32
+        })
+        .collect();
+    [left.clone(), left]
+}
+
+// the energy of `data` in a band (shares of the rate) under a Hann window, bin by bin (Goertzel)
+fn band_energy(data: &[f64], lo: f64, hi: f64) -> f64 {
+    let n = data.len();
+    let windowed: Vec<f64> = data
+        .iter()
+        .enumerate()
+        .map(|(i, x)| x * (0.5 - 0.5 * cos(2.0 * PI * i as f64 / n as f64)))
+        .collect();
+    (0..=n / 2)
+        .filter(|&k| (lo..hi).contains(&(k as f64 / n as f64)))
+        .map(|k| {
+            let coef = 2.0 * cos(2.0 * PI * k as f64 / n as f64);
+            let (mut s1, mut s2) = (0.0, 0.0);
+            for x in &windowed {
+                let s = x + coef * s1 - s2;
+                s2 = s1;
+                s1 = s;
+            }
+            s1 * s1 + s2 * s2 - coef * s1 * s2
+        })
+        .sum()
+}
+
+// dB of the energy of what `out` is apart from `ideal` in a band under the whole energy of `ideal`
+fn off_in(out: &[f32], ideal: &[f64], lo: f64, hi: f64) -> f64 {
+    let apart: Vec<f64> = out.iter().zip(ideal).map(|(&x, y)| x as f64 - y).collect();
+    10.0 * jsmath::log10(band_energy(&apart, lo, hi) / ideal.iter().map(|x| x * x).sum::<f64>())
+}
+
+// dB of the energy of `out` in a band under its whole energy
+fn share_in(out: &[f32], lo: f64, hi: f64) -> f64 {
+    let data: Vec<f64> = out.iter().map(|&x| x as f64).collect();
+    10.0 * jsmath::log10(band_energy(&data, lo, hi) / data.iter().map(|x| x * x).sum::<f64>())
 }
 
 // Drive, or Var under Res 40 % (its FAT, the saturation with it), taken by a line through 0 and under it inside the

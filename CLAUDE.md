@@ -460,7 +460,15 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   analog prototypes whose feedback comes late, realized in matched sections (TPT SVF, one-pole, a droop FIR), Drive
   (the curve before them, ADAA1, only while Drive is over 0) and Var (FAT, the knob Comp: a gain of 1 + 4·Res·FAT
   into the sections, none of a one-pole or a notch: the reference's Var changes no bit of its Notch; DB +/- of the
-  reference, the knob Gain of an EQ type; labels and units: `filterKnobLooks`). The
+  reference, the knob Gain of an EQ type; labels and units: `filterKnobLooks`). Of the lowpasses of state variable
+  filters (Low 12/18/24: `ModelType::gain_in`) the gain of each section at DC (m0 + m2: the band passed, turned down
+  by Res, 0.68 at 12 % to 0.20 at 100 %, the same at every cutoff; m2 alone crosses 0 at 14 kHz) goes on the input
+  with FAT (`Coefs::gain`, `gains_at_dc`; their FAT at every Var), the taps shares of it, the level of the saturation
+  times the gain its state sees: the same response and saturation (`the_gain_at_dc_on_the_input_saturates_as_it_did`).
+  In the low tap of the output it multiplied the state of the section, every roughness of its way straight to the
+  output: an LFO of 100 Hz on Res, over 8 kHz -15 dB of the sound, now that of a design at every sample
+  (`an_lfo_on_the_resonance_leaves_the_highs_of_a_design_at_every_sample`; of a ladder and a band that design too,
+  -46 to -57 dB: what is left of them is the way of the knobs, a line that turns at every point of the routes). The
   resonance of the types of Normal saturates in the core only (the damping of the first section, and of the second of
   a 24 dB one, by the level of the sample before, worked out again every 4 samples of
   a block, left out under Res 40 % without Drive and FAT: under 0.3 dB there; a ladder clips at its output: measured
@@ -480,15 +488,26 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   designs at the edges of its cell (`cutoff_cell` of `filter_model.rs`: 16 an octave, kept by the node); a cell the
   design isn't smooth across (`Coefs::near`, Res 100 % mostly) takes designs. The coefficients of a
   span whose knobs moved go to those of its knobs as a line from where the span before left them, never at once (held
-  a span each they were a stair of `SEGMENT` samples: a noise over the note under a moving cutoff): a step every
-  `REFRESH` samples of a model type (`LaneCoefs::steer`/`advance`, `take_spans` of `model_spans.rs`), every sample
-  of a type of a BiquadFilterNode. The knobs of a span are read at its end, a point of the routes (`b - 1` of the
-  last span of a pass), as the FX Filter reads them (read at its start the filter was a span behind its knobs: the
-  top of a pluck 0.7 ms late, WAVEFORM-59; `the_knobs_of_a_span_are_read_at_its_end`). A fast line (its cutoff over
-  `FINE`, an eighth of an octave a span: a pluck, an envelope of a few ms over octaves) steps every sample, the steps
-  of its saturating sections too (`fine_sample`, `Line::Fine`: the lanes that do, the others their bits; loops of
-  their own: `fine_line`, `fine_pair_samples`, `fine_group_samples`): a step every 4 samples left images around fs/4
-  and fs/2. A cutoff that goes over `JUMP` times in a span is a line in pieces (`pieces`, `piece_end`, `piece_knobs`:
+  a span each they were a stair of `SEGMENT` samples: a noise over the note under a moving cutoff), a step every
+  sample (`LaneCoefs::steer`, `take_spans` of `model_spans.rs`): of a model type what its sections read at every
+  sample (FAT, the taps, the steps of the integrators of a plain section, the one-pole: `advance_line`, `inv_line`
+  of a slot) and of a saturating section its steps on their way from those of the coefficients a refresh before to
+  those of this one at the level of the refresh, a quarter a sample (`line_refresh`, `line_steps`, `LaneState::glide`:
+  on over the edge of a span between two refreshes, a note that starts there, 0 where the voice steps onto no line,
+  `take_spans`; `a_span_that_ends_between_two_refreshes_leaves_its_steps_on_their_way`); Drive and g, k0, a, l a step
+  a refresh (`advance_ends`); a span with no refresh in it holds all of them (`inv_line` 0 too). A fresh note on a line
+  saturates by the design of its start up to its first refresh, as its taps are (the steps of its small signal kept
+  before `steer` takes those of the end of its span: `fresh_on`, `keep_fresh`). Held a refresh
+  each they were a stair of 4 samples, images of the note around fs/4 and fs/2 (an envelope on the cutoff, a preset
+  whose chain lifts the highs 80 dB: a line at 11 kHz over its whole tail; the steps alone or the taps alone left
+  them, `a_line_goes_its_way_at_every_sample`; the FX Filter at Pan 50 and past it, the envelope and an LFO on Res:
+  `its_lines_go_their_way_at_every_sample` of `fxfilter/tests.rs`). The knobs of a span are read at its end, a point of the routes (`b - 1`
+  of the last span of a pass), as the FX Filter reads them (read at its start the filter was a span behind its knobs:
+  the top of a pluck 0.7 ms late, WAVEFORM-59; `the_knobs_of_a_span_are_read_at_its_end`). A fast line (its cutoff
+  over `FINE`, an eighth of an octave a span: a pluck, an envelope of a few ms over octaves) works the steps of its
+  saturating sections out at every sample too (`fine_sample`, `Line::Fine`: the lanes that do, the others their bits;
+  loops of their own: `fine_line`, `fine_pair_samples`, `fine_group_samples`): its saturation a step every 4 samples
+  left images around fs/4 and fs/2. A cutoff that goes over `JUMP` times in a span is a line in pieces (`pieces`, `piece_end`, `piece_knobs`:
   an octave at most each, from a refresh to a refresh, each to the design of a cutoff on the way, by its octaves; the
   voice's `Pieces` of `Pass`, the FX Filter reads its lines at their ends): its coefficients at once were a crackle at
   the top of a fast sweep (WAVEFORM-58; `a_fast_sweep_goes_as_designs_at_every_sample`). The first span of a note whose

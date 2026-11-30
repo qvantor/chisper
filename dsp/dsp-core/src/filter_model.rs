@@ -94,6 +94,14 @@ impl ModelType {
         }
     }
 
+    /// whether the gain of its sections at DC goes on their input with FAT (`Coefs::of`): the lowpasses of state
+    /// variable filters, whose passband is turned down by Res (0.68 at 12 % to 0.20 at 100 %). In the low tap of the
+    /// output that gain multiplied the state of the section, every roughness of its way (a stair of the refreshes, the
+    /// corners of a line every span: an LFO on Res) straight to the output; on the input the section filters it
+    pub fn gain_in(self) -> bool {
+        matches!(structure(self), Structure::Svf { tap: Tap::Low, .. })
+    }
+
     /// whether its design depends on the resonance and on the variation besides the cutoff: FAT is not of the
     /// design but its gain (`fat_of`), a one-pole has neither, an EQ one-pole no resonance (by the type, not its
     /// structure: a span of a voice asks; the test `a_design_is_of_the_knobs_it_is_designed_by`)
@@ -148,7 +156,8 @@ impl ModelType {
 /// the sections a type runs, whether the curve of Drive runs before them (Drive over 0: at 0 the curve is the
 /// input within -52 dB at a level of 1, it is left out), whether its resonance saturates (the types of Normal but
 /// the one-poles; the second section of a 24 dB one too; a ladder clips), whether the gain of FAT runs (FAT over 0
-/// of a type that has it: at 0 it is 1)
+/// of a type that has it: at 0 it is 1; of Low 12/18/24 at every FAT, the gain of its sections at DC with it:
+/// `ModelType::gain_in`)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Layout {
     pub svfs: usize,
@@ -936,7 +945,8 @@ pub struct Saturation {
 }
 
 /// the sections of a type at its knobs, in the order they run: its state variable filters, its one-pole, then the
-/// droop of the highs y = (1 - b) x + b x[n-1]; the gain into them (FAT), the saturation of the first section
+/// droop of the highs y = (1 - b) x + b x[n-1]; the gain into them (FAT), the saturation of the first section;
+/// `gain_in`: the gain of its sections at DC goes on their input (ModelType::gain_in)
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct ModelDesign {
     pub svf: [SvfSection; 2],
@@ -945,6 +955,7 @@ pub struct ModelDesign {
     pub droop: f64,
     pub fat: f64,
     pub sat: Saturation,
+    pub gain_in: bool,
 }
 
 impl Default for ModelDesign {
@@ -956,6 +967,7 @@ impl Default for ModelDesign {
             droop: 0.0,
             fat: 1.0,
             sat: Saturation::default(),
+            gain_in: false,
         }
     }
 }
@@ -1180,6 +1192,7 @@ pub fn model_design(
             let stages = design.svfs + design.pole.is_some() as usize;
             design.droop = droop_of(d2 * stages as f64);
             design.fat = if tap == Tap::Notch { 1.0 } else { fat_factor(r, v) };
+            design.gain_in = tap == Tap::Low;
             design
         }
     };
@@ -1343,6 +1356,7 @@ fn ladder_design(n: u32, d2: f64, fc: f64, r: f64, v: f64, w: f64, sample_rate: 
         droop: droop_of(d2),
         fat: fat_factor(r, v),
         sat: Saturation::default(),
+        gain_in: false,
     }
 }
 
@@ -1394,8 +1408,9 @@ use core::ops::{Add, Mul};
 /// its taps (c1, a2, a3 of the integrators, the input, the band halved, the low halved: the tick of the voice filter),
 /// of the one-pole G = g / (1 + g) and its taps, of the droop 1 - b and b, the gain of Drive into the curve, the gain
 /// into the sections (FAT); of the saturation of each section g, 2g, a·l², g·a·l², g + k0, 1 + g (g + k0), l², l
-/// (`sat`), worked out of its g, k0, a, l (`saturation`: `sat_products`)
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+/// (`sat`), worked out of its g, k0, a, l (`saturation`: `sat_products`); the gain of the sections at DC on their
+/// input (`gain_in` of the design: the lanes have FAT times it, LaneCoefs::of; 1 of the others)
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Coefs {
     pub svf: [[f32; 6]; 2],
     pub pole: [f32; 3],
@@ -1404,6 +1419,22 @@ pub struct Coefs {
     pub fat: f32,
     pub sat: [[f32; 8]; 2],
     pub saturation: [[f32; 4]; 2],
+    pub gain: f32,
+}
+
+impl Default for Coefs {
+    fn default() -> Coefs {
+        Coefs {
+            svf: Default::default(),
+            pole: Default::default(),
+            droop: Default::default(),
+            drive: 0.0,
+            fat: 0.0,
+            sat: Default::default(),
+            saturation: Default::default(),
+            gain: 1.0,
+        }
+    }
 }
 
 /// The saturation of a section as `sat_steps` reads it (g, 2g, a·l², g·a·l², g + k0, 1 + g (g + k0), l², l) of its
@@ -1416,6 +1447,24 @@ pub fn sat_products<T: Copy + Add<Output = T> + Mul<Output = T>>([g, k0, a, l]: 
     let (l2, gk) = (l * l, g + k0);
     let al = a * l2;
     [g, g + g, al, g * al, gk, one + g * gk, l2, l]
+}
+
+/// The gain at DC of each state variable filter of a design whose gain goes on the input (`gain_in`; 1 of a section it
+/// has not), that of its input and low taps, m0 + m2 (the band is 0 there): the low tap alone crosses 0 at the top of
+/// the cutoff where Res is over 0 (14 kHz of 44.1 kHz), the sum is the same at every cutoff (0.200 at Res 100 %).
+/// None: the design keeps its gains in its taps (or one is no gain to share: never so of a lowpass)
+pub fn gains_at_dc(design: &ModelDesign) -> Option<[f64; 2]> {
+    if !design.gain_in || design.svfs == 0 || design.sat.clip {
+        return None;
+    }
+    let dc: [f64; 2] = core::array::from_fn(|i| {
+        if i < design.svfs {
+            design.svf[i].mix[0] + design.svf[i].mix[2]
+        } else {
+            1.0
+        }
+    });
+    (dc[0] > 1e-9 && dc[1] > 1e-9).then_some(dc)
 }
 
 /// the coefficients in f32 of a state variable filter of g, k and the shares of its taps (the input, the band, the
@@ -1436,21 +1485,41 @@ pub fn svf_coefs(g: f64, k: f64, mix: [f64; 3]) -> [f32; 6] {
 }
 
 impl Coefs {
+    /// The coefficients of a design. Of a design whose gain at DC goes on the input (`gain_in`) the taps of each state
+    /// variable filter are shares of its own gain at DC (`gains_at_dc`), their product on the input (`gain`), and the
+    /// level of the saturation of each section times the gain its state sees (the product of its own and those after
+    /// it): its damping k0 - a·l²/(l² + b²/2) and its steps are those of the design. The same response, the same
+    /// saturation
     pub fn of(design: &ModelDesign, drive: f64) -> Coefs {
-        let svf = |s: &SvfSection| svf_coefs(s.g, s.k, s.mix);
+        let dc = gains_at_dc(design);
+        let svf = |i: usize| {
+            let s = &design.svf[i];
+            match dc {
+                Some(dc) => svf_coefs(s.g, s.k, s.mix.map(|m| m / dc[i])),
+                None => svf_coefs(s.g, s.k, s.mix),
+            }
+        };
         let pole = design.pole.unwrap_or_default();
         let sat = design.sat;
         let saturation: [[f32; 4]; 2] = core::array::from_fn(|i| {
-            [design.svf[i].g, sat.k0[i], sat.a[i], sat.l[i]].map(|value| value as f32)
+            // (the level of the state of the first section is that of the input times both gains, of the second
+            // times its own)
+            let l = match dc {
+                Some(dc) if i == 0 => sat.l[0] * (dc[0] * dc[1]),
+                Some(dc) => sat.l[1] * dc[1],
+                None => sat.l[i],
+            };
+            [design.svf[i].g, sat.k0[i], sat.a[i], l].map(|value| value as f32)
         });
         Coefs {
-            svf: [svf(&design.svf[0]), svf(&design.svf[1])],
+            svf: [svf(0), svf(1)],
             pole: [pole.g / (1.0 + pole.g), pole.mix[0], pole.mix[1]].map(|value| value as f32),
             droop: [1.0 - design.droop, design.droop].map(|value| value as f32),
             drive: drive_gain(drive) as f32,
             fat: design.fat as f32,
             sat: saturation.map(|section| sat_products(section, 1.0)),
             saturation,
+            gain: dc.map_or(1.0, |dc| (dc[0] * dc[1]) as f32),
         }
     }
 
@@ -1491,6 +1560,7 @@ impl Coefs {
         self.pole = core::array::from_fn(|k| one(from.pole[k], to.pole[k]));
         self.droop = core::array::from_fn(|k| one(from.droop[k], to.droop[k]));
         self.fat = one(from.fat, to.fat);
+        self.gain = one(from.gain, to.gain);
     }
 
     /// whether these, the coefficients between the designs at the edges of a cell at its middle, are those of
@@ -1600,7 +1670,8 @@ impl LaneCoefs {
             pole: core::array::from_fn(|k| lanes(p.pole[k], q.pole[k])),
             droop: core::array::from_fn(|k| lanes(p.droop[k], q.droop[k])),
             drive: lanes(p.drive, q.drive),
-            fat: lanes(p.fat, q.fat),
+            // (the gain of the sections at DC on their input with it)
+            fat: lanes(p.fat * p.gain, q.fat * q.gain),
             sat,
             saturation,
         }
@@ -1655,29 +1726,32 @@ impl LaneCoefs {
     }
 
     /// The lanes onto the lines of their spans. Of the voices whose span starts here (`stepped`, a mask of their
-    /// lanes) and is a line (`ramping`): the step `d` a refresh of what the sections of the layout read along the
-    /// span, (`to` - these) × `inv` (1 / the refreshes of the span; of a saturating section its g, k0, a, l, the
-    /// products `advance` works out of them); what is read at its ends alone (the steps of a section for its
-    /// saturation, the gain of Drive for its curve: `keep_steps`, `drive_rest`) and the droop (a cutoff doesn't move
-    /// it) is that of `to` at once; what the layout reads nowhere stays as it is (a pass has one layout, its first
-    /// span starts from all the coefficients of the block before). Of the stepped voices whose span is no line the
-    /// step is -0 (x + -0 is x bit for bit, a -0 too: their coefficients are those of `to` already). The others keep
-    /// their steps
+    /// lanes) and is a line (`ramping`): the step `d` of what the sections of the layout read along the span, (`to` -
+    /// these) × `inv` a refresh (1 / the refreshes of the span: the gain of Drive, of a saturating section its g, k0,
+    /// a, l, the products `advance_ends` works out of them) or × `inv_line` a sample (1 / its samples: the gain of
+    /// FAT, the taps and the steps of the integrators of a plain section, the one-pole, `advance_line`); what is read
+    /// at its ends alone (the steps of a section for its saturation, the gain of Drive for its curve: `keep_steps`,
+    /// `drive_rest`) and the droop (a cutoff doesn't move it) is that of `to` at once; what the layout reads nowhere
+    /// stays as it is (a pass has one layout, its first span starts from all the coefficients of the block before). Of
+    /// the stepped voices whose span is no line the step is -0 (x + -0 is x bit for bit, a -0 too: their
+    /// coefficients are those of `to` already). The others keep their steps
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     pub fn steer(
         &mut self,
         d: &mut LaneCoefs,
         to: &LaneCoefs,
         layout: Layout,
         inv: F32x4,
+        inv_line: F32x4,
         ramping: U32x4,
         stepped: U32x4,
     ) {
         let still = F32x4::splat(-0.0);
         // (every lane on a line from here: no lane picked, the same bits)
         let all = ramping.all();
-        // `moves`: read along the span; else `ends`: read at its ends
-        let line = |c: &mut F32x4, d: &mut F32x4, to: F32x4, moves: bool, ends: bool| {
+        // `moves`: read along the span (a step of `inv` of the way); else `ends`: read at its ends
+        let way = |c: &mut F32x4, d: &mut F32x4, to: F32x4, moves: bool, ends: bool, inv: F32x4| {
             if moves {
                 let step = (to - *c) * inv;
                 *d = if all {
@@ -1689,7 +1763,13 @@ impl LaneCoefs {
                 *c = if all { to } else { to.or_else(stepped, *c) };
             }
         };
-        line(&mut self.drive, &mut d.drive, to.drive, layout.drive, true);
+        let ends = |c: &mut F32x4, d: &mut F32x4, to: F32x4, moves: bool, at_ends: bool| {
+            way(c, d, to, moves, at_ends, inv)
+        };
+        let line = |c: &mut F32x4, d: &mut F32x4, to: F32x4, moves: bool, at_ends: bool| {
+            way(c, d, to, moves, at_ends, inv_line)
+        };
+        ends(&mut self.drive, &mut d.drive, to.drive, layout.drive, true);
         line(&mut self.fat, &mut d.fat, to.fat, layout.fat, false);
         let saturating = [layout.sat, layout.sat2];
         for i in 0..2 {
@@ -1703,7 +1783,7 @@ impl LaneCoefs {
             }
             for k in 0..4 {
                 let moves = on && saturating[i];
-                line(
+                ends(
                     &mut self.saturation[i][k],
                     &mut d.saturation[i][k],
                     to.saturation[i][k],
@@ -1720,14 +1800,15 @@ impl LaneCoefs {
         }
     }
 
-    /// A refresh on along the line of a span (`d` of `steer`), before the `tick` of that refresh: what the sections of
-    /// the layout read along the span (of a saturating section its g, k0, a, l in place of its steps, the products
-    /// of its saturation worked out of them: those of a lane that stays are its own, `sat_products` of its g, k0, a, l
-    /// as they are). Each coefficient by its place, no loop over them: they stay in registers through the samples of
-    /// a span; their steps are read from memory (`step_of`: in registers too they would be more than there are, the
-    /// state of the sections spilled at every sample)
+    /// A sample on along the line of a span (`d` of `steer`), before its `tick`: what the sections of the layout read
+    /// along the span at every sample (the gain of FAT, the taps and the steps of the integrators of a plain section,
+    /// the one-pole). Held from a refresh to the next they were a stair of 4 samples: images of the note around fs/4
+    /// and fs/2 (an envelope on the cutoff of a voice under the chain of a preset that lifts the highs, a line at 11 kHz
+    /// over its whole tail). Each coefficient by its place, no loop over them: they stay in registers through the
+    /// samples of a span; their steps are read from memory (`step_of`: in registers too they would be more than there
+    /// are, the state of the sections spilled at every sample)
     #[inline(always)]
-    pub fn advance(&mut self, layout: Layout, step: &LaneCoefs) {
+    pub fn advance_line(&mut self, layout: Layout, step: &LaneCoefs) {
         #[inline(always)]
         fn section(c: &mut [F32x4; 6], d: &[F32x4; 6], saturating: bool) {
             if !saturating {
@@ -1738,17 +1819,6 @@ impl LaneCoefs {
             c[3] = c[3] + step_of(&d[3]);
             c[4] = c[4] + step_of(&d[4]);
             c[5] = c[5] + step_of(&d[5]);
-        }
-        #[inline(always)]
-        fn saturation(sat: &mut [F32x4; 8], c: &mut [F32x4; 4], d: &[F32x4; 4]) {
-            c[0] = c[0] + step_of(&d[0]);
-            c[1] = c[1] + step_of(&d[1]);
-            c[2] = c[2] + step_of(&d[2]);
-            c[3] = c[3] + step_of(&d[3]);
-            *sat = sat_products(*c, F32x4::splat(1.0));
-        }
-        if layout.drive {
-            self.drive = self.drive + step_of(&step.drive);
         }
         if layout.fat {
             self.fat = self.fat + step_of(&step.fat);
@@ -1763,6 +1833,24 @@ impl LaneCoefs {
             self.pole[0] = self.pole[0] + step_of(&step.pole[0]);
             self.pole[1] = self.pole[1] + step_of(&step.pole[1]);
             self.pole[2] = self.pole[2] + step_of(&step.pole[2]);
+        }
+    }
+
+    /// A refresh on along the line of a span (`d` of `steer`): what the sections read at a refresh (the gain of Drive;
+    /// of a saturating section its g, k0, a, l in place of its steps, the products of its saturation worked out of
+    /// them: those of a lane that stays are its own, `sat_products` of its g, k0, a, l as they are)
+    #[inline(always)]
+    pub fn advance_ends(&mut self, layout: Layout, step: &LaneCoefs) {
+        #[inline(always)]
+        fn saturation(sat: &mut [F32x4; 8], c: &mut [F32x4; 4], d: &[F32x4; 4]) {
+            c[0] = c[0] + step_of(&d[0]);
+            c[1] = c[1] + step_of(&d[1]);
+            c[2] = c[2] + step_of(&d[2]);
+            c[3] = c[3] + step_of(&d[3]);
+            *sat = sat_products(*c, F32x4::splat(1.0));
+        }
+        if layout.drive {
+            self.drive = self.drive + step_of(&step.drive);
         }
         if layout.svfs > 0 && layout.sat {
             saturation(&mut self.sat[0], &mut self.saturation[0], &step.saturation[0]);
@@ -1782,7 +1870,10 @@ fn step_of(step: &F32x4) -> F32x4 {
 
 /// the state of the sections in lanes: the input of the curve of Drive before, the integrators of each state variable filter (the band, the low), the one-pole, the input
 /// of the droop before (the output of the sections of a ladder: the level it clips by); of each saturating section the
-/// steps of its integrators (c1, a2, a3) worked out last
+/// steps of its integrators (c1, a2, a3) worked out last, and on a line their step a sample from those of the
+/// coefficients a refresh before to those of this one at its level (`line_refresh`; on over the edge of a span up to the
+/// first refresh of the next one where that is a line too, 0 where the voice steps onto no line: `take_spans`, and of a
+/// fresh one)
 #[derive(Clone, Copy, Default)]
 pub struct LaneState {
     pub drive: F32x4,
@@ -1790,6 +1881,7 @@ pub struct LaneState {
     pub pole: F32x4,
     pub droop: F32x4,
     pub sat: [[F32x4; 3]; 2],
+    pub glide: [[F32x4; 3]; 2],
 }
 
 impl LaneState {
@@ -1804,10 +1896,16 @@ impl LaneState {
             pole: pick(self.pole, other.pole),
             droop: pick(self.droop, other.droop),
             sat: core::array::from_fn(|i| core::array::from_fn(|k| pick(self.sat[i][k], other.sat[i][k]))),
+            glide: core::array::from_fn(|i| {
+                core::array::from_fn(|k| pick(self.glide[i][k], other.glide[i][k]))
+            }),
         }
     }
 
-    /// the decaying state with no denormals (wasm has no flush to zero)
+    /// the decaying state with no denormals (wasm has no flush to zero), where a span of its voice ends (the way of
+    /// the steps of its saturating sections goes on: a span that ends between two refreshes left them a share of it,
+    /// zeroed there they stayed so up to the next refresh, then jumped a whole step of it, a stair once a span of a
+    /// note that starts between two)
     #[inline(always)]
     pub fn flush(&mut self) {
         for section in self.svf.iter_mut() {
@@ -1863,6 +1961,7 @@ fn sat_steps(sc: &[F32x4; 8], b: F32x4, clip: bool) -> [F32x4; 3] {
 pub fn keep_steps(c: &LaneCoefs, s: &mut LaneState) {
     s.sat[0] = [c.svf[0][0], c.svf[0][1], c.svf[0][2]];
     s.sat[1] = [c.svf[1][0], c.svf[1][1], c.svf[1][2]];
+    s.glide = [[F32x4::splat(0.0); 3]; 2];
 }
 
 /// The curve of Drive on the input × its gain, antialiased as the reference has it: the curve averaged over each
@@ -1911,20 +2010,23 @@ pub fn drive_rest(c: &LaneCoefs, s: &mut LaneState, x: F32x4) {
 }
 
 /// The steps of the saturating sections of a layout worked out again in the lanes of `lanes` (as `tick` does at a
-/// refresh: by the level of the sample before), the others keep theirs (a line a step every sample next to one a
-/// step every refresh); before a `tick` without its refresh (the steps read the state the sample before left, nothing
-/// of its input: the bits of those of `tick`)
+/// refresh: by the level of the sample before), no way of them (`line_refresh`), the others keep theirs (a line a
+/// step every sample next to one a step every refresh); before a `tick` without its refresh (the steps read the state
+/// the sample before left, nothing of its input: the bits of those of `tick`)
 #[inline(always)]
 pub fn refresh_steps(layout: Layout, c: &LaneCoefs, s: &mut LaneState, lanes: U32x4) {
     if layout.svfs == 0 || !layout.sat {
         return;
     }
+    let none = F32x4::splat(0.0);
     let level = if layout.clip { s.droop } else { s.svf[0][0] };
     let steps = sat_steps(&c.sat[0], level, layout.clip);
     s.sat[0] = core::array::from_fn(|k| steps[k].or_else(lanes, s.sat[0][k]));
+    s.glide[0] = core::array::from_fn(|k| none.or_else(lanes, s.glide[0][k]));
     if layout.sat2 {
         let steps = sat_steps(&c.sat[1], s.svf[1][0], false);
         s.sat[1] = core::array::from_fn(|k| steps[k].or_else(lanes, s.sat[1][k]));
+        s.glide[1] = core::array::from_fn(|k| none.or_else(lanes, s.glide[1][k]));
     }
 }
 
@@ -1969,6 +2071,58 @@ pub fn tick(layout: Layout, c: &LaneCoefs, s: &mut LaneState, x: F32x4, refresh:
     let out = c.droop[0] * y + c.droop[1] * s.droop;
     s.droop = y;
     out
+}
+
+/// A refresh of a span that is a line (`d` of `steer`), before its sample: the coefficients a refresh on
+/// (`advance_ends`), and of each saturating section its steps on their way at every sample from those of the
+/// coefficients before at the level of the refresh (the integrator of the band, the output of the sections of a ladder
+/// before, as `tick` reads it) to those of the new ones at it, a quarter of the way a sample, there at the last sample
+/// of the refresh (`s.glide`, `line_steps`; the level read at a refresh alone: its saturation is calibrated so). Held
+/// from a refresh to the next they were a stair of 4 samples (images of the note around fs/4). A lane whose step is -0
+/// (still next to a line) has the steps `tick` works out
+#[inline(always)]
+pub fn line_refresh(layout: Layout, c: &mut LaneCoefs, d: &LaneCoefs, s: &mut LaneState) {
+    if layout.svfs == 0 || !layout.sat {
+        c.advance_ends(layout, d);
+        return;
+    }
+    #[inline(always)]
+    fn glide(sat: &mut [F32x4; 3], glide: &mut [F32x4; 3], before: [F32x4; 3], after: [F32x4; 3]) {
+        for k in 0..3 {
+            glide[k] = (after[k] - before[k]) * F32x4::splat(0.25);
+            sat[k] = before[k] + glide[k];
+        }
+    }
+    let level = if layout.clip { s.droop } else { s.svf[0][0] };
+    let before = sat_steps(&c.sat[0], level, layout.clip);
+    let second = layout.sat2.then(|| sat_steps(&c.sat[1], s.svf[1][0], false));
+    c.advance_ends(layout, d);
+    glide(
+        &mut s.sat[0],
+        &mut s.glide[0],
+        before,
+        sat_steps(&c.sat[0], level, layout.clip),
+    );
+    if let Some(before) = second {
+        let after = sat_steps(&c.sat[1], s.svf[1][0], false);
+        glide(&mut s.sat[1], &mut s.glide[1], before, after);
+    }
+}
+
+/// a sample of a span that is a line after the one of a refresh: the steps of its saturating sections a step on their
+/// way (`line_refresh`)
+#[inline(always)]
+pub fn line_steps(layout: Layout, s: &mut LaneState) {
+    if layout.svfs > 0 && layout.sat {
+        for k in 0..3 {
+            s.sat[0][k] = s.sat[0][k] + s.glide[0][k];
+        }
+        if layout.sat2 {
+            for k in 0..3 {
+                s.sat[1][k] = s.sat[1][k] + s.glide[1][k];
+            }
+        }
+    }
 }
 
 /// |H|² of a design at f (its sections and droop): the response the core plays, as model.ts draws it
@@ -2638,7 +2792,20 @@ mod saturation {
 
     // the same at a cutoff of its own
     fn sine_at(ty: ModelType, cutoff: f64, resonance: f64, fat: f64, amplitude: f64) -> [f64; 3] {
-        let design = model_design(ty, cutoff, resonance, fat, RATE);
+        sine_through(ty, cutoff, resonance, fat, amplitude, true)
+    }
+
+    // the same, the gain of the sections at DC of a lowpass on their input or in their taps (`gain_in`)
+    fn sine_through(
+        ty: ModelType,
+        cutoff: f64,
+        resonance: f64,
+        fat: f64,
+        amplitude: f64,
+        gain_in: bool,
+    ) -> [f64; 3] {
+        let mut design = model_design(ty, cutoff, resonance, fat, RATE);
+        design.gain_in &= gain_in;
         let coefs = Coefs::of(&design, 0.0);
         let c = LaneCoefs::of(&coefs, &coefs);
         let layout = Layout {
@@ -2762,6 +2929,35 @@ mod saturation {
             }
         }
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    // The gain at DC of the sections of a lowpass on their input (Coefs::of, `gain_in`) saturates them as it did in
+    // their taps: the level of each section times the gain its state sees. A sine at the cutoff, quiet to full scale,
+    // across Res and FAT: the same level and 3rd harmonic but for f32
+    #[test]
+    fn the_gain_at_dc_on_the_input_saturates_as_it_did() {
+        for ty in [ModelType::Low12, ModelType::Low18, ModelType::Low24] {
+            assert!(ty.gain_in());
+            for cutoff in [200.0, 1500.0, 6000.0] {
+                for resonance in [0.0, 0.4, 0.9, 1.0] {
+                    for fat in [0.0, 0.6] {
+                        for amplitude in [0.01, 0.3, 1.0] {
+                            let ours = sine_through(ty, cutoff, resonance, fat, amplitude, true);
+                            let taps = sine_through(ty, cutoff, resonance, fat, amplitude, false);
+                            let at = std::format!("{ty:?} {cutoff} Hz Res {resonance} FAT {fat} {amplitude}");
+                            assert!((ours[0] - taps[0]).abs() < 0.01, "{at}: {ours:?} {taps:?}");
+                            if taps[1] > -80.0 {
+                                assert!((ours[1] - taps[1]).abs() < 0.1, "{at}: {ours:?} {taps:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for ty in MODEL_TYPES.into_iter().filter(|ty| !ty.gain_in()) {
+            let design = model_design(ty, 1000.0, 0.5, 0.5, RATE);
+            assert_eq!(Coefs::of(&design, 0.0).gain, 1.0, "{ty:?}");
+        }
     }
 
     #[test]
@@ -2984,7 +3180,9 @@ mod grid {
             assert_eq!(bits(c.droop[k]), lanes(p.droop[k], q.droop[k]));
         }
         assert_eq!(bits(c.drive), lanes(p.drive, q.drive));
-        assert_eq!(bits(c.fat), lanes(p.fat, q.fat));
+        // (FAT times the gain at DC of a lowpass on its input; 1 of a ladder)
+        assert!(p.gain != 1.0 && q.gain == 1.0);
+        assert_eq!(bits(c.fat), lanes(p.fat * p.gain, q.fat));
     }
 
     // Every type, across the resonance and the variation, every cell: where the coefficients between its edges are
