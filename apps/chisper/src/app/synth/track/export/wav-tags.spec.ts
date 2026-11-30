@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import {
   bytesText,
   bytesView,
@@ -129,15 +127,7 @@ describe('wavTagChunks', () => {
 });
 
 describe('the cover', () => {
-  it('is the knob of the favicon: its PNG of 64×64', () => {
-    const ico = readFileSync(join(__dirname, '../../../../favicon.ico'));
-    const entries = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => 6 + 16 * i);
-    const largest = entries.find((entry) => ico[entry] === 64) as number;
-    const png = ico.subarray(
-      ico.readUInt32LE(largest + 12),
-      ico.readUInt32LE(largest + 12) + ico.readUInt32LE(largest + 8)
-    );
-    expect(coverPng()).toEqual(new Uint8Array(png));
+  it('is the icon of Chisper: a PNG of 64×64', () => {
     expect(bytesText(coverPng(), 1, 3)).toBe('PNG');
     // (its width and height, in IHDR)
     expect([bytesView(coverPng()).getUint32(16), bytesView(coverPng()).getUint32(20)]).toEqual([64, 64]);

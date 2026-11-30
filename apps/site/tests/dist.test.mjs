@@ -232,6 +232,7 @@ describe('every version of the page', () => {
         assert.deepEqual(more, [
           ['wavetables', MANUAL.wavetables[lang]],
           ['modulation', MANUAL.modulation[lang]],
+          ['effects', MANUAL.effects[lang]],
           ['playing', MANUAL.midi[lang]],
           ['editor', MANUAL.wavetables[lang]],
         ]);

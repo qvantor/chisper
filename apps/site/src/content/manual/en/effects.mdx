@@ -1,0 +1,380 @@
+---
+title: 'Synth Effects: Reverb, Delay, Chorus, Compressor, EQ, Distortion'
+h1: 'Effects: distortion, filter, chorus, delay, compressor, reverb and EQ'
+description: 'The seven effects of Chisper: distortion, filter, chorus, delay, multiband compressor, reverb and EQ, in any order, with Mix, presets and tempo sync.'
+nav: 'Effects'
+updated: 2026-11-30
+preset: warehouse-lead
+image: effects
+---
+
+Chisper has seven effects: **Distortion**, **Filter**, **Chorus**, **Delay**, **Compressor**, **Reverb** and **EQ**.
+They process the whole sound after all the notes are mixed together, one after another in an effect chain that you
+can reorder. Each effect has its own **Mix** and presets, and every knob can be modulated by an envelope, an LFO, a
+macro or velocity. After the last effect come **Master** and a limiter that keeps the peaks from clipping.
+
+A preset saves the whole chain: which effects are in it, their order and every knob. Effects turn the dry oscillator
+signal into a finished sound: the grit of a bass, the width of a pad, the echoes and the space around a lead.
+
+## Where are the effects?
+
+Press **FX** in the header (the **OSC | FX** keys) and the top row switches from the oscillator controls to the
+effects; **OSC** switches it back. The envelopes, LFOs and macros of the bottom row stay where they are. On a phone,
+**FX** is one of the screens of the header, next to **OSC** and **CLIP**.
+
+<Figure name='effects' alt='The FX screen of Chisper: the list of the seven effects on the left with Distortion, Delay and Reverb lit, and on the right their panels with their knobs, charts, presets and Mix'>
+
+The effect list on the left and the panels of the effects in the chain on the right, on the preset *Warehouse Lead*.
+
+</Figure>
+
+- **Effects** (left): all seven, each with a lamp, an icon and its name. A lit lamp and a white row mean the effect is
+  in the chain.
+- The panels (right): one for each effect in the current chain, in chain order. Each panel has a title bar (an on/off
+  checkbox and the name, with the presets on the right) and its knobs in groups; the last group, **Out**, ends with
+  **Mix**.
+- With an empty chain, the right side says *Turn on an effect in the list*.
+
+## How do I add, switch off and reorder effects?
+
+| Gesture | What it does |
+|---|---|
+| Click a row of the list | Adds the effect to the chain, or removes it |
+| Drag a row up or down | Moves the effect in the chain (the dots on the right of a row show that it can be dragged) |
+| Click the title bar of a panel | Toggles the effect on or off without removing it from the chain |
+| ◀ ▶ or the name on the right of the title bar | Loads a preset of the effect |
+| Right-click a knob (on a touch screen, hold it) | Opens the knob menu: its modulation routes, **Default** and **MIDI Learn** |
+
+The order of the list is the signal flow: the first effect processes the notes, and each next effect processes the
+output of the one before it. By default the order is **Distortion**, **Filter**, **Chorus**, **Delay**,
+**Compressor**, **Reverb**, **EQ**: the filter shapes the distorted signal, and the echoes go into the reverb. Put
+**Reverb** before **Delay** and every echo repeats the room; put **Compressor** first and it evens out the notes
+before they reach the distortion.
+
+An effect switched off in its title bar stays in the chain with its knobs greyed out, so you can compare the sound
+with and without it. Removing an effect from the chain keeps its settings, and so does a preset: they are ready the
+next time you add it.
+
+## Mix, presets and tempo sync
+
+**Mix** (in **Out**, the last group of every panel) sets the dry/wet balance: how much of the processed (wet) signal
+you hear against the dry signal coming in, from 0 to 100%. At 0% you hear only the dry signal (only the **Level** of
+the **Filter** still applies).
+
+| Effect | Default Mix | What Mix does |
+|---|---|---|
+| Distortion | 100% | Blends the distorted signal with the clean one |
+| Filter | 100% | Blends the filtered signal with the unfiltered one |
+| Chorus | 50% | Blends the modulated copies with the dry signal |
+| Delay | 30% | Blends the echoes with the dry signal; up to 50% the dry signal stays almost at full level |
+| Compressor | 100% | Blends the compressed signal with the uncompressed one (parallel compression) |
+| Reverb | 30% | Blends the reverb with the dry signal |
+| EQ | 100% | Keep it at 100%: below that, the dry signal mixed back in can cancel some frequencies (the EQ shifts their phase) |
+
+The presets of an effect are on the right of its title bar: ◀ and ▶ step through them, and a click on the name opens
+the list. A preset sets the knobs and **Mix** of that effect only. The first one, *Default*, is the effect as it is
+when you first add it. When the current settings match no preset, the name reads *Custom*; from there ▶ goes to the
+first preset and ◀ to the last.
+
+**BPM.** Two knobs can follow the tempo: **Time** of the delay and **Rate** of the chorus. The **BPM** key next to
+each switches its knob from milliseconds or hertz to note values at the tempo of the piano roll. The triplet key and
+the dotted key under **BPM** add triplets (⅔ as long, 1/8T) and dotted notes (1.5× as long, 1/8D) to the steps of the
+knob: switch one on, then turn the knob to one of the new steps. Switching **BPM** on picks the nearest note value.
+Switching it off keeps the time, up to 1 s for the delay (the longest **Time** of the knob). A preset with an effect in
+**BPM** shows the *Tempo-sync* icon in the list of presets.
+
+## Modulating the effects and MIDI Learn
+
+Every effect knob, **Mix** included, takes modulation routes: drag the tab of an envelope, an LFO, a macro or VELO
+onto it ([Modulation](/manual/modulation-envelopes-lfo/)). Switches can't be modulated: the modes, the types, **Era**,
+the tempo keys and the high-pass key of the chorus. Hold a dragged tab over **FX** in the header for a moment and the
+synth switches to the effects.
+
+An LFO keeps moving the knobs with no note held, and a macro moves them at any time: a slow LFO on **Cutoff** of the
+filter sweeps a pad, and a macro on the **Mix** of the reverb throws a lead into the room.
+
+<Note>
+
+The effects process the mix of all the notes, so an envelope or VELO on one of their knobs follows the last note you
+played. A route works only while its effect is in the chain and switched on.
+
+</Note>
+
+**MIDI Learn** binds any knob, mode, type or key of an effect, and the checkbox in its title bar, to a control of
+your MIDI controller: right-click it ([MIDI keyboards and devices](/manual/midi-keyboard-setup/)).
+
+## Distortion: soft clip and hard clip
+
+Distortion drives the signal into a waveshaping curve that rounds off or clips its peaks. This adds harmonics, so the
+sound gets brighter, denser and grittier. The chart shows the curve: input level on the horizontal axis,
+output level on the vertical axis, and the thin diagonal is the clean signal.
+
+| Knob | Range | Default | What it does |
+|---|---|---|---|
+| Mode | Soft clip, Hard clip | Soft clip | **Soft clip** rounds off the peaks for a warmer sound; **Hard clip** cuts them flat for a harsher one |
+| Drive | 0 to +12 dB | +8 dB | How hard the input is driven into the curve |
+| Tone | 500 Hz to 20 kHz | Open | A lowpass filter after the curve; lower it for a darker distortion |
+| Level | −24 to +12 dB | 0 dB | Output level; at 0 dB a note sounds about as loud as without the distortion |
+
+Click the **Mode** selector (or its ◀ ▶) to switch the mode. Presets: *Warm*, *Overdrive*, *Crunch*, *Fuzz*,
+*Parallel grit*, *Lo-fi*.
+
+## Filter: a filter on the whole sound
+
+The **Filter** effect (the FX filter) processes the whole mix, after the notes. The **Filter** of the top row (the
+voice filter) processes each voice: every note has its own filter, which its envelope can open on every key. The FX
+filter sweeps everything at once: a chord, its echoes, a whole riser. It has the types of the voice filter except the
+EQ and Biquad ones, and they work the same way.
+
+<Figure name='fx-filter' alt='The Filter effect of Chisper on its preset Squelch: the four category keys, the type Ladder 24, the response with a resonant peak at 900 Hz, and the Cutoff, Res, Drive, Fat, Pan, Level and Mix knobs'>
+
+The preset *Squelch*: a resonant, driven **Ladder 24** at 900 Hz.
+
+</Figure>
+
+**Types.** Four keys choose a category: **Low Pass** (cuts the highs above the cutoff), **High Pass** (cuts the lows
+below it), **Band Pass** (keeps a band around it) and **Notch & Peak** (cuts a narrow band at the cutoff, or boosts
+it). The name below them steps through the types of the category with ◀ ▶, and a click on it opens the full list:
+**Ladder 6** to **Ladder 24**, **Low 6** to **Low 24**, **High 6** to **High 24**, **Band 12** and **24**, **Notch
+12** and **24**, **Peak 12** and **24**. The number is the slope in dB per octave: the higher it is, the steeper the
+cut. When you first add it, the filter is **Ladder 6** at 425 Hz.
+
+**The display** draws the response of the filter. Drag its point horizontally to adjust **Cutoff** and vertically for
+**Res**; the mouse wheel over it changes **Res**, and a double-click resets **Res** to 0.
+
+| Knob | Range | Default | What it does |
+|---|---|---|---|
+| Cutoff | 8 Hz to 22.1 kHz | 425 Hz | The frequency where the filter cuts |
+| Res | 0 to 100% | 0% | A resonant peak at the cutoff, up to a whistle at the top (not on Low 6 and High 6) |
+| Drive | 0 to 100% | 0% | Saturates the signal before the filter: thicker and dirtier |
+| Fat | 0 to 100% | 0% | Drives the filter harder as **Res** rises: a fatter, more saturated resonance (not on Low 6, High 6 and the Notches) |
+| Pan | 0 to 100% | C (50%) | Moves the cutoffs of the left and right channels apart, for a wider stereo image |
+| Level | −∞ to +12 dB | 0 dB | Output level of the effect, for both the filtered and the dry signal |
+
+Presets: *Warm Ladder*, *Dark*, *Low Cut*, *Radio*, *Squelch*, *Wide*.
+
+## Chorus: width for pads and supersaws
+
+A chorus plays delayed copies of the input signal, a few milliseconds late. Chisper's chorus makes four copies (two
+per channel), and an LFO slowly moves their delay times up and down. The copies drift slightly in pitch against the
+dry signal, and the sound gets wide and shimmering. It is the sound of string machines, wide pads and classic 80s
+keys; with short delays and high **Feedback** it becomes a flanger.
+
+<Figure name='fx-chorus' alt='The Chorus effect of Chisper on its preset Wide while a chord plays: the Rate and Depth knobs, the display of the four taps moving in their lanes L and R, and the Delay 1, Delay 2, Feedback, Cutoff, Level and Mix knobs'>
+
+The preset *Wide* while a chord plays: each tap moves along its bar.
+
+</Figure>
+
+**The display** has a lane for each copy (a tap): two for the left channel (**L**) and two for the right channel
+(**R**). Each tap moves along a bar, from its delay to its delay plus **Depth**, with a short trail behind it. The small
+dots to its right are its feedback repeats, at two, three and more times its delay. The glow behind the lanes shows
+the filter: it turns from violet to cyan as **Cutoff** rises, in the middle for a lowpass and at the edges for a
+highpass. Drag the start of a bar to set **Delay 1** or **Delay 2**, and its end to set **Depth**.
+
+| Knob | Range | Default | What it does |
+|---|---|---|---|
+| Rate | 0 to 20 Hz | 0.078 Hz | LFO rate: how fast the taps move (in **BPM**: one cycle every 8 bars down to every 1/32; up to 8 bar D with the dotted key, down to 1/32T with the triplet key) |
+| Depth | 0 to 62.5 ms | 62.5 ms | How far the LFO moves the delay of each tap |
+| Delay 1, Delay 2 | 0 to 20 ms | 5 ms, 0 ms | The shortest delay of each tap: one tap of each channel starts at **Delay 1**, the other at **Delay 2** |
+| Feedback | 0 to 95% | 10% | Feeds each tap back into itself: from a richer chorus to a ringing flanger |
+| Cutoff | 20 Hz to 20 kHz | 1 kHz | A filter on the chorus signal only: it cuts the highs, or the lows with the high-pass key next to it on |
+| Level | −∞ to +12 dB | 0 dB | Level of the chorus signal; the dry signal stays as it is |
+
+With the high-pass key on, the lows stay clean and in the centre and only the highs spread across the stereo field:
+this works well on a bass. Presets: *Subtle*, *Wide*, *Ensemble*, *Flange*, *Warble*, *Dark*, *Air*,
+*Tempo sweep* (a sweep of two bars in **BPM**).
+
+## Delay: echoes, ping-pong and tempo sync
+
+A delay plays the input signal back after **Time**, then again and again, each echo quieter than the one before by
+**Feedback**. Each echo passes through a bandpass filter, so the echoes gradually lose their lows and highs as they
+repeat, like a tape echo.
+
+| Knob | Range | Default | What it does |
+|---|---|---|---|
+| Mode | Normal, Ping-pong | Normal | **Normal**: each channel echoes its own signal. **Ping-pong**: the input is summed to mono and its echoes alternate between left and right |
+| Pan | L 50 ms to R 50 ms | 0 ms | Delays the echoes of one channel against the other, by up to 50 ms: they seem to come from the side the knob shows (L or R) |
+| Time | 10 ms to 1 s | 200 ms | The interval between successive echoes (in **BPM**: 1/64 to 1 bar; down to 1/64T with the triplet key, up to 1 bar D with the dotted key; 4 s at most) |
+| Feedback | 0 to 90% | 50% | How much of each echo is fed back into the delay: higher values give more repeats |
+| Freq | 50 Hz to 17 kHz | 1 kHz | The centre frequency of the bandpass filter on the echoes |
+| Q | 0.01 to 3 | 0.01 | The width of the band: higher values make it narrower and the echoes thinner and more resonant |
+
+The chart next to **Freq** and **Q** draws the band. Turning **Time** while echoes ring bends their pitch, as on a
+tape delay. With a **Time** of a few milliseconds, no feedback and **Pan** to one side, the delay simply widens the
+sound: that is the preset *Stereo widener*.
+
+For echoes that stay behind the sound, start with **Feedback** at 30–50% and **Mix** at 20–30%. Be careful near the
+top of **Feedback**: the echoes ring on for a long time and pile up under the next notes.
+
+Presets: *Slapback*, *Stereo widener*, *Digital echo*, *Ping-pong 250ms*, *Echo 375ms*, *Echo 500ms*, *Wide
+ping-pong*, *Tape echo*, *Dub*, *Ambient wash*, *Lo-fi*, *Metallic comb*, and two in **BPM**: *Dotted 1/8* and
+*Ping-pong 1/4*.
+
+## Compressor: one band or three (OTT)
+
+A compressor turns the loud parts of the signal down, which makes its level more even: the notes sit together, a
+pluck keeps its body and a bass stays steady. **Mode** switches between one band (**Single**) and three bands
+(**Multiband**).
+
+<Figure name='fx-compressor' alt='The Compressor effect of Chisper in Multiband on its preset OTT: the High and Low crossovers, the three bands with their gains H, M and L at about +10, +6 and +10 dB, and the Thresh, Ratio, Below, Release, Gain, Level and Mix knobs'>
+
+The preset *OTT*: three bands, each compressed above its threshold and lifted below it.
+
+</Figure>
+
+**Single** compresses the whole signal at once. Its display draws output level against input level, with a white dot
+marking the current level and the gain reduction as a bar along the top.
+
+**Multiband** splits the signal into lows, mids and highs and compresses each band on its own, so a loud bass no
+longer pushes the highs down. **Below** also lifts the quiet parts of each band (upward compression): the tails, the
+noise and the breath of a sound come up, and everything sounds dense and close. That is the sound of the preset
+*OTT*. Its display has the frequencies running upwards and a row for each band:
+
+- **Low** and **High** (left): the two crossover frequencies. **Low** is where the low band ends and the mid band
+  starts, **High** where the mid band ends and the high band starts. Drag them, or drag their lines on the display up
+  and down.
+- **H**, **M** and **L** (right): the output level of each band after compression, −24 to +24 dB. Drag them, or drag
+  the point of a band horizontally.
+- While a sound plays, a bar shows what happens to each band: to the left it is compressed, to the right lifted.
+
+| Knob | Range | Default | What it does |
+|---|---|---|---|
+| Thresh | +1.4 to −118.6 dB | −16.7 dB | The level above which the signal is compressed; turn it right to lower it and compress more (at the left end almost nothing is compressed) |
+| Ratio | 1:1 to 30:1 | 4:1 | How strongly: at 4:1, a signal 4 dB over the threshold comes out 1 dB over it |
+| Attack | 0.1 ms to 1 s | 90 ms | **Single** only: how fast it reacts (a slow attack lets the start of a note through) |
+| Below | 0 to 100% | 0% | **Multiband** only, in place of **Attack**: how much the quiet parts are lifted |
+| Release | 0.1 ms to 1 s | 90 ms | How fast it lets go |
+| Gain | 0 to +30.1 dB | 0 dB | Makeup gain: brings the compressed signal back up |
+| Level | −∞ to +12 dB | 0 dB | Output level of the compressed signal |
+
+In **Multiband**, **Thresh** shows the thresholds of the three bands (−32.4 / −28.8 / −34.1 dB by default), and the
+one knob moves them together.
+
+In **Single**, start with **Ratio** between 2:1 and 4:1 and turn **Thresh** right until the bar along the top shows a
+few dB of reduction on the loudest notes. Then bring the level back with **Gain**, and be careful with it: a few dB
+are usually enough, and +30 dB is a lot. Presets: *Glue*, *Tight*, *Parallel*, *OTT*, *OTT 50%*, *Multiband glue*.
+
+## Reverb: rooms, plates and halls
+
+A reverb places the sound in a space: first the early reflections from the walls, then a tail that fades away. A
+short, quiet reverb puts a sound in a room; a long one turns a few notes into an ambient wash.
+
+| Knob | Range | Default | What it does |
+|---|---|---|---|
+| Era | Now, 80s, 70s | 80s | The character of the reverb units of each era: **Now** is clean and full-range, **80s** darker, **70s** darker still and warm |
+| Low cut | 20 Hz to 1 kHz | 20 Hz | Removes the lows from the signal going into the reverb, so a bass stays clean |
+| Predelay | 0 to 300 ms | 20 ms | The delay between the dry signal and the onset of the reverb: the dry signal stays in front of the room |
+| Size | 0 to 100% | 50% | The size of the space: from a small room to a hall whose tail starts late |
+| Decay | 0.1 to 20 s | 2 s | How long the tail rings |
+| Hi damp | 500 Hz to 20 kHz | 6 kHz | Above this frequency the tail fades faster: lower it for a darker room |
+| Bass | ×0.25 to ×4 | ×1 | How long the lows ring relative to the rest of the tail |
+| ER | 0 to 100% | 50% | Level of the early reflections relative to the tail |
+| Sep | 0 to 200% | 100% | Stereo width: 0 is mono, 100 natural, 200 extra wide |
+| Mod | 0 to 100% | 20% | Slowly modulates the tail to avoid a metallic ring |
+
+**ER**, **Sep** and **Mod** are faders in the **Levels** group. The chart next to **Decay** draws how long each
+frequency rings; it follows **Size**, **Decay**, **Hi damp** and **Bass**.
+
+For a room behind a lead, start with **Mix** at 15–30% and **Predelay** at 20–40 ms; a pad can take more **Mix**. If
+the low end gets muddy, raise **Low cut** to 200–300 Hz.
+
+Presets: *Small room*, *Medium room*, *Bright room*, *Dark chamber*, *Plate*, *Vintage plate*, *Vocal plate*,
+*Large hall*, *Cathedral*, *Lush modulated*, *Ambient wash*.
+
+## EQ: two bands
+
+An EQ (equalizer) boosts or cuts parts of the spectrum: the mud under a pad, the mids of a bass, the air on top of a
+lead. Chisper's EQ has two bands.
+
+<Figure name='fx-eq' alt='The EQ effect of Chisper on its preset Mid Scoop: band 1 a Peak, the curve on the display dipping at 700 Hz, band 2 a High shelf, the Freq, Q and Gain knobs of each band, Level and Mix'>
+
+The preset *Mid Scoop*: band 1 is a **Peak** cutting 8 dB at 700 Hz.
+
+</Figure>
+
+- **Band 1**: **Low shelf** (boosts or cuts everything below **Freq**), **Peak** (a bell around **Freq**) or **Low
+  cut** (removes the lows below **Freq**).
+- **Band 2**: **High shelf** (everything above **Freq**), **Peak** or **High cut** (removes the highs above **Freq**).
+
+Click the type of a band (or its ◀ ▶) to change it. Each band has **Freq** (22 Hz to 20 kHz; 210 Hz and 2 kHz by
+default), **Q** (0 to 100%, 60% by default: how narrow a peak is, how steep a shelf; on a cut, the resonance: higher
+values raise a peak at **Freq**) and **Gain** (−24 to +24 dB, 0 dB by default; a cut has none). When you first add it,
+the EQ changes nothing: both shelves are at 0 dB.
+
+**The display** draws the curve of each band in its color and the two combined. Drag the point of a band
+horizontally for **Freq** and vertically for **Gain** (for **Q** on a cut), or turn the mouse wheel over it for
+**Q**; a double-click resets **Gain** (on a cut, **Q**) to its default.
+
+Presets: *Low Cut*, *Air*, *Mid Scoop*, *Telephone*.
+
+## Presets, switching sounds and WAV export
+
+- A preset saves the order of the chain and, for every effect, whether it is in the chain and on, its **Mix** and
+  every knob.
+- Opening another preset cuts the tails of the previous one: no echo or reverb of the last sound rings into the next.
+- A clip exported as a WAV includes the effects; **Clip + tail** keeps the echoes and the reverb after the last note
+  ([Getting started](/manual/getting-started/)).
+- **Master** (in the header, −40 to +12 dB) comes after all the effects, followed by a limiter that keeps the peaks
+  from clipping.
+
+<Tip>
+
+A loud distortion or *OTT* can hit the limiter. Turn down the **Level** of the effect rather than **Master**: a preset
+saves **Level** but not **Master**, so the sound stays under the limiter for everyone who opens it.
+
+</Tip>
+
+## Four exercises
+
+<Try title='Echoes in time: a dotted ping-pong delay' preset='supersaw-lead'>
+
+1. Load *Init* (the circular arrow by the preset name) and press **FX** in the header.
+2. Click **Delay** in the list. Its panel opens with the delay on.
+3. Set **Mode** to **Ping-pong** and switch **BPM** on; then switch the dotted key on (under **BPM**) and turn **Time**
+   to 1/8D.
+4. Raise **Mix** to about 40% and play short notes.
+
+You should hear each note come back from the left, then from the right, a dotted eighth apart: the rhythm of trance
+and pop leads. The preset below has the same **Ping-pong** echoes set in milliseconds: every 375 ms, a dotted eighth
+at 120 BPM.
+
+</Try>
+
+<Try title='A wide chorus' preset='halo-vibrato'>
+
+1. Load *Init*, set **Unison** of Osc 1 to 4 and hold a chord.
+2. Press **FX** and click **Chorus** in the list.
+3. Pick the preset *Wide* (the name on the right of its title bar). Click its title bar to switch the chorus off and
+   on and compare.
+4. Turn **Rate** up to about 3 Hz: the slow shimmer turns into a pitch wobble.
+
+You should hear the chord spread across the stereo field and shimmer slowly. The preset below is a soft lead with a
+chorus, a ping-pong delay and a reverb.
+
+</Try>
+
+<Try title='OTT: three bands down and up' preset='synth-guitar-bass'>
+
+1. Load *Init*, press **FX** and hold a note.
+2. Click **Compressor** in the list and pick the preset *OTT*.
+3. Turn **Below** down to 0 and back up while the note plays.
+4. Then try the preset *OTT 50%*: the same, blended with the dry signal.
+
+You should hear the note get brighter and denser with *OTT*. With **Below** at 0 its quiet highs are no longer
+lifted, and it gets duller again. The preset below is a bass with a **Multiband** compressor that lifts its quiet
+parts, plus a distortion, a chorus, an EQ, a delay and a reverb.
+
+</Try>
+
+<Try title='A filter sweep on the whole sound'>
+
+1. Load *Init*, press **FX**, hold a chord and click **Filter** in the list.
+2. Pick the preset *Warm Ladder*: a **Ladder 24** at 1.2 kHz.
+3. Drag the tab of **MACRO 1** (bottom left) onto **Cutoff** of the filter: the route is added at +50%.
+4. Turn the **MACRO 1** knob slowly up and back down while the chord plays.
+
+You should hear the whole chord open and close as one sound, like the build-up before a drop. Add **Reverb** and drag
+**Filter** below it in the list: now the reverb is swept too.
+
+</Try>

@@ -5,7 +5,7 @@
 // the pages are the groups of versions the head and the sitemap link to each other.
 import { DEFAULT_LANG, LANGS, LOCALES, absolute, type Lang } from '../i18n/locales.ts';
 
-export const MANUAL_PAGES = ['getting-started', 'modulation', 'wavetables', 'midi'] as const;
+export const MANUAL_PAGES = ['getting-started', 'modulation', 'wavetables', 'effects', 'midi'] as const;
 export const LEARN_PAGES = ['wavetable-synthesis'] as const;
 export type ManualPage = (typeof MANUAL_PAGES)[number];
 export type LearnPage = (typeof LEARN_PAGES)[number];
@@ -44,6 +44,11 @@ export const SLUGS: Record<SitePage, Record<Lang, string>> = {
     de: 'modulation-huellkurven-lfo',
   },
   wavetables: { en: 'wavetables', es: 'wavetables', de: 'wavetables' },
+  effects: {
+    en: 'effects-reverb-delay-chorus',
+    es: 'efectos-reverb-delay-chorus',
+    de: 'effekte-reverb-delay-chorus',
+  },
   midi: { en: 'midi-keyboard-setup', es: 'teclado-midi', de: 'midi-keyboard' },
   'wavetable-synthesis': {
     en: 'what-is-wavetable-synthesis',

@@ -4,10 +4,10 @@
 // other, the unison with Detune held, the filter, Osc 2 over the envelopes and the LFO, the effects of a phone
 // (their order and the first two); the keys of a phone, its whole screen. And the pictures of the manual
 // (apps/site/src/assets/manual): the whole synth with the places of its parts (synth-map.json, the numbers of
-// InterfaceMap.astro), the dialogs and popovers its pages explain, the wavetable editor. Run it when the interface
-// changes (a part of it with --only):
+// InterfaceMap.astro), the dialogs and popovers its pages explain, the effects, the wavetable editor. Run it when the
+// interface changes (a part of it with --only):
 //   npx -y -p playwright@1.50.1 node scripts/site/screens.mjs [--url=https://chisper.qvantor.org]
-//     [--only=landing|manual|editor]
+//     [--only=landing|manual|effects|editor]
 import fs from 'fs';
 import path from 'path';
 import { loadPlaywright, parseArgs, root } from '../bench-common.mjs';
@@ -17,7 +17,7 @@ const args = parseArgs(process.argv.slice(2));
 const URL_BASE = args.url ?? SITE;
 const OUT = path.join(root, 'apps/site/src/assets');
 const MANUAL = path.join(OUT, 'manual');
-const ONLY = args.only ? String(args.only).split(',') : ['landing', 'manual', 'editor'];
+const ONLY = args.only ? String(args.only).split(',') : ['landing', 'manual', 'effects', 'editor'];
 const VIEWPORT = { width: 1440, height: 900 };
 // a section of the synth screen (found by its title: section, sourcesSection)
 const SECTION = '[class*="section__Root"]';
@@ -345,6 +345,55 @@ const manual = async (browser, devices) => {
   await phone.close();
 };
 
+// the effects no preset of the page of the effects shows in its picture of the FX screen: each a panel alone, set by
+// a preset of its own (the name in its select)
+const FX_PANELS = [
+  { effect: 'Chorus', preset: 'Wide', shot: 'fx-chorus' },
+  { effect: 'Compressor', preset: 'OTT', shot: 'fx-compressor' },
+  { effect: 'EQ', preset: 'Mid Scoop', shot: 'fx-eq' },
+  { effect: 'Filter', preset: 'Squelch', shot: 'fx-filter' },
+];
+// a chord the computer keyboard plays (C4, E4, G4) on a preset of more than one voice
+const CHORD = ['KeyQ', 'KeyE', 'KeyT'];
+
+// the FX screen of a desktop on a preset
+const fxScreen = async (browser, slug) => {
+  const page = await open(browser, slug, { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
+  await page.getByText('FX', { exact: true }).first().click();
+  await page.waitForTimeout(1500);
+  return page;
+};
+
+// the pictures of the page of the effects: the FX screen on a preset of three effects (the list of all of them, the
+// rack of the ones it has), then the panels of FX_PANELS on a polyphonic preset whose effects are taken out of the
+// chain, each alone in the rack while a chord sounds: the taps of the chorus move, the bars of the compressor show
+const effects = async (browser) => {
+  fs.mkdirSync(MANUAL, { recursive: true });
+  const lead = await fxScreen(browser, 'warehouse-lead');
+  await lead.locator('[class*="fx-screen__Root"]').screenshot({ path: manualFile('effects') });
+  await lead.close();
+
+  const page = await fxScreen(browser, 'biting-brass-keys');
+  // a row of the list: a click adds its effect to the chain or takes it out (a lit row, .on, is in it)
+  const list = page.locator('[class*="fx-list__Root"]');
+  const toggle = (effect) => list.getByText(effect, { exact: true }).click();
+  const lit = list.locator('[class*="fx-list__Row"].on');
+  while ((await lit.count()) > 0) await lit.first().click();
+  for (const { effect, preset, shot } of FX_PANELS) {
+    await toggle(effect);
+    const panel = page.locator('[class*="fx-rack__Root"] > *').first();
+    await panel.getByText(effect, { exact: true }).first().waitFor();
+    await panel.getByRole('group', { name: 'Preset' }).locator('select').selectOption({ label: preset });
+    await page.mouse.move(0, VIEWPORT.height - 1);
+    for (const key of CHORD) await page.keyboard.down(key);
+    await page.waitForTimeout(2000);
+    await panel.screenshot({ path: manualFile(shot) });
+    for (const key of CHORD) await page.keyboard.up(key);
+    await toggle(effect);
+  }
+  await page.close();
+};
+
 // the screen of a file in the wavetable editor: an audio file cut into waves (the synth with no
 // preset, from any server of the app: a local build of a change of the editor not yet on production)
 const editor = async (browser) => {
@@ -368,6 +417,7 @@ const main = async () => {
   const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
   if (ONLY.includes('landing')) await landing(browser, devices);
   if (ONLY.includes('manual')) await manual(browser, devices);
+  if (ONLY.includes('effects')) await effects(browser);
   if (ONLY.includes('editor')) await editor(browser);
   await browser.close();
 };
