@@ -517,25 +517,29 @@ const createCases = (dsp) => {
   // the coefficients of every voice worked out again every 32 samples
   // (`filtered` false: the same chord and route without the filter, `routed` false: the filter at rest; the share of
   // the filter in a voice is between them and `scope chord attack`)
-  // (`filter`: another one than the lowpass, a model type of a tree that has them)
+  // (`filter`: another one than the lowpass, a model type of a tree that has them; `moves`: other envelopes, routes
+  // and a period of the LFOs than those)
   const scopeChordLfoOf =
-    (filtered, routed, filter = { type: 'lowpass', cutoff: 1200, resonance: 3, gain: 0 }) =>
+    (filtered, routed, filter = { type: 'lowpass', cutoff: 1200, resonance: 3, gain: 0 }, moves = null) =>
     () => {
       const shared = createShared.wasm();
       let voices = null;
       let block = 0;
       const options = {
         ...scopeOptions,
+        ...(moves && { envelopes: moves.envelopes }),
         filter: filtered ? filter : null,
-        routes: routed
-          ? [{ source: 4, param: 'cutoff', amount: 2, min: 20, max: 20000, scale: 'log', bipolar: true }]
-          : [],
+        routes:
+          moves?.routes ??
+          (routed
+            ? [{ source: 4, param: 'cutoff', amount: 2, min: 20, max: 20000, scale: 'log', bipolar: true }]
+            : []),
       };
       return () => {
         if (block % ATTACK === 0) {
           voices?.free();
           voices = dsp.createVoiceScopeWasm(oscScope, RATE, wasmStore, shared);
-          shared.setLfos(lfoState(0.25));
+          shared.setLfos(lfoState(moves?.period ?? 0.25));
           voices.apply(
             chord.map((params, voice) => ({
               kind: 'on',
@@ -553,6 +557,22 @@ const createCases = (dsp) => {
   const modelFilters = !!oscScope && dsp.modelFilters;
   const LOW12 = { type: 'low12', cutoff: 1200, resonance: 30, gain: 0, drive: 0, variation: 0 };
   const LADDER24 = { type: 'ladder24', cutoff: 1200, resonance: 60, gain: 0, drive: 40, variation: 50 };
+  // the filter of a bass (a preset whose chain lifts the highs 80 dB): Low 12 at 17.7 Hz with Drive and FAT, ENV 2
+  // up 6.15 octaves in 0.5 ms and down over 0.47 s (struck again every ATTACK blocks), LFO 1 of 100 Hz on Res from
+  // 11.9 % over 100 %: lines all along, its section saturating
+  const BASS = { type: 'low12', cutoff: 17.7, resonance: 11.9, gain: 0, drive: 41.76, variation: 15.01 };
+  const BASS_MOVES = {
+    envelopes: [
+      { attack: 0.01, hold: 0.1, decay: 0.3, sustain: 0.8, release: 0.3 },
+      { attack: 0.0005, hold: 0, decay: 0.4737, sustain: 0.1293, release: 0.32 },
+      { attack: 0.01, hold: 0.1, decay: 0.3, sustain: 0.8, release: 0.3 },
+    ],
+    routes: [
+      { source: 1, param: 'cutoff', amount: 6.15, min: 10, max: 22050, scale: 'log' },
+      { source: 4, param: 'resonance', amount: 100, min: 0, max: 100 },
+    ],
+    period: 0.01,
+  };
   // a voice whose routes move all the time: ENV 2 and 3 (a decay of 0.2 s, started again every 64 blocks by the
   // gate held at its other value) on the gain, the cutoff and the resonance of the filter, worked out at the points
   // of every 32 samples (the hot loop of the routes; u1: the oscillator costs little next to them). No velocity: a
@@ -1016,6 +1036,7 @@ const createCases = (dsp) => {
           'scope chord filter low24': scopeChordLfoOf(true, false, { ...LOW12, type: 'low24' }),
           'scope chord filter ladder24 drive fat': scopeChordLfoOf(true, false, LADDER24),
           'scope chord lfo cutoff ladder24 drive fat': scopeChordLfoOf(true, true, LADDER24),
+          'scope chord env cutoff lfo res low12 drive': scopeChordLfoOf(true, true, BASS, BASS_MOVES),
         }),
       }),
     'build 256 frames': {

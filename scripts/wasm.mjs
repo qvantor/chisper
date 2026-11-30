@@ -58,8 +58,12 @@ const CORES = [
   // 232.6 KB with a block of no retrigger as fast as before them: Modulation::apply inlined in the block of a voice
   // again (always), the points of a cut a copy of its loop of their own (apply_cut, cold: one for the routes of a
   // voice, one for those of its LFOs; LfoBlock::points_cut the same). A call of its own, the routes of a voice were 2
-  // to 3 % slower in every block (`voice u1 routed` of the perf suite)
-  { crate: 'engine', name: 'engine', budget: 232700 },
+  // to 3 % slower in every block (`voice u1 routed` of the perf suite); 237.9 KB with the lines of those filters a
+  // step every sample (advance_line in every sample of the loops of their lines, the steps of a saturating section on
+  // their way from a refresh: line_refresh, line_steps); 238.1 KB with those steps on their way over the edge of a
+  // span (a note that starts between two refreshes) and a fresh note's from the design of its start (keep_fresh, cold:
+  // inlined before and after the spans of every loop of them, 0.7 KB more)
+  { crate: 'engine', name: 'engine', budget: 238200 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

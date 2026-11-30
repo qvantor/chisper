@@ -416,10 +416,19 @@ impl FxFilter {
                         .step(ty, [right, q, dr, v], s, e, moving, sweeps, designs, rate, pieces);
                     self.right.take_fresh();
                 }
-                let slots = self.slots();
+                // (its slots field by field: the lanes are taken along)
+                let slots = [&self.left, if self.split { &self.right } else { &self.left }];
                 let ramps = slots.map(|slot| slot.ramps);
                 let line = spans::<true>(
-                    layout, &mut c, &mut d, &mut every, slots, ramps, moving, [true; 2],
+                    layout,
+                    &mut c,
+                    &mut d,
+                    &mut every,
+                    slots,
+                    ramps,
+                    moving,
+                    [true; 2],
+                    &mut self.lanes,
                 );
                 if fresh {
                     filter_model::keep_steps(&c, &mut self.lanes);
