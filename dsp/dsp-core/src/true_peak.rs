@@ -59,7 +59,8 @@ impl StereoTruePeak {
                     peak = between;
                 }
             }
-            // the top of f32 at most: an infinity would never let the limiter go
+            // the top of f32 at most: an infinity would never let the limiter go, a NaN would reach its plain
+            // comparisons (`larger` of dsp/limiter)
             if peak > f32::MAX || peak.is_nan() {
                 peak = f32::MAX;
             }
