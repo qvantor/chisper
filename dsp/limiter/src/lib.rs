@@ -9,9 +9,9 @@ extern crate alloc;
 use alloc::{vec, vec::Vec};
 
 use dsp_core::consts::CEILING;
+use dsp_core::finite;
 use dsp_core::true_peak::{StereoTruePeak, TRUE_PEAK_DELAY, TRUE_PEAK_TAPS};
-use dsp_core::{finite, power_of_two_above};
-use jsmath::{exp, log10, max, min, pow, round};
+use jsmath::{exp, log10, pow, round};
 
 const LOOKAHEAD: f64 = 0.002;
 const HOLD: f64 = 0.02;
@@ -20,64 +20,109 @@ const SLOW: f64 = 0.5;
 const RECENT: f64 = 0.25;
 const RELEASED_DB: f64 = 1e-4;
 
-// the max of the last `length` values (a monotonic queue)
+// the larger and the smaller of two values that are never NaN nor zeros of two signs: the bits of jsmath's max and
+// min in a comparison and a select. The levels are +0 or more (the true peaks of `abs`, one that is NaN `f32::MAX`:
+// `StereoTruePeak::channel`), the bounds of the output ±CEILING; a debug build (cargo test) checks it
+#[inline(always)]
+fn larger(a: f64, b: f64) -> f64 {
+    debug_assert!(comparable(a, b), "larger({a}, {b})");
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline(always)]
+fn smaller(a: f64, b: f64) -> f64 {
+    debug_assert!(comparable(a, b), "smaller({a}, {b})");
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+// neither is NaN and they are not zeros of two signs
+fn comparable(a: f64, b: f64) -> bool {
+    !a.is_nan() && !b.is_nan() && (a != b || a.to_bits() == b.to_bits())
+}
+
+// the max of the last `length` values (van Herk/Gil-Werman): the values come in blocks of `length`, the window is a
+// suffix of the block before and the start of the one coming in. Its values are +0 or more, never NaN (the true
+// peaks, the dB over the ceiling): their max is the same bits whichever way it is taken, and the values before the
+// first are a block of +0
+#[cfg_attr(test, derive(Clone))]
 struct SlidingMax {
+    // before `at` the values of the block coming in, from `at` on the max of each suffix of the block before
     values: Vec<f64>,
-    times: Vec<f64>,
-    mask: usize,
-    head: usize,
-    tail: usize,
-    time: f64,
-    length: f64,
+    at: usize,
+    // the max of the block coming in
+    prefix: f64,
 }
 
 impl SlidingMax {
     fn new(length: usize) -> SlidingMax {
-        let size = power_of_two_above(length as f64 + 1.0);
-        SlidingMax {
-            values: vec![0.0; size],
-            times: vec![0.0; size],
-            mask: size - 1,
-            head: 0,
-            tail: 0,
-            time: 0.0,
-            length: length as f64,
-        }
+        let mut max = SlidingMax {
+            values: vec![0.0; length],
+            at: 0,
+            prefix: 0.0,
+        };
+        // a block of +0 closed as it is made (nothing changes): a function of a core compiles on its first call, and
+        // the warm-up of the chain (chain-prewarm.ts) is shorter than the window of `recent` and of `held` at 176.4
+        // kHz and over; `close` compiles with the core, not in the block of the first loud sound
+        max.close();
+        max
     }
 
     #[inline(always)]
     fn next(&mut self, value: f64) -> f64 {
-        let mask = self.mask;
-        while self.tail != self.head && self.values[self.tail.wrapping_sub(1) & mask] <= value {
-            self.tail = self.tail.wrapping_sub(1) & mask;
+        self.values[self.at] = value;
+        self.prefix = larger(value, self.prefix);
+        self.at += 1;
+        if self.at == self.values.len() {
+            return self.close();
         }
-        self.values[self.tail] = value;
-        self.times[self.tail] = self.time;
-        self.tail = (self.tail + 1) & mask;
-        if self.times[self.head] <= self.time - self.length {
-            self.head = (self.head + 1) & mask;
-        }
-        self.time += 1.0;
-        self.values[self.head]
+        larger(self.values[self.at], self.prefix)
     }
 
-    // it holds one +0: the max of its window since a +0 came in, and of a +0 from then on
+    // the block coming in is whole (its max is the window's): the max of each of its suffixes, a new block starts. A
+    // block of +0 (its max +0) is its own suffixes: no pass (so `recent` closes while nothing went over the ceiling,
+    // `held` in a silence; under limiting each close is a pass over the whole window)
+    #[cold]
+    #[inline(never)]
+    fn close(&mut self) -> f64 {
+        let max = self.prefix;
+        if max > 0.0 {
+            let mut suffix = 0.0;
+            for value in self.values.iter_mut().rev() {
+                suffix = larger(*value, suffix);
+                *value = suffix;
+            }
+            self.prefix = 0.0;
+        }
+        self.at = 0;
+        max
+    }
+
+    // it holds only +0 (`values[at]` is the largest of the suffixes, `prefix` of the values coming in): the max of
+    // its window since a +0 came in, and of a +0 from then on
     fn still(&self) -> bool {
-        self.tail == (self.head + 1) & self.mask && self.values[self.head] == 0.0
+        self.prefix == 0.0 && self.values[self.at] == 0.0
     }
 
-    // as `n` values of +0 while it is still: its one slot takes each of them, the time goes on
+    // as `n` values of +0 while it is still: the place in its block goes on (a block of +0 closes as it was; a
+    // division only where it goes around)
     fn skip(&mut self, n: usize) {
-        self.time += n as f64;
-        self.times[self.head] = self.time - 1.0;
+        let at = self.at + n;
+        let length = self.values.len();
+        self.at = if at < length { at } else { at % length };
     }
 
     fn clear(&mut self) {
         self.values.fill(0.0);
-        self.times.fill(0.0);
-        self.head = 0;
-        self.tail = 0;
-        self.time = 0.0;
+        self.at = 0;
+        self.prefix = 0.0;
     }
 }
 
@@ -250,13 +295,14 @@ impl Limiter {
         self.rest = self.at_rest();
     }
 
+    // (no NaN reaches its comparisons: the levels are +0 or more, the samples finite)
     fn render(&mut self, in_l: &[f32], in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
         for s in 0..out_l.len() {
             let l = finite(in_l[s] as f64);
             let r = finite(in_r[s] as f64);
 
             let peaks = self.peaks.next(l as f32, r as f32);
-            let peak = self.held.next(max(peaks.lo(), peaks.hi()));
+            let peak = self.held.next(larger(peaks.lo(), peaks.hi()));
             if peak != self.last_peak {
                 self.last_peak = peak;
                 self.last_over = if peak > CEILING {
@@ -267,9 +313,9 @@ impl Limiter {
             }
             let over = self.last_over;
             let recent_over = self.recent.next(over);
-            self.fast = max(over, self.fast * self.fast_release);
+            self.fast = larger(over, self.fast * self.fast_release);
             self.slow = if self.slow > recent_over {
-                max(recent_over, self.slow * self.fast_release)
+                larger(recent_over, self.slow * self.fast_release)
             } else {
                 self.slow + (over - self.slow) * self.slow_coefficient
             };
@@ -279,7 +325,7 @@ impl Limiter {
             if self.slow < RELEASED_DB {
                 self.slow = 0.0;
             }
-            let attenuation = max(self.fast, self.slow);
+            let attenuation = larger(self.fast, self.slow);
             if attenuation != self.last_attenuation {
                 self.last_attenuation = attenuation;
                 self.last_gain = if attenuation > 0.0 {
@@ -288,10 +334,10 @@ impl Limiter {
                     1.0
                 };
             }
-            let gain = min(1.0, self.smooth2.next(self.smooth1.next(self.last_gain)));
+            let gain = smaller(1.0, self.smooth2.next(self.smooth1.next(self.last_gain)));
 
-            out_l[s] = max(-CEILING, min(CEILING, self.delay_l.next(l) * gain)) as f32;
-            out_r[s] = max(-CEILING, min(CEILING, self.delay_r.next(r) * gain)) as f32;
+            out_l[s] = larger(-CEILING, smaller(CEILING, self.delay_l.next(l) * gain)) as f32;
+            out_r[s] = larger(-CEILING, smaller(CEILING, self.delay_r.next(r) * gain)) as f32;
         }
     }
 
@@ -376,13 +422,21 @@ mod tests {
         values.iter().map(|value| value.to_bits())
     }
 
+    impl SlidingMax {
+        // its place, the max of the block coming in and its values, as bits
+        fn state_bits(&self) -> Vec<u64> {
+            let mut state = vec![self.at as u64, self.prefix.to_bits()];
+            state.extend(bits(&self.values));
+            state
+        }
+    }
+
     impl Limiter {
         // every value it holds, as bits
         fn state_bits(&self) -> Vec<u64> {
             let mut state: Vec<u64> = self.peaks.state_bits().collect();
             for max in [&self.held, &self.recent] {
-                state.extend([max.head as u64, max.tail as u64, max.time.to_bits()]);
-                state.extend(bits(&max.values).chain(bits(&max.times)));
+                state.extend(max.state_bits());
             }
             for boxcar in [&self.smooth1, &self.smooth2] {
                 state.extend([boxcar.index as u64, boxcar.sum.to_bits()]);
@@ -518,5 +572,105 @@ mod tests {
         assert!(run(&mut limiter, &silent, 1));
         limiter.forget();
         assert!(!limiter.idle());
+    }
+
+    // whatever comes in (the top of f32 on both signs in turn: its FIRs sum to an infinity, four and five of them to
+    // none; its infinities, NaN, −0, subnormals) nothing it compares is NaN or zeros of two signs (`larger` and
+    // `smaller` check it in a debug build), its output finite and within the ceiling
+    #[test]
+    fn nothing_it_compares_is_nan() {
+        let mut limiter = Limiter::new(48000.0);
+        let inputs: [fn(usize) -> f32; 6] = [
+            |n| if n % 3 == 0 { f32::MAX } else { -f32::MAX },
+            |n| if n % 9 < 4 { f32::MAX } else { -f32::MAX },
+            |n| {
+                if n % 2 == 0 {
+                    f32::INFINITY
+                } else {
+                    f32::NEG_INFINITY
+                }
+            },
+            |_| f32::NAN,
+            |_| -0.0,
+            |n| {
+                if n % 2 == 0 {
+                    f32::MIN_POSITIVE / 2.0
+                } else {
+                    -f32::MIN_POSITIVE / 4.0
+                }
+            },
+        ];
+        let [mut out_l, mut out_r] = [vec![0.0f32; 128], vec![0.0f32; 128]];
+        for (index, input) in inputs.iter().enumerate() {
+            let left: Vec<f32> = (0..128).map(input).collect();
+            let right: Vec<f32> = left.iter().rev().copied().collect();
+            for _ in 0..8 {
+                limiter.process(&left, &right, &mut out_l, &mut out_r);
+                for out in out_l.iter().chain(&out_r) {
+                    let within = out.is_finite() && out.abs() <= CEILING as f32;
+                    assert!(within, "input {index}: {out}");
+                }
+            }
+        }
+    }
+
+    // the max of its window to the bit (the values before the first are +0) over values of +0 or more: runs of +0,
+    // noise, a few values repeated, a ramp down, sparse peaks, across the ends of its blocks; still exactly while
+    // its window holds only +0. Values of +0 skipped while it is still (one, to just before the end of its block, to
+    // its end, to the end of the next one, past them) leave the state of one that took them; cleared, it is new
+    #[test]
+    fn the_sliding_max_is_the_max_of_its_window() {
+        for length in [1, 2, 3, 7, 64, 1057] {
+            let mut sliding = SlidingMax::new(length);
+            let mut next = noise(length as u64);
+            let stretch = length + 13;
+            let mut inputs: Vec<f64> = Vec::new();
+            let (mut still, mut moving, mut skips) = (0, 0, 0);
+            for step in 0..20 * length + 3000 {
+                let value = match (step / stretch) % 5 {
+                    0 => 0.0,
+                    1 => next().abs(),
+                    2 => jsmath::floor(4.0 * next().abs()) / 4.0,
+                    3 => (stretch - step % stretch) as f64 / 8.0,
+                    _ if step % 5 == 0 => 3.0 * next().abs(),
+                    _ => 0.0,
+                };
+                inputs.push(value);
+                let out = sliding.next(value);
+                let window = &inputs[inputs.len().saturating_sub(length)..];
+                let exact = window.iter().fold(0.0, |max, &value| jsmath::max(max, value));
+                assert_eq!(out.to_bits(), exact.to_bits(), "length {length}, step {step}");
+                let zeros = window.iter().all(|value| value.to_bits() == 0);
+                assert_eq!(sliding.still(), zeros, "length {length}, step {step}");
+                (still, moving) = (still + usize::from(zeros), moving + usize::from(!zeros));
+                if zeros && step % 3 == 0 {
+                    let at = sliding.at;
+                    let n = [
+                        1,
+                        length - at - 1,
+                        length - at,
+                        2 * length - at,
+                        length + 1,
+                        2 * length + 3,
+                    ][skips % 6];
+                    let mut taking = sliding.clone();
+                    for _ in 0..n {
+                        taking.next(0.0);
+                    }
+                    sliding.skip(n);
+                    let same = sliding.state_bits() == taking.state_bits();
+                    assert!(same, "length {length}, step {step}: {n} skipped at {at}");
+                    inputs.resize(inputs.len() + n, 0.0);
+                    skips += 1;
+                }
+            }
+            assert!(
+                still > 100 && moving > 100 && skips >= 12,
+                "length {length}: {still} still, {moving} not, {skips} skips"
+            );
+            sliding.clear();
+            let new = sliding.state_bits() == SlidingMax::new(length).state_bits();
+            assert!(new, "length {length}: cleared");
+        }
     }
 }
