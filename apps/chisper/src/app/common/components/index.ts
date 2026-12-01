@@ -8,8 +8,8 @@ export {
   Bar,
   BarTitle,
   DirtyDot,
+  headerTabStyle,
   Key,
-  LitKey,
   screenStyle,
   SECTION_SHADOW,
   Spacer,
@@ -24,9 +24,14 @@ export {
   screenCheckStyle,
   screenItemStyle,
   screenLitStyle,
+  ScreenKey,
+  ScreenRow,
+  ScreenRowName,
+  ScreenRowNote,
   screenScrollStyle,
 } from './dialog';
 export { ChoiceKeys } from './choice-keys';
+export { HeaderTabs } from './header-tabs';
 export type { Choice } from './choice-keys';
 export { GroupLabel, PopoverGroup, PopoverNote, SectionPopover } from './section-popover';
 export { BrowserKey, FileSelect, isFolder, SelectProgress } from './file-select';

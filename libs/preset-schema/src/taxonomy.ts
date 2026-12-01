@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PresetFilter, PresetListItem } from './schema';
+import type { PresetCounts, PresetFilter, PresetListItem } from './schema';
 
 // What a preset is (its category, its subcategory within it), what it sounds like (its tags) and what it does (its
 // features): columns of the presets of the server beside their data, never in it (the hash and the sound stay). The
@@ -247,6 +247,23 @@ export const matchesPresetFilter = (item: PresetListItem, filter: PresetFilter) 
     (item.description?.toLowerCase().includes(key) ?? false) ||
     tagsMatching(key).some((tag) => item.tags.includes(tag))
   );
+};
+
+// the presets of each category and subcategory: of the groups of the server (a count each), or of the presets of a list
+// of this browser (one each)
+export const countPresets = (
+  rows: Iterable<{ category: PresetCategory | null; subcategory: string | null; count?: number }>
+): PresetCounts => {
+  const counts: PresetCounts = { total: 0, categories: {} };
+  for (const { category, subcategory, count = 1 } of rows) {
+    counts.total += count;
+    if (category === null) continue;
+    const entry = (counts.categories[category] ??= { count: 0, subcategories: {} });
+    entry.count += count;
+    if (subcategory !== null)
+      entry.subcategories[subcategory] = (entry.subcategories[subcategory] ?? 0) + count;
+  }
+  return counts;
 };
 
 // the query of a filter (listPresetsQuerySchema reads it): the lists as comma separated slugs

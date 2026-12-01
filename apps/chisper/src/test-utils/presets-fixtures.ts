@@ -1,10 +1,4 @@
-import {
-  EMPTY_PRESET_INFO,
-  Preset,
-  presetDataSchema,
-  PresetListItem,
-  TopPresetItem,
-} from '@chisper/preset-schema';
+import { EMPTY_PRESET_INFO, Preset, presetDataSchema, PresetListItem } from '@chisper/preset-schema';
 
 // a saved preset with the default sound
 export const fakePreset = async (id: string): Promise<Preset> => ({
@@ -28,11 +22,3 @@ export const listItem = (id: string, name: string, item: Partial<PresetListItem>
   factory: false,
   ...item,
 });
-
-// a row of the Popular of a filter: popular (featured or over the threshold) unless said
-export const topItem = (
-  id: string,
-  name: string,
-  popular = true,
-  item: Partial<PresetListItem> = {}
-): TopPresetItem => ({ ...listItem(id, name, item), popular });

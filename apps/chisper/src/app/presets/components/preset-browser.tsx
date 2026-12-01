@@ -1,10 +1,9 @@
 import React from 'react';
 import { styled } from 'styled-components';
-import hexToRgba from 'hex-to-rgba';
+import { uniqBy } from 'lodash';
 import { Input } from 'antd';
 import {
   AiOutlineFilter,
-  AiOutlineFire,
   AiOutlineHistory,
   AiOutlineSearch,
   AiOutlineStar,
@@ -12,10 +11,10 @@ import {
   AiOutlineUser,
 } from 'react-icons/ai';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { keepFocus, SwitchKey, SwitchKeys, textBold12, theme } from '@chisper/ui-kit';
+import { SwitchKey, SwitchKeys, theme } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import {
-  categoryPath,
+  countPresets,
   isFiltered,
   matchesPresetFilter,
   PresetListItem,
@@ -23,12 +22,15 @@ import {
 } from '@chisper/preset-schema';
 import {
   Bar,
+  Choice,
   Dialog,
   DialogScreen,
   DirtyDot,
+  HeaderTabs,
   Key,
-  LitKey,
+  SCREEN_LINE,
   ScreenHead,
+  ScreenKey,
   Spacer,
 } from '../../common/components';
 import { featureUsed } from '../../common/services/analytics';
@@ -36,7 +38,7 @@ import { AuditionBlock, useTrack } from '../../synth/track/modules/track';
 import { INIT_NAME, keepOrder, stepIndex, usePresets } from '../modules/presets';
 import { useBrowserKeys } from '../hooks/use-browser-keys';
 import { useDebounced } from '../hooks/use-debounced';
-import { getPresetCounts, getPresetsByIds, listPresets, queryTopPresets } from '../services';
+import { getPresetCounts, getPresetsByIds, listPresets } from '../services';
 import { CurrentInfo } from './current-info';
 import { EditedPreset, InfoDialog } from './info-dialog';
 import { CategoryBar, FilterChange, FilterChoice, FilterPanel } from './preset-filters';
@@ -47,130 +49,72 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 const { colors } = theme;
 
-type ListTab = 'popular' | 'all' | 'favorites' | 'recent' | 'mine';
+// the list on the screen: of every preset (of the server), or one of this browser
+type ListTab = 'all' | 'favorites' | 'recent' | 'mine';
 
 const NO_IDS: string[] = [];
 
 // a list of the screen failing is seen: reported (app/query-client.ts)
 const LIST_LOAD = { load: 'preset_list' };
 
-const EMPTY: Record<ListTab, string> = {
-  popular: 'No presets',
-  all: 'No presets',
-  favorites: 'No favorites yet: the star of a preset adds it here',
-  recent: 'No presets opened yet',
-  mine: 'No presets saved from this browser',
-};
-
 // the keys of the sort: their names, their labels on the plate, what they do
 const sortOptions: { name: string; label: string; hint: string; value: PresetSort }[] = [
+  {
+    name: 'Popular',
+    label: 'POPULAR',
+    hint: 'Featured first, then by the share of listeners who stay',
+    value: 'popular',
+  },
   { name: 'New', label: 'NEW', hint: 'The newest first', value: 'new' },
   { name: 'A–Z', label: 'A–Z', hint: 'By name', value: 'name' },
-  { name: 'Popular', label: 'POPULAR', hint: 'The most listened first', value: 'popular' },
 ];
 
-// the label of the line of the Popular of a filter before its presets that aren't popular (the server fills it with
-// them): another one where none of it is
-const othersLabel = ({ category, subcategory }: FilterChoice, nonePopular: boolean) => {
-  const scope = category ? `in ${categoryPath(category, subcategory)}` : 'matching the filters';
-  return nonePopular ? `No popular presets ${scope} yet` : `Others ${scope}`;
+// the lists of the screen, All (every preset) then those of this browser: the icon and the label of its key, its name
+// where the label says less, its note while it is empty
+const LISTS: Record<ListTab, { icon: React.ReactNode; label: string; name?: string; empty: string }> = {
+  all: { icon: <AiOutlineUnorderedList />, label: 'All', name: 'All presets', empty: 'No presets' },
+  favorites: {
+    icon: <AiOutlineStar />,
+    label: 'Favorites',
+    empty: 'No favorites yet: the star of a preset adds it here',
+  },
+  recent: { icon: <AiOutlineHistory />, label: 'Recent', empty: 'No presets opened yet' },
+  mine: { icon: <AiOutlineUser />, label: 'Mine', empty: 'No presets saved from this browser' },
 };
 
-// a Popular list of the server with the search of the field (none: as it is)
-const searched = <T extends PresetListItem>(list: T[] | null | undefined, q: string) =>
-  list && q ? list.filter((item) => matchesPresetFilter(item, { q })) : (list ?? undefined);
-
-const LINE = `1px solid ${colors.primaryDarkMediumContrast}`;
-
-// the tabs on top of the screen, as the strips of values of the oscillator: a cell each, a line between them and
-// under them
-const TabStrip = styled.div`
+// the tabs of the lists on the right of the header, the title alone on its left: the one chosen a white key; on a phone
+// the others their icons alone
+const ListKeys = styled.div`
   flex: none;
   display: flex;
-  border-bottom: ${LINE};
-`;
-
-// a tab: large, in the blue of the labels of the screens, white once open with a line of the blue of the synth under
-// it; on a phone its icon alone
-const Tab = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
-  ${textBold12};
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 10px;
-  border: none;
-  background: transparent;
-  color: ${colors.primaryDarkHighContrast};
-  font-size: 12px;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition:
-    color 150ms,
-    background 150ms;
-
-  & + & {
-    border-left: ${LINE};
-  }
-
-  svg {
-    flex: none;
-    font-size: 16px;
-  }
-
-  &::after {
-    content: '';
-    position: absolute;
-    left: 18%;
-    right: 18%;
-    bottom: -1px;
-    height: 2px;
-    border-radius: 1px;
-    background: ${colors.secondAccent};
-    opacity: 0;
-    transform: scaleX(0.4);
-    transition:
-      opacity 150ms,
-      transform 200ms;
-  }
-
-  &:hover {
-    color: ${colors.white};
-    background: ${hexToRgba(colors.primaryDarkMediumContrast, 0.6)};
-  }
-
-  &[aria-selected='true'] {
-    color: ${colors.white};
-    background: linear-gradient(to top, ${hexToRgba(colors.secondAccent, 0.18)}, transparent 75%);
-  }
-
-  &[aria-selected='true'] svg {
-    color: ${colors.secondAccent};
-  }
-
-  &[aria-selected='true']::after {
-    opacity: 1;
-    transform: none;
-  }
-
-  &:focus-visible {
-    outline: none;
-    color: ${colors.white};
-  }
+  margin: 0 4px 0 auto;
 
   ${NARROW} {
-    padding: 0 4px;
+    [role='radio'] {
+      padding: 0 6px;
+    }
 
-    .label {
+    [role='radio'][aria-checked='false'] .label {
       display: none;
     }
   }
 `;
+
+// the keys of the lists in the header: an icon and its label each (the label on a phone only on the one chosen: the
+// key named by its name or its label)
+const listKeys: Choice<ListTab>[] = (Object.keys(LISTS) as ListTab[]).map((value) => {
+  const { icon, label, name = label } = LISTS[value];
+  return {
+    value,
+    name,
+    label: (
+      <>
+        {icon}
+        <span className='label'>{label}</span>
+      </>
+    ),
+  };
+});
 
 const Ellipsis = styled.span`
   min-width: 0;
@@ -179,11 +123,38 @@ const Ellipsis = styled.span`
   white-space: nowrap;
 `;
 
-// the search over the list, the sort keys and the key of the filters after it: the icon of the field in the blue of
-// the screen
-const Search = styled(ScreenHead)`
-  gap: 4px;
-  padding: 2px 5px 2px 0;
+// the categories on the left, the list on the right; as high whatever it shows (the dialog doesn't jump between the
+// lists, the filters open take room from the list); on a phone the categories in a row over the list
+const Body = styled.div`
+  flex: none;
+  height: calc(50vh + 30px);
+  min-height: 0;
+  display: flex;
+
+  ${NARROW} {
+    height: calc(50vh + 62px);
+    flex-direction: column;
+  }
+`;
+
+// the strip over the list, the list, the filters between them while open
+const Main = styled.div`
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+`;
+
+// a strip over the list as the strips of values over the wave of an oscillator: the search, the keys of the sort, the
+// key of the filters, a line between them and under it; the icon of the field in the blue of the screen
+const Toolbar = styled(ScreenHead)`
+  height: 30px;
+  align-items: stretch;
+
+  .ant-input-affix-wrapper {
+    align-self: center;
+  }
 
   .ant-input-prefix {
     color: ${colors.primaryDarkHighContrast};
@@ -191,11 +162,27 @@ const Search = styled(ScreenHead)`
   }
 `;
 
-// the plate of the sort keys, outlined on the dark of the screen
+// the keys of the sort on the strip, as high as it, the one on lit in the blue of the screen
 const Sort = styled(SwitchKeys)`
-  flex: none;
-  height: 22px;
-  box-shadow: inset 0 0 0 1px ${colors.primaryDarkMediumContrast};
+  border-left: ${SCREEN_LINE};
+  border-radius: 0;
+  background: none;
+
+  button {
+    padding: 0 10px;
+  }
+`;
+
+// the key of the filters: a cell of the strip, how many are on beside its icon
+const FiltersKey = styled(ScreenKey)`
+  height: auto;
+  min-width: 32px;
+  padding: 0 9px;
+  justify-content: center;
+  border-left: ${SCREEN_LINE};
+  border-radius: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 `;
 
 // the preset playing: its name, a blue dot while it is changed (as the dot of a clip not saved)
@@ -251,25 +238,25 @@ interface Props {
 
 export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
   const [
-    { $current, $currentInfo, $opening, $dirty, $top, $topLoading, $favorites, $recent, $mine, $auditioning },
-    { loadById, loadTop, setList, audition, stopAudition },
+    { $current, $currentInfo, $opening, $dirty, $favorites, $recent, $mine, $auditioning },
+    { loadById, setList, audition, stopAudition },
   ] = usePresets();
   const [{ $auditionBlocked, $armed, $clip }, { play: playTrack, stop: stopTrack }] = useTrack();
   const current = useBehaviorSubject($current);
   const currentInfo = useBehaviorSubject($currentInfo);
   const opening = useBehaviorSubject($opening);
   const dirty = useBehaviorSubject($dirty);
-  const top = useBehaviorSubject($top);
-  const topLoading = useBehaviorSubject($topLoading);
   const favorites = useBehaviorSubject($favorites);
   const recent = useBehaviorSubject($recent);
   const mine = useBehaviorSubject($mine);
   const auditioning = useBehaviorSubject($auditioning);
   const auditionBlock = useBehaviorSubject($auditionBlocked);
-  const [tab, setTab] = React.useState<ListTab>('popular');
+  const [tab, setTab] = React.useState<ListTab>('all');
   const [q, setQ] = React.useState('');
-  const [sort, setSort] = React.useState<PresetSort>('new');
-  // the filter of the server (the search apart: All sends it, the other lists are searched here)
+  // the sort of the list of every preset, kept across categories
+  const [sort, setSort] = React.useState<PresetSort>('popular');
+  // the filter of the server (the search apart: the list of every preset sends it, those of this browser are filtered
+  // and searched here)
   const [filter, setFilter] = React.useState<FilterChoice>({ tags: [], features: [] });
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   // the preset whose info is edited (null: none)
@@ -278,7 +265,7 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
   // the track (none: it opens silent, Play stays on); off by Space, Stop, a click on a row, the list closed, the track
   // unable to play a clip (REC, MIDI Clock)
   const playMode = React.useRef(false);
-  // Recent in the order it had as its tab opened, while it is open: an opening takes no row up (the arrows go down
+  // Recent in the order it had as its list opened, while it is open: an opening takes no row up (the arrows go down
   // it, a row clicked stays under the pointer); one new to it comes first
   const recentOrder = React.useRef(recent);
   const recentShown = React.useMemo(
@@ -287,22 +274,7 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
   );
   // the lists of this browser: its own ids, filtered here
   const ownIds: Partial<Record<ListTab, string[]>> = { favorites, recent: recentShown, mine };
-  const personal = tab in ownIds;
-
-  // a search from Popular looks in all presets (Popular chosen again: its presets of the search)
-  React.useEffect(() => {
-    if (q) setTab((tab) => (tab === 'popular' ? 'all' : tab));
-  }, [q]);
-
-  // popular presets are loaded by the model on start, again here if that failed (the list tells a failure here)
-  const [topFailed, setTopFailed] = React.useState(false);
-  const retryTop = React.useCallback(() => {
-    setTopFailed(false);
-    loadTop({ silent: true }).then((list) => setTopFailed(list === null));
-  }, [loadTop]);
-  React.useEffect(() => {
-    if (open && !$top.value) retryTop();
-  }, [open, $top, retryTop]);
+  const personal = tab !== 'all';
 
   // the clip heard stops with the list closed
   React.useEffect(() => {
@@ -315,7 +287,6 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
     if (auditionBlock) playMode.current = false;
   }, [auditionBlock]);
 
-  const filtered = isFiltered(filter);
   const choices = filter.tags.length + filter.features.length + (filter.origin ? 1 : 0);
 
   const counts = useQuery({
@@ -323,14 +294,6 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
     queryFn: getPresetCounts,
     enabled: open,
     staleTime: 5 * 60 * 1000,
-  });
-
-  const filteredTop = useQuery({
-    queryKey: ['presets', 'top', filter],
-    queryFn: () => queryTopPresets(filter),
-    enabled: open && tab === 'popular' && filtered,
-    staleTime: 60 * 1000,
-    meta: LIST_LOAD,
   });
 
   const all = useInfiniteQuery({
@@ -342,9 +305,12 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
     staleTime: 60 * 1000,
     meta: LIST_LOAD,
   });
-  const allItems = React.useMemo(() => all.data?.pages.flatMap((page) => page.items) ?? [], [all.data]);
-  const topShown = React.useMemo(() => searched(top, q), [top, q]);
-  const filteredTopShown = React.useMemo(() => searched(filteredTop.data, q), [filteredTop.data, q]);
+  // each preset once: one whose score moved between two pages (the scores are counted again every 30 minutes) may come
+  // again in the next one
+  const allItems = React.useMemo(
+    () => uniqBy(all.data?.pages.flatMap((page) => page.items) ?? [], 'id'),
+    [all.data]
+  );
 
   // the ids of the list of this browser open, asked for as a set (Recent moved by an opening asks nothing), shown in
   // their order; the rows known stay while a changed set is asked for (a star taken off: none missing)
@@ -358,47 +324,27 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
     placeholderData: keepPreviousData,
     meta: LIST_LOAD,
   });
-  const [ownItems, ownMissing] = React.useMemo(() => {
+  // its rows known, filtered; whether the rows of the list before stand in for some missing (it loads); the counts of
+  // its categories (null: not known yet, nor while those rows stand in: the counts of the presets of both lists alone)
+  const [ownItems, ownStale, ownCounts] = React.useMemo(() => {
     const byId = new Map(own.data?.map((item) => [item.id, item]));
-    const shown = ids.flatMap((id) => {
-      const item = byId.get(id);
-      return item && matchesPresetFilter(item, { ...filter, q }) ? [item] : [];
-    });
-    return [shown, ids.some((id) => !byId.has(id))];
-  }, [own.data, ids, filter, q]);
+    const known = ids.flatMap((id) => byId.get(id) ?? []);
+    const shown = known.filter((item) => matchesPresetFilter(item, { ...filter, q }));
+    const stale = own.isPlaceholderData && ids.some((id) => !byId.has(id));
+    const counted = ids.length === 0 || (own.data !== undefined && !stale);
+    return [shown, stale, counted ? countPresets(known) : null];
+  }, [own.data, own.isPlaceholderData, ids, filter, q]);
 
   // the list of the tab, whether it loads, what loads it again where it failed (a Retry of the list instead of its
   // empty note; loading again after a failure too)
-  const [items, loading, retry] = ((): [PresetListItem[], boolean, (() => void) | undefined] => {
-    if (tab === 'popular' && !filtered)
-      return [topShown ?? [], topLoading || (!top && !topFailed), topFailed ? retryTop : undefined];
-    if (tab === 'popular') {
-      const { refetch } = filteredTop;
-      return [
-        filteredTopShown ?? [],
-        filteredTop.isLoading || refetching(filteredTop),
-        failed(filteredTop, refetch),
-      ];
-    }
-    if (tab === 'all') {
-      const { refetch, fetchNextPage, isFetchNextPageError } = all;
-      return [
-        allItems,
-        all.isLoading || all.isFetchingNextPage || refetching(all),
-        failed(all, isFetchNextPageError ? fetchNextPage : refetch),
-      ];
-    }
-    return [
-      ownItems,
-      own.isLoading || (own.isPlaceholderData && ownMissing) || refetching(own),
-      failed(own, own.refetch),
-    ];
-  })();
-  // the Popular of a filter: the first of its presets that isn't popular, a line before it (-1: none); whether none of
-  // it is popular, as the server tells (a search may leave out those that are)
-  const othersAt =
-    tab === 'popular' && filtered ? (filteredTopShown?.findIndex((item) => !item.popular) ?? -1) : -1;
-  const nonePopular = filteredTop.data?.[0]?.popular === false;
+  const [items, loading, retry]: [PresetListItem[], boolean, (() => void) | undefined] =
+    tab === 'all'
+      ? [
+          allItems,
+          all.isLoading || all.isFetchingNextPage || refetching(all),
+          failed(all, all.isFetchNextPageError ? all.fetchNextPage : all.refetch),
+        ]
+      : [ownItems, own.isLoading || ownStale || refetching(own), failed(own, own.refetch)];
 
   // the selected preset: the one being opened, else the current one (lit in the list); as it is now for a key (a
   // step before the render of the one before)
@@ -477,9 +423,10 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
     if (used) featureUsed('preset', used);
     setFilter({ ...filter, ...patch });
   };
-  const chooseTab = (next: ListTab) => {
-    if (next === 'favorites' && tab !== next) featureUsed('preset', 'favorites');
-    setTab(next);
+  // a key of the header: its list (All: every preset again)
+  const chooseList = (list: ListTab) => {
+    if (list === 'favorites') featureUsed('preset', 'favorites');
+    setTab(list);
   };
 
   // the opened preset as Edit info of the strip takes it: its info as known (a Save may have changed it since its
@@ -500,83 +447,79 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
   const favoriteIds = React.useMemo(() => new Set(favorites), [favorites]);
   const mineIds = React.useMemo(() => new Set(mine), [mine]);
 
-  const tabs: { key: ListTab; label: string; icon: React.ReactNode }[] = [
-    { key: 'popular', label: 'Popular', icon: <AiOutlineFire /> },
-    {
-      key: 'all',
-      label: q && tab === 'all' ? `Search: ${q}` : 'All',
-      icon: q && tab === 'all' ? <AiOutlineSearch /> : <AiOutlineUnorderedList />,
-    },
-    { key: 'favorites', label: 'Favorites', icon: <AiOutlineStar /> },
-    { key: 'recent', label: 'Recent', icon: <AiOutlineHistory /> },
-    { key: 'mine', label: 'Mine', icon: <AiOutlineUser /> },
-  ];
-
   return (
-    <Dialog title='Presets' open={open} onCancel={onClose} width={680}>
+    <Dialog
+      title='Presets'
+      headerKeys={
+        <ListKeys>
+          <HeaderTabs aria-label='Lists' options={listKeys} value={tab} onChange={chooseList} />
+        </ListKeys>
+      }
+      open={open}
+      onCancel={onClose}
+      width={760}
+    >
       <DialogScreen>
-        <TabStrip role='tablist'>
-          {tabs.map(({ key, label, icon }) => (
-            <Tab
-              key={key}
-              role='tab'
-              aria-selected={tab === key}
-              aria-label={label}
-              onClick={() => chooseTab(key)}
-            >
-              {icon}
-              <Ellipsis className='label'>{label}</Ellipsis>
-            </Tab>
-          ))}
-        </TabStrip>
-        <CategoryBar counts={counts.data ?? null} filter={filter} onChange={changeFilter} />
-        <Search>
-          <SearchField placeholder={personal ? 'Search this list' : 'Search all presets'} onSearch={setQ} />
-          {tab === 'all' && (
-            <Sort aria-label='Sort'>
-              {sortOptions.map(({ name, label, hint, value }) => (
-                <SwitchKey
-                  key={value}
-                  name={name}
-                  label={label}
-                  hint={hint}
-                  on={sort === value}
-                  onChange={() => setSort(value)}
-                />
-              ))}
-            </Sort>
-          )}
-          {/* the key of the filters: lit while one is on, how many on it */}
-          <LitKey
-            aria-label='Filters'
-            aria-expanded={filtersOpen}
-            aria-pressed={choices > 0}
-            onClick={() => setFiltersOpen(!filtersOpen)}
-          >
-            <AiOutlineFilter />
-            {choices > 0 && choices}
-          </LitKey>
-        </Search>
-        {filtersOpen && <FilterPanel filter={filter} onChange={changeFilter} />}
-        <PresetList
-          key={tab}
-          items={items}
-          currentId={selectedId}
-          loading={loading}
-          hasMore={tab === 'all' && all.hasNextPage}
-          onLoadMore={loadMore}
-          onRetry={retry}
-          onSelect={select}
-          empty={filtered || q ? 'No presets' : EMPTY[tab]}
-          divider={othersAt >= 0 ? { at: othersAt, label: othersLabel(filter, nonePopular) } : undefined}
-          favorites={favoriteIds}
-          auditioning={auditioning}
-          auditionBlocked={auditionBlock && AUDITION_BLOCKS[auditionBlock]}
-          onAudition={listen}
-          onStopAudition={stopListening}
-          editable={mineIds}
-          onEditInfo={editRow}
-        />
+        <Body>
+          {/* the categories of every preset, or of the list of this browser: those it has, how many of it in each */}
+          <CategoryBar
+            counts={personal ? ownCounts : (counts.data ?? null)}
+            filter={filter}
+            onChange={changeFilter}
+          />
+          <Main>
+            <Toolbar>
+              <SearchField
+                placeholder={personal ? `Search ${LISTS[tab].label}` : 'Search all presets'}
+                onSearch={setQ}
+              />
+              {!personal && (
+                <Sort aria-label='Sort'>
+                  {sortOptions.map(({ name, label, hint, value }) => (
+                    <SwitchKey
+                      key={value}
+                      name={name}
+                      label={label}
+                      hint={hint}
+                      on={sort === value}
+                      lit={colors.secondAccent}
+                      onChange={() => setSort(value)}
+                    />
+                  ))}
+                </Sort>
+              )}
+              {/* the key of the filters: lit while one is on, how many on it */}
+              <FiltersKey
+                aria-label='Filters'
+                aria-expanded={filtersOpen}
+                aria-pressed={choices > 0}
+                onClick={() => setFiltersOpen(!filtersOpen)}
+              >
+                <AiOutlineFilter />
+                {choices > 0 && choices}
+              </FiltersKey>
+            </Toolbar>
+            {filtersOpen && <FilterPanel filter={filter} onChange={changeFilter} />}
+            <PresetList
+              key={tab}
+              items={items}
+              currentId={selectedId}
+              loading={loading}
+              hasMore={tab === 'all' && all.hasNextPage}
+              onLoadMore={loadMore}
+              onRetry={retry}
+              onSelect={select}
+              empty={q || isFiltered(filter) ? 'No presets' : LISTS[tab].empty}
+              favorites={favoriteIds}
+              auditioning={auditioning}
+              auditionBlocked={auditionBlock && AUDITION_BLOCKS[auditionBlock]}
+              onAudition={listen}
+              onStopAudition={stopListening}
+              editable={mineIds}
+              onEditInfo={editRow}
+            />
+          </Main>
+        </Body>
         <CurrentInfo
           keys={
             current && (

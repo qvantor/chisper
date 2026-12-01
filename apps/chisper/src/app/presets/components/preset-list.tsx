@@ -6,16 +6,24 @@ import { LoadingOutlined } from '@ant-design/icons';
 import { AiOutlineFire } from 'react-icons/ai';
 import { text10, text12, textBold12, theme } from '@chisper/ui-kit';
 import { PRESET_FEATURES, PresetListItem } from '@chisper/preset-schema';
-import { LitKey, screenItemStyle, screenLitStyle, screenScrollStyle, TipWrap } from '../../common/components';
+import {
+  screenItemStyle,
+  screenLitStyle,
+  screenScrollStyle,
+  ScreenKey,
+  TipWrap,
+} from '../../common/components';
 import { FeatureMark, PlayIcon, StopIcon } from './feature-icons';
 import { NARROW, only, PresetKeys } from './preset-keys';
 
 const { colors } = theme;
 
-// as high whatever it holds: the dialog doesn't jump between the tabs
+// the room the strip over it and the filters leave (the body of the dialog is as high whatever it holds), three rows
+// at least (a row 26px: its name of 22 and the padding; the gaps, the padding): on a short screen the filters scroll
 const List = styled.div`
   ${screenScrollStyle};
-  height: 50vh;
+  flex: 1 1 auto;
+  min-height: calc(3 * 26px + 2 * 1px + 2 * 3px);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -82,28 +90,19 @@ const Program = styled.span`
 `;
 
 // the Play of its clip: a column of every row (none: empty), the names one under the other; as small as the icons of
-// what it does, in the blue of the screen, white while its row is hovered, lit while it plays
+// what it does, a key of the screen (in its blue, lit while it plays), white while its row is hovered
 const Play = styled.span`
   flex: none;
   width: 24px;
   display: flex;
-
-  button {
-    color: ${colors.primaryDarkHighContrast};
-  }
 
   svg {
     width: 13px;
     height: 13px;
   }
 
-  [data-preset]:hover > & button:not([aria-pressed='true']):not(:disabled),
-  & button:not([aria-pressed='true']):focus-visible {
+  [data-preset]:hover > & button:not([aria-pressed='true']):not(:disabled) {
     color: ${colors.white};
-  }
-
-  & button[aria-pressed='true'] {
-    color: ${colors.secondAccent};
   }
 `;
 
@@ -175,27 +174,6 @@ const Popularity = styled.span`
   color: ${colors.primaryDarkHighContrast};
 `;
 
-// the line before the presets of the Popular of a filter that aren't popular: its label, a line on to the end of the
-// row
-const Divider = styled.div`
-  ${text10};
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 8px 4px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: ${colors.primaryDarkHighContrast};
-
-  &::after {
-    content: '';
-    flex: 1 1 auto;
-    border-top: 1px solid ${colors.primaryDarkMediumContrast};
-  }
-`;
-
 const Note = styled.div`
   ${text12};
   display: flex;
@@ -237,8 +215,6 @@ interface Props {
   onSelect: (item: PresetListItem) => void;
   // shown where the list is empty
   empty: string;
-  // a line with its label before the row at `at` (the rest of the Popular of a filter)
-  divider?: { at: number; label: string };
   favorites: ReadonlySet<string>;
   // the preset whose clip plays (null: none), why none can play now (null: they can)
   auditioning: string | null;
@@ -261,7 +237,6 @@ export const PresetList = ({
   onRetry,
   onSelect,
   empty,
-  divider,
   favorites,
   auditioning,
   auditionBlocked,
@@ -300,7 +275,7 @@ export const PresetList = ({
     const playing = auditioning === item.id;
     const blocked = !playing && auditionBlocked !== null;
     const key = (
-      <LitKey
+      <ScreenKey
         className='square'
         aria-label={playing ? 'Stop its clip' : 'Play its clip'}
         aria-pressed={playing}
@@ -308,7 +283,7 @@ export const PresetList = ({
         onClick={only(() => (playing ? onStopAudition() : onAudition(item)))}
       >
         {playing ? <StopIcon /> : <PlayIcon />}
-      </LitKey>
+      </ScreenKey>
     );
     // no tooltip: only why it can't play now
     return blocked ? (
@@ -323,45 +298,39 @@ export const PresetList = ({
   return (
     <List ref={root} data-testid='preset-list'>
       {items.map((item, index) => (
-        <React.Fragment key={item.id}>
-          {divider?.at === index && (
-            <Divider role='separator' aria-label={divider.label}>
-              {divider.label}
-            </Divider>
-          )}
-          <Row
-            data-preset={item.id}
-            aria-current={item.id === currentId || undefined}
-            onClick={() => onSelect(item)}
-          >
-            <Program aria-hidden>{String(index + 1).padStart(3, '0')}</Program>
-            <Play>{item.features.includes('clip') && clipKey(item)}</Play>
-            <Title>
-              <Name>{item.name}</Name>
-              {item.factory && <Badge>Factory</Badge>}
-            </Title>
-            <Marks className='wide'>
-              {MARKED.map((feature) => (
-                <span key={feature}>
-                  {item.features.includes(feature) && <FeatureMark feature={feature} />}
-                </span>
-              ))}
-            </Marks>
-            <Popularity className='wide'>
-              {item.uniqueUsers > 0 && (
-                <>
-                  <AiOutlineFire />
-                  {item.uniqueUsers}
-                </>
-              )}
-            </Popularity>
-            <PresetKeys
-              id={item.id}
-              favorite={favorites.has(item.id)}
-              onEditInfo={editable.has(item.id) ? () => onEditInfo(item) : undefined}
-            />
-          </Row>
-        </React.Fragment>
+        <Row
+          key={item.id}
+          data-preset={item.id}
+          aria-current={item.id === currentId || undefined}
+          onClick={() => onSelect(item)}
+        >
+          <Program aria-hidden>{String(index + 1).padStart(3, '0')}</Program>
+          <Play>{item.features.includes('clip') && clipKey(item)}</Play>
+          <Title>
+            <Name>{item.name}</Name>
+            {item.factory && <Badge>Factory</Badge>}
+          </Title>
+          <Marks className='wide'>
+            {MARKED.map((feature) => (
+              <span key={feature}>
+                {item.features.includes(feature) && <FeatureMark feature={feature} />}
+              </span>
+            ))}
+          </Marks>
+          <Popularity className='wide'>
+            {item.uniqueUsers > 0 && (
+              <>
+                <AiOutlineFire />
+                {item.uniqueUsers}
+              </>
+            )}
+          </Popularity>
+          <PresetKeys
+            id={item.id}
+            favorite={favorites.has(item.id)}
+            onEditInfo={editable.has(item.id) ? () => onEditInfo(item) : undefined}
+          />
+        </Row>
       ))}
       {loading && (
         <Note>

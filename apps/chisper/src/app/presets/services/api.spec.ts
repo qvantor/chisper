@@ -8,7 +8,6 @@ import {
   isNameAvailable,
   listPresets,
   markPresetOpened,
-  queryTopPresets,
   reportPreset,
   savePreset,
   sendUsage,
@@ -141,16 +140,10 @@ describe('api', () => {
     );
   });
 
-  it('asks the popular presets of a filter', async () => {
+  it('asks the popular presets', async () => {
     fetchMock.mockResolvedValue(response(200, []));
     await getTopPresets();
-    await queryTopPresets({ category: 'pad', origin: 'community' });
-    await queryTopPresets({ tags: ['dark', 'warm'] });
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/api/presets/top',
-      '/api/presets/top?category=pad&origin=community',
-      '/api/presets/top?tags=dark%2Cwarm',
-    ]);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/presets/top']);
   });
 
   it('asks the presets of a list of ids 100 at a time, in its order', async () => {

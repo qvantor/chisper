@@ -1,15 +1,14 @@
 import type { Config, Context } from '@netlify/functions';
 import type postgres from 'postgres';
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   DATA_FEATURES,
+  countPresets,
   EMPTY_PRESET_INFO,
-  isFiltered,
   isProfane,
   listPresetsQuerySchema,
   normalizePreset,
   presetFeatures,
-  presetFilterQuerySchema,
   presetHash,
   presetIdSchema,
   presetNameSchema,
@@ -27,7 +26,6 @@ import type {
   NameAvailableResponse,
   Preset,
   PresetCategory,
-  PresetCounts,
   PresetFilter,
   PresetInfo,
   PresetListItem,
@@ -35,7 +33,6 @@ import type {
   PresetsPage,
   PresetTag,
   SavePresetResponse,
-  TopPresetItem,
   UpdatePresetInfoResponse,
   UpdatePresetResponse,
 } from '../../libs/preset-schema/src';
@@ -307,6 +304,17 @@ const listColumns = (sql: postgres.Sql) => sql`
 const listedPresets = (sql: postgres.Sql) => sql`
   FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id WHERE NOT p.hidden`;
 
+// the rank of popular: the featured presets first (curated), then every preset by its score (under 1:
+// recompute-scores, an unheard one has the share of its kind). A preset saved since the scores were counted has none
+// yet: it takes the share of its kind as they were counted (kind_shares, the score of a preset nobody has heard), 0
+// before any listens (no shares)
+const popularRank = (sql: postgres.Sql) =>
+  sql`(p.featured::int + COALESCE(s.score, (SELECT k.share FROM kind_shares k WHERE k.factory = p.factory), 0))`;
+// the order of popular (the list and the top): by rank; of equal ranks (the unheard presets of a kind) one with a clip
+// first, then the newer one
+const popularOrder = (sql: postgres.Sql) =>
+  sql`${popularRank(sql)} DESC, p.clip_id IS NOT NULL DESC, p.created_at DESC, p.id DESC`;
+
 const listItem = (row: ListRow): PresetListItem => ({
   id: row.id,
   name: row.name,
@@ -345,23 +353,16 @@ const presetFilter = (
     }`;
 };
 
-// every featured preset (curated) comes first, whatever its score, the rest are popular presets by score. Of a
-// filter (a category, a tag…) the other presets of it follow by score: few short sounds pass the threshold (a
-// listener stays a minute), the Popular of FX would be empty. Each says whether it is popular (featured or over the
-// threshold): the browser draws a line before the rest
-const getTop = async (url: URL) => {
-  const parsed = presetFilterQuerySchema.safeParse(Object.fromEntries(url.searchParams));
-  if (!parsed.success) throw new HttpError(400, 'Invalid query');
+// the popular presets a start opens one of and ◀ ▶ walk without a list: every featured preset (curated) and the
+// presets over the popular threshold, in the order of popular (a query of an older browser, of a filter, gets them too)
+const getTop = async () => {
   const sql = db();
-  const filtered = isFiltered(parsed.data);
-  const rows = await sql<(ListRow & { popular: boolean })[]>`
-    SELECT ${listColumns(sql)}, p.featured OR COALESCE(s.popular, false) AS "popular"
-    ${listedPresets(sql)} ${filtered ? presetFilter(sql, parsed.data) : sql`AND (p.featured OR s.popular)`}
-    ORDER BY p.featured DESC, ${filtered ? sql`COALESCE(s.popular, false) DESC,` : sql``}
-      s.score DESC NULLS LAST, p.created_at DESC, p.id DESC
+  const rows = await sql<ListRow[]>`
+    SELECT ${listColumns(sql)}
+    ${listedPresets(sql)} AND (p.featured OR s.popular)
+    ORDER BY ${popularOrder(sql)}
     LIMIT ${TOP_SIZE}`;
-  const items: TopPresetItem[] = rows.map((row) => ({ ...listItem(row), popular: row.popular }));
-  return json(items, 200, SUMMARY_CACHE);
+  return json(rows.map(listItem), 200, SUMMARY_CACHE);
 };
 
 // the presets of each category and subcategory (the browser hides the empty ones)
@@ -369,15 +370,7 @@ const getCounts = async () => {
   const rows = await db()<{ category: PresetCategory | null; subcategory: string | null; count: number }[]>`
     SELECT category, subcategory, count(*)::int AS count FROM presets WHERE NOT hidden
     GROUP BY category, subcategory`;
-  const counts: PresetCounts = { total: 0, categories: {} };
-  for (const { category, subcategory, count } of rows) {
-    counts.total += count;
-    if (category === null) continue;
-    const entry = (counts.categories[category] ??= { count: 0, subcategories: {} });
-    entry.count += count;
-    if (subcategory !== null) entry.subcategories[subcategory] = count;
-  }
-  return json(counts, 200, SUMMARY_CACHE);
+  return json(countPresets(rows), 200, SUMMARY_CACHE);
 };
 
 // keyset pagination, cursor is an opaque [sort key as text, id] pair
@@ -389,6 +382,16 @@ const decodeCursor = (cursor: string): [string, string] => {
     if (typeof key !== 'string' || !presetIdSchema.safeParse(id).success) throw new Error();
     return [key, id];
   } catch (e) {
+    throw new HttpError(400, 'Invalid cursor');
+  }
+};
+
+// the key of a cursor of popular (the json_build_array of its query): the rank, whether it has a clip, its creation
+const popularKeySchema = z.tuple([z.number(), z.boolean(), z.string()]);
+const popularKey = (key: string) => {
+  try {
+    return popularKeySchema.parse(JSON.parse(key));
+  } catch {
     throw new HttpError(400, 'Invalid cursor');
   }
 };
@@ -412,25 +415,50 @@ const listPresets = async (url: URL) => {
   if (ids) return await listByIds(ids);
   const sql = db();
   const after = cursor ? decodeCursor(cursor) : null;
+  const rank = popularRank(sql);
+  const hasClip = sql`p.clip_id IS NOT NULL`;
 
-  const orders: Record<PresetSort, Record<'key' | 'after' | 'order', postgres.Fragment>> = {
+  const orders: Record<
+    PresetSort,
+    {
+      key: postgres.Fragment;
+      after: (key: string, id: string) => postgres.Fragment;
+      order: postgres.Fragment;
+    }
+  > = {
     new: {
       key: sql`p.created_at::text`,
-      after: after ? sql`AND (p.created_at, p.id) < (${after[0]}::timestamptz, ${after[1]}::uuid)` : sql``,
+      after: (key, id) => sql`AND (p.created_at, p.id) < (${key}::timestamptz, ${id}::uuid)`,
       order: sql`p.created_at DESC, p.id DESC`,
     },
     name: {
       key: sql`p.name`,
-      after: after ? sql`AND (p.name, p.id) > (${after[0]}, ${after[1]}::uuid)` : sql``,
+      after: (key, id) => sql`AND (p.name, p.id) > (${key}, ${id}::uuid)`,
       order: sql`p.name, p.id`,
     },
     popular: {
-      key: sql`COALESCE(s.score, 0)::text`,
-      after: after ? sql`AND (COALESCE(s.score, 0), p.id) < (${after[0]}::float8, ${after[1]}::uuid)` : sql``,
-      order: sql`COALESCE(s.score, 0) DESC, p.id DESC`,
+      key: sql`json_build_array(${rank}, ${hasClip}, p.created_at)::text`,
+      after: (key, id) => {
+        const [keyRank, keyClip, keyCreated] = popularKey(key);
+        return sql`AND (${rank}, ${hasClip}, p.created_at, p.id)
+          < (${keyRank}::float8, ${keyClip}::boolean, ${keyCreated}::timestamptz, ${id}::uuid)`;
+      },
+      order: popularOrder(sql),
     },
   };
-  const { key, after: afterCondition, order } = orders[sort];
+  const { key, after: afterOf, order } = orders[sort];
+  // popular goes on after the preset of the cursor where it is now: the scores are counted again every 30 minutes, the
+  // presets nobody has heard all move with the share of their kind, and after the rank of before the rest of them was
+  // skipped or given again. A preset no longer listed (hidden since): the key of the cursor
+  const afterKey = async ([cursorKey, id]: [string, string]) => {
+    if (sort !== 'popular') return cursorKey;
+    // a cursor of another shape is refused before any query
+    popularKey(cursorKey);
+    const [anchor] = await sql<{ anchorKey: string }[]>`
+      SELECT ${key} AS "anchorKey" ${listedPresets(sql)} AND p.id = ${id}::uuid`;
+    return anchor?.anchorKey ?? cursorKey;
+  };
+  const afterCondition = after ? afterOf(await afterKey(after), after[1]) : sql``;
 
   const rows = await sql<(ListRow & { cursorKey: string })[]>`
     SELECT ${listColumns(sql)}, ${key} AS "cursorKey"
@@ -485,7 +513,7 @@ export default async (req: Request, context: Context) => {
       if (req.method === 'GET') return await listPresets(url);
       if (req.method === 'POST') return await savePreset(req, context);
     } else if (id === 'top' && !action) {
-      if (req.method === 'GET') return await getTop(url);
+      if (req.method === 'GET') return await getTop();
     } else if (id === 'counts' && !action) {
       if (req.method === 'GET') return await getCounts();
     } else if (id === 'name-available' && !action) {

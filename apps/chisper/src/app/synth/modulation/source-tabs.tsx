@@ -6,6 +6,7 @@ import { MdDragIndicator } from 'react-icons/md';
 import { ModSource } from '@chisper/preset-schema';
 import { startModDrag, theme } from '@chisper/ui-kit';
 import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
+import { headerTabStyle } from '../../common/components';
 import { ModRoute } from '../common/modules/modulation';
 import { useEnvelopes, useModulation } from '../common/modules';
 import { bipolarByDefault } from '../common/modulation/modulation-targets';
@@ -25,35 +26,15 @@ const Root = styled.div`
 // of its source (the color of its routes on the knobs). The selected one is a white key with a dark label, the one
 // a section shows while another section's is selected a translucent one
 const Tab = styled.button`
+  ${headerTabStyle};
   flex: 1 1 0;
   min-width: 0;
   height: 17px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   gap: 6px;
-  font: inherit;
-  color: ${theme.colors.white};
-  background: none;
-  border: none;
-  border-radius: 2px;
   padding: 0 6px;
-  cursor: pointer;
   touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background 120ms,
-    color 120ms;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.25);
-  }
 
   &.selected {
-    color: ${theme.colors.primaryDarkMediumContrast};
-    background: ${theme.colors.white};
-    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
     cursor: grab;
   }
 
@@ -63,7 +44,6 @@ const Tab = styled.button`
   }
 
   /* never an outline: the selected one is a white key */
-  &:focus,
   &:focus-visible {
     outline: none;
   }

@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import type { Preset } from '@chisper/preset-schema';
 import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
-import { getPreset, getTopPresets, sharePreset } from '../services';
+import { getPreset, getTopPresets, listPresets, sharePreset } from '../services';
 import { PresetSection } from './preset-section';
 
 jest.mock('../services', () => ({
@@ -13,11 +13,13 @@ jest.mock('../services', () => ({
   getPreset: jest.fn(),
   getTopPresets: jest.fn(() => new Promise(() => undefined)),
   isNameAvailable: jest.fn(() => new Promise(() => undefined)),
+  listPresets: jest.fn(() => new Promise(() => undefined)),
   sharePreset: jest.fn(),
 }));
 
 const getPresetMock = jest.mocked(getPreset);
 const getTopPresetsMock = jest.mocked(getTopPresets);
+const listPresetsMock = jest.mocked(listPresets);
 
 const list = [listItem('a', 'A'), listItem('b', 'B'), listItem('c', 'C')];
 
@@ -155,10 +157,12 @@ describe('PresetSection', () => {
 
   it('leaves the keys of the browser to the save dialog opened over it by Cmd/Ctrl+S', async () => {
     getTopPresetsMock.mockResolvedValueOnce(list);
+    listPresetsMock.mockResolvedValueOnce({ items: list, nextCursor: null });
     const { user, name, presets } = setupSection();
     await waitFor(() => expect(presets[0].$current.value?.id).toBe('a'));
     await user.click(name);
     await screen.findByRole('dialog', { name: 'Presets' });
+    await screen.findByText('B');
     getPresetMock.mockClear();
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', metaKey: true, bubbles: true }));

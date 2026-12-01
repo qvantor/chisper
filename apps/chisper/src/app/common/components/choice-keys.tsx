@@ -81,30 +81,34 @@ interface Props<T> {
   disabled?: boolean;
 }
 
-// a choice of one of a few on keys of a plate (the latency, the channel of the MIDI): radios, each key its value in
-// data-value
-export const ChoiceKeys = <T extends string | number>({
-  options,
-  value,
-  onChange,
-  focusable = true,
-  disabled = false,
-  'aria-label': label,
-}: Props<T>) => (
-  <Plate role='radiogroup' aria-label={label}>
-    {options.map((option) => (
-      <Key
-        key={option.value}
-        role='radio'
-        aria-checked={option.value === value}
-        aria-label={option.name}
-        tabIndex={focusable ? undefined : -1}
-        disabled={disabled}
-        data-value={option.value}
-        onClick={() => option.value !== value && onChange(option.value)}
-      >
-        {option.label}
-      </Key>
-    ))}
-  </Plate>
-);
+// a choice of one of a few in a group of its look and keys of its look: radios, each key its value in data-value
+export const radioKeys =
+  (Group: React.ElementType, Radio: React.ElementType) =>
+  <T extends string | number>({
+    options,
+    value,
+    onChange,
+    focusable = true,
+    disabled = false,
+    'aria-label': label,
+  }: Props<T>) => (
+    <Group role='radiogroup' aria-label={label}>
+      {options.map((option) => (
+        <Radio
+          key={option.value}
+          role='radio'
+          aria-checked={option.value === value}
+          aria-label={option.name}
+          tabIndex={focusable ? undefined : -1}
+          disabled={disabled}
+          data-value={option.value}
+          onClick={() => option.value !== value && onChange(option.value)}
+        >
+          {option.label}
+        </Radio>
+      ))}
+    </Group>
+  );
+
+// a choice of one of a few on keys of a plate (the latency, the channel of the MIDI)
+export const ChoiceKeys = radioKeys(Plate, Key);

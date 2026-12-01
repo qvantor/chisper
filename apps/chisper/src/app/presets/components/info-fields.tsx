@@ -82,7 +82,7 @@ export const InfoFields = ({ draft, onChange }: Props) => {
   const problem = React.useMemo(() => descriptionProblem(draft.description), [draft.description]);
   return (
     <>
-      <ChipRow className='wrap' role='group' aria-label='Category'>
+      <ChipRow role='group' aria-label='Category'>
         <RowLabel>Category</RowLabel>
         <SlugChips
           options={PRESET_CATEGORIES}
@@ -91,7 +91,7 @@ export const InfoFields = ({ draft, onChange }: Props) => {
         />
       </ChipRow>
       {subcategories.length > 0 && (
-        <ChipRow className='wrap' role='group' aria-label='Subcategory'>
+        <ChipRow role='group' aria-label='Subcategory'>
           <RowLabel>Type</RowLabel>
           <SlugChips<string>
             options={subcategories}
@@ -100,7 +100,7 @@ export const InfoFields = ({ draft, onChange }: Props) => {
           />
         </ChipRow>
       )}
-      <ChipRow className='wrap' role='group' aria-label='Tags'>
+      <ChipRow role='group' aria-label='Tags'>
         <RowLabel>Tags</RowLabel>
         <TagChips
           tags={draft.tags}
