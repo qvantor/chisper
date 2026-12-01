@@ -1004,6 +1004,8 @@ export const usageRequestSchema = z.object({
 });
 export type UsageRequest = z.input<typeof usageRequestSchema>;
 
+// the sorts of the list of the presets: new first, by name, popular (the default of the browser): the featured presets,
+// then every preset by its score (recompute-scores: an unheard one has the share of its kind, factory or community)
 export const PRESET_SORTS = ['new', 'name', 'popular'] as const;
 export type PresetSort = (typeof PRESET_SORTS)[number];
 
@@ -1018,7 +1020,7 @@ const csv = <T extends z.ZodType<unknown, string>>(item: T, max: number) =>
 // the ids a list of this browser asks for at once (Favorites, Recent, Mine)
 export const PRESET_IDS_MAX = 100;
 
-// the filter of GET /api/presets and /top (presetFilterParams of ./taxonomy writes it)
+// the filter of GET /api/presets (presetFilterParams of ./taxonomy writes it)
 export const presetFilterQuerySchema = z
   .object({
     q: z.string().trim().max(PRESET_NAME_MAX_LENGTH).optional(),
@@ -1029,7 +1031,7 @@ export const presetFilterQuerySchema = z
     origin: z.enum(PRESET_ORIGINS).optional(),
   })
   .refine(({ category, subcategory }) => fitsCategory(category, subcategory));
-// a filter of the lists: of the server (GET /api/presets, /top) or of a list of this browser (matchesPresetFilter)
+// a filter of the lists: of the server (GET /api/presets) or of a list of this browser (matchesPresetFilter)
 export type PresetFilter = z.output<typeof presetFilterQuerySchema>;
 
 export const listPresetsQuerySchema = z.intersection(
@@ -1055,12 +1057,6 @@ export interface PresetListItem {
   features: PresetFeature[];
   // a preset of the synth (its author's)
   factory: boolean;
-}
-
-// an item of the Popular (GET /api/presets/top): featured or over the threshold of the popular presets (true), the
-// rest of a filter after them (false)
-export interface TopPresetItem extends PresetListItem {
-  popular: boolean;
 }
 
 // the presets of each category and subcategory (not hidden)

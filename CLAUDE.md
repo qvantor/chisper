@@ -634,8 +634,9 @@ an oscillator) are read, never written.
   `/report`, `/opened`, `/name-available`), `usage.mts` (listens and stays), `clips.mts` (track clips). Edit tokens
   are returned once, stored as sha256, kept by the client in localStorage. IPs only as salted hashes. Names unique
   case-insensitively.
-- Scheduled: `recompute-scores.mts` (every 30 min: score = share of listeners who stayed, with a Bayesian prior),
-  `cleanup.mts` (daily).
+- Scheduled: `recompute-scores.mts` (every 30 min: a score for every visible preset, the share of listeners who
+  stayed over 60 days with a 30-day half-life, with a Bayesian prior of the share of its kind, factory or community;
+  until `MIN_UNIQUE_USERS` stayed, the listens only lower it), `cleanup.mts` (daily).
 - Client: the `presets` model (current preset, dirty flag by hash, `?preset=<id>`, applied through the sound
   switch); a start without `?preset=` opens a random popular preset as `auto`; sessionStorage keeps an edited state.
 - Loading shows: a preset opening shows its name at once (`$opening`) over a bar (`$loadProgress`: its request,
@@ -652,11 +653,18 @@ an oscillator) are read, never written.
   the synth: cleanup keeps them) and `ai_generated` — the last two set by `scripts/presets/flags.mjs` alone (the API
   can't: new ported presets are saved without a prefix, then `flags.mjs --ai=<ids file> --apply`). Save takes the info
   (an existing sound keeps its own), PUT `/:id/info` changes it alone with the edit token (Edit info: a pencil of a
-  row of an own preset); `/top` of a filter fills the Popular of a category with the rest of it by score (an item
-  says whether it is `popular`: the browser draws a line, _Others in …_, before the rest); `/counts` the presets of
-  each category; `?ids=` a list of the browser. The info of the existing presets: `categorize.mjs` (a sheet to check
-  by hand, then `--apply --csv=`). `matchesPresetFilter` filters as the server does (Favorites, Recent and Mine are
-  filtered in the browser).
+  row of an own preset); `/top` the popular presets of a start and of ◀ ▶ without a list (no filter); the browser is
+  one list, `GET /api/presets` by `popular` (its default: the featured presets, then the score, one saved since the
+  scores were counted the share of its kind as they were, `kind_shares`; of equal scores a clip first, then the newer; its
+  cursor key the three of them, a next page after the preset of the cursor where it is now: a recount moves the
+  unheard presets all at once; the browser shows a preset given again once), `new` or `name`; `/counts` the presets of each category; `?ids=` a
+  list of the browser (Favorites, Recent, Mine: tabs on the right of the header of the dialog with All,
+  `HeaderTabs`: the tabs of a section in a sunk track; a list in place of every preset, its categories and their
+  counts its own: `countsOf`). The categories are a column left of the list, as the folders of the wavetables (a row
+  over it on a phone), the subcategories of the one chosen under it; the search, the sort and the filters a strip over
+  the list; the keys on the dark of a screen `ScreenKey`. The info of the existing presets: `categorize.mjs` (a sheet
+  to check by hand, then `--apply --csv=`). `matchesPresetFilter` filters as the server does (Favorites, Recent and Mine
+  are filtered in the browser).
 - The clip of a row heard (its Play): the preset opens as a click does, the track holds the clip of the user aside
   (`auditionClip`: not in the url nor the tab; a free track opens it as a preset would) and plays the clip once
   `$switching` of the sound switch is over (`playAudition`); Stop, a click on a row, the list closed, the Stop of the

@@ -12,7 +12,6 @@ import {
   type PresetsPage,
   type SavePresetRequest,
   type SavePresetResponse,
-  type TopPresetItem,
   type UpdatePresetInfoRequest,
   type UpdatePresetInfoResponse,
   type UpdatePresetRequest,
@@ -62,11 +61,6 @@ export const isNameAvailable = (name: string) =>
   queryGet<NameAvailableResponse>(`/api/presets/name-available?${new URLSearchParams({ name })}`);
 
 export const getTopPresets = () => request<PresetListItem[]>('/api/presets/top');
-
-// the popular presets of a filter (those of it, the popular ones first, each saying whether it is), as a query of
-// the browser
-export const queryTopPresets = (filter: PresetFilter) =>
-  queryGet<TopPresetItem[]>(`/api/presets/top?${presetFilterParams(filter)}`);
 
 export const listPresets = ({
   sort,

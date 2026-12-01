@@ -211,9 +211,9 @@ export const presets = ({
     const $loadedHash = new BehaviorSubject<string | null>(null);
     const $dirty = new PrimitiveBS<boolean>(false); // params were changed after the preset was loaded
     const $list = new BehaviorSubject<PresetListItem[]>([]); // list for ◀ ▶ (popular or the last search)
-    // popular presets, loaded once on start for ◀ ▶ and the Popular tab; null until loaded
+    // popular presets, loaded once on start: one opened by a start without a link, ◀ ▶ without a list; null until
+    // loaded
     const $top = new BehaviorSubject<PresetListItem[] | null>(null);
-    const $topLoading = new PrimitiveBS<boolean>(false);
     // the preset being opened (null: none), whether the last opening ended without its sound (its request failed,
     // the preset was refused, the start stayed in Init) and the progress of the opening, until its sound is loaded
     // (null: none)
@@ -234,7 +234,6 @@ export const presets = ({
       $dirty,
       $list,
       $top,
-      $topLoading,
       $opening,
       $openingFailed,
       $loadProgress,
@@ -253,7 +252,6 @@ export const presets = ({
         $dirty,
         $list,
         $top,
-        $topLoading,
         $opening,
         $openingFailed,
         $popularRequest,
@@ -431,7 +429,6 @@ export const presets = ({
       let topRequest: Promise<PresetListItem[] | null> | null = null;
       const loadTop = ({ silent = false } = {}) => {
         if (!topRequest) {
-          $topLoading.next(true);
           topRequest = getTopPresets()
             .then((list) => {
               $top.next(list);
@@ -443,7 +440,6 @@ export const presets = ({
             })
             .finally(() => {
               topRequest = null;
-              $topLoading.next(false);
             });
         }
         return topRequest;

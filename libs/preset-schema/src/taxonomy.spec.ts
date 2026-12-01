@@ -2,6 +2,7 @@ import { presetFilterQuerySchema, listPresetsQuerySchema, type PresetListItem } 
 import {
   CATEGORY_SLUGS,
   categoryPath,
+  countPresets,
   DESCRIPTION_LINK_MESSAGE,
   EMPTY_PRESET_INFO,
   fitsCategory,
@@ -197,6 +198,31 @@ describe('the filters', () => {
     expect(tagsMatching('lo-f')).toEqual(['lo-fi']);
     expect(tagsMatching('AR')).toEqual(['dark', 'warm']);
     expect(tagsMatching(' ')).toEqual([]);
+  });
+
+  it('counts the presets of each category and subcategory: of groups, or one a preset', () => {
+    const counted = {
+      total: 5,
+      categories: { fx: { count: 3, subcategories: { game: 2 } }, bass: { count: 1, subcategories: {} } },
+    };
+    expect(
+      countPresets([
+        { category: 'fx', subcategory: 'game', count: 2 },
+        { category: 'fx', subcategory: null, count: 1 },
+        { category: 'bass', subcategory: null, count: 1 },
+        { category: null, subcategory: null, count: 1 },
+      ])
+    ).toEqual(counted);
+    expect(
+      countPresets([
+        item,
+        { ...item, id: 'b' },
+        { ...item, id: 'c', subcategory: null },
+        { ...item, id: 'd', category: 'bass', subcategory: null },
+        { ...item, id: 'e', category: null, subcategory: null },
+      ])
+    ).toEqual(counted);
+    expect(countPresets([])).toEqual({ total: 0, categories: {} });
   });
 
   it('tells a filter from none', () => {

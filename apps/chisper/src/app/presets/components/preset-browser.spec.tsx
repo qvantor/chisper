@@ -7,7 +7,7 @@ import { theme } from '@chisper/ui-kit';
 import { cssColor } from '@chisper/ui-kit/test-utils';
 import { recordAnalytics } from '../../../test-utils/analytics';
 import { fakeTrack } from '../../../test-utils/models';
-import { fakePreset, listItem, topItem } from '../../../test-utils/presets-fixtures';
+import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
 import {
   getPreset,
@@ -15,7 +15,6 @@ import {
   getPresetsByIds,
   getTopPresets,
   listPresets,
-  queryTopPresets,
   reportPreset,
   setEditToken,
   sharePreset,
@@ -30,7 +29,6 @@ jest.mock('../services', () => ({
   getPresetsByIds: jest.fn(),
   getTopPresets: jest.fn(),
   listPresets: jest.fn(),
-  queryTopPresets: jest.fn(),
   reportPreset: jest.fn(),
   sharePreset: jest.fn(),
   updatePresetInfo: jest.fn(),
@@ -39,7 +37,6 @@ jest.mock('../services', () => ({
 const getPresetMock = jest.mocked(getPreset);
 const getTopPresetsMock = jest.mocked(getTopPresets);
 const listPresetsMock = jest.mocked(listPresets);
-const queryTopPresetsMock = jest.mocked(queryTopPresets);
 const getPresetsByIdsMock = jest.mocked(getPresetsByIds);
 const getPresetCountsMock = jest.mocked(getPresetCounts);
 
@@ -70,6 +67,15 @@ const rowKey = async (name: string, key: string | RegExp) =>
 
 const nameColor = (name: string) => getComputedStyle(screen.getByText(name)).color;
 
+// the presets of the list of every preset, the popular ones of the start the same (the first opened on start)
+const listing = (items: PresetListItem[]) => {
+  getTopPresetsMock.mockResolvedValue(items);
+  listPresetsMock.mockResolvedValue({ items, nextCursor: null });
+};
+// the key of a list in the header of the dialog (All presets: every preset)
+const listKey = (name: 'All presets' | 'Favorites' | 'Recent' | 'Mine') =>
+  screen.getByRole('radio', { name });
+
 const setup = ({ track = fakeTrack() } = {}) => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
   const onClose = jest.fn();
@@ -80,9 +86,7 @@ const setup = ({ track = fakeTrack() } = {}) => {
 // debounces run on fake timers, waitFor/findBy advance them
 beforeEach(() => {
   jest.useFakeTimers();
-  getTopPresetsMock.mockResolvedValue(top);
-  listPresetsMock.mockResolvedValue({ items: [listItem('a1', 'All one')], nextCursor: null });
-  queryTopPresetsMock.mockResolvedValue([topItem('f1', 'Coin Grab')]);
+  listing(top);
   getPresetsByIdsMock.mockImplementation(async (ids) => ids.map((id) => listItem(id, `Own ${id}`)));
   getPresetCountsMock.mockResolvedValue(counts);
   getPresetMock.mockImplementation(fakePreset);
@@ -92,7 +96,7 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('PresetBrowser', () => {
-  it('shows popular presets with their unique users', async () => {
+  it('lists every preset by Popular on open, with their unique users', async () => {
     setup();
     expect(await screen.findByText('Top one')).toBeInTheDocument();
     expect(screen.getByText('Top two')).toBeInTheDocument();
@@ -100,26 +104,17 @@ describe('PresetBrowser', () => {
     // numbered as the programs of a synth
     expect(screen.getByText('001')).toBeInTheDocument();
     expect(screen.getByText('002')).toBeInTheDocument();
-    // the full list is loaded only when its tab is opened
-    expect(listPresetsMock).not.toHaveBeenCalled();
-    // the popular list comes from the model's request on start
+    expect(listPresetsMock).toHaveBeenCalledTimes(1);
+    expect(listPresetsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: '', sort: 'popular', cursor: undefined })
+    );
+    expect(screen.getByRole('button', { name: 'Popular' })).toHaveAttribute('aria-pressed', 'true');
+    // the popular presets of the start: the model's request alone
     expect(getTopPresetsMock).toHaveBeenCalledTimes(1);
-    expect(queryTopPresetsMock).not.toHaveBeenCalled();
-  });
-
-  it('retries the popular presets on open after a failed load on start', async () => {
-    getTopPresetsMock.mockRejectedValueOnce(new Error('Server down'));
-    const { rerender, presets } = renderWithPresets(<PresetBrowser open={false} onClose={jest.fn()} />);
-    await waitFor(() => expect(presets[0].$topLoading.value).toBe(false));
-    expect(presets[0].$top.value).toBeNull();
-
-    rerender(<PresetBrowser open onClose={jest.fn()} />);
-    expect(await screen.findByText('Top one')).toBeInTheDocument();
-    expect(getTopPresetsMock).toHaveBeenCalledTimes(2);
   });
 
   it('shows an empty state', async () => {
-    getTopPresetsMock.mockResolvedValue([]);
+    listPresetsMock.mockResolvedValue({ items: [], nextCursor: null });
     setup();
     expect(await screen.findByText('No presets')).toBeInTheDocument();
   });
@@ -128,20 +123,20 @@ describe('PresetBrowser', () => {
     const failure = () => Promise.reject(new TypeError('Failed to fetch'));
     const retryKey = () => screen.findByRole('button', { name: 'Retry' });
 
-    it('tells it with Retry, not as empty: the popular presets, failing again on open', async () => {
-      getTopPresetsMock.mockImplementation(failure);
+    it('tells it with Retry, not as empty: the list of every preset', async () => {
+      listPresetsMock.mockImplementation(failure);
       const { user } = setup();
       expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the presets");
       expect(screen.queryByText('No presets')).not.toBeInTheDocument();
       // the list tells it, no toast
       expect(toast.error).not.toHaveBeenCalled();
 
-      const asked = getTopPresetsMock.mock.calls.length;
-      getTopPresetsMock.mockResolvedValue(top);
+      const asked = listPresetsMock.mock.calls.length;
+      listPresetsMock.mockResolvedValue({ items: top, nextCursor: null });
       await user.click(await retryKey());
       expect(await screen.findByText('Top one')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(getTopPresetsMock).toHaveBeenCalledTimes(asked + 1);
+      expect(listPresetsMock).toHaveBeenCalledTimes(asked + 1);
     });
 
     it('Favorites: Retry asks for it again, the spinner meanwhile; reported once', async () => {
@@ -149,7 +144,7 @@ describe('PresetBrowser', () => {
       const { fingerprints } = recordAnalytics();
       getPresetsByIdsMock.mockImplementationOnce(failure);
       const { user } = setup();
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
+      await user.click(listKey('Favorites'));
       const retry = await retryKey();
       expect(screen.queryByText(/No favorites yet/)).not.toBeInTheDocument();
       expect(fingerprints()).toEqual(['load:preset_list:TypeError']);
@@ -161,15 +156,6 @@ describe('PresetBrowser', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       await act(async () => resolve([listItem('t1', 'Own t1')]));
       expect(await screen.findByText('Own t1')).toBeInTheDocument();
-    });
-
-    it('the Popular of a filter', async () => {
-      queryTopPresetsMock.mockImplementationOnce(failure);
-      const { user } = setup();
-      await user.click(await screen.findByRole('button', { name: 'FX 30' }));
-      await user.click(await retryKey());
-      expect(await screen.findByText('Coin Grab')).toBeInTheDocument();
-      expect(queryTopPresetsMock).toHaveBeenCalledTimes(2);
     });
 
     it('a next page of all presets: the rows loaded stay, Retry asks for that page', async () => {
@@ -188,7 +174,6 @@ describe('PresetBrowser', () => {
 
       try {
         const { user } = setup();
-        await user.click(screen.getByRole('tab', { name: 'All' }));
         await screen.findByText('All one');
         await waitFor(() => expect(observers).not.toHaveLength(0));
         const watching = observers.length;
@@ -220,15 +205,22 @@ describe('PresetBrowser', () => {
     expect(features()).toEqual(['preset:open']);
   });
 
-  it('lists all presets sorted by the chosen order', async () => {
+  it('sorts by the order chosen: Popular, New, A–Z', async () => {
     const { user } = setup();
-    await user.click(screen.getByRole('tab', { name: 'All' }));
-    expect(await screen.findByText('All one')).toBeInTheDocument();
-    expect(listPresetsMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ q: '', sort: 'new', cursor: undefined })
-    );
+    expect(await screen.findByText('Top one')).toBeInTheDocument();
+    const sort = within(screen.getByRole('group', { name: 'Sort' }));
+    expect(sort.getAllByRole('button').map((key) => key.getAttribute('aria-label'))).toEqual([
+      'Popular',
+      'New',
+      'A–Z',
+    ]);
 
-    expect(screen.getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByText('NEW'));
+    await waitFor(() =>
+      expect(listPresetsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: '', sort: 'new', cursor: undefined })
+      )
+    );
     await user.click(screen.getByText('A–Z'));
     await waitFor(() =>
       expect(listPresetsMock).toHaveBeenLastCalledWith(
@@ -236,64 +228,66 @@ describe('PresetBrowser', () => {
       )
     );
     expect(screen.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'New' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Popular' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('sorts only the list of all presets', async () => {
+  it('sorts a category by Popular too, a sort chosen kept across categories', async () => {
     const { user } = setup();
-    expect(screen.getByRole('tab', { name: 'Popular' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByRole('group', { name: 'Sort' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'FX 30' }));
+    await waitFor(() =>
+      expect(listPresetsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ category: 'fx', sort: 'popular', cursor: undefined })
+      )
+    );
+    expect(screen.getByRole('button', { name: 'Popular' })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByRole('tab', { name: 'All' }));
-    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Popular' })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('group', { name: 'Sort' })).toBeInTheDocument();
+    // A–Z chosen stays in a subcategory, another category and out of one
+    await user.click(screen.getByText('A–Z'));
+    await user.click(screen.getByRole('button', { name: 'Game 20' }));
+    await waitFor(() =>
+      expect(listPresetsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ category: 'fx', subcategory: 'game', sort: 'name' })
+      )
+    );
+    await user.click(screen.getByRole('button', { name: 'Pad 5' }));
+    await waitFor(() =>
+      expect(listPresetsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ category: 'pad', sort: 'name' })
+      )
+    );
+    await user.click(screen.getByRole('button', { name: 'All 40' }));
+    await waitFor(() =>
+      expect(listPresetsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ category: undefined, sort: 'name' })
+      )
+    );
+    expect(screen.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('gives each tab its own list: the scroll of one never moves to the other', async () => {
+  it('gives each list its own scroll: the scroll of one never moves to the other', async () => {
     const { user } = setup();
     await screen.findByText('Top one');
-    const popular = screen.getByTestId('preset-list');
+    const every = screen.getByTestId('preset-list');
 
-    await user.click(screen.getByRole('tab', { name: 'All' }));
-    await screen.findByText('All one');
-    expect(screen.getByTestId('preset-list')).not.toBe(popular);
+    await user.click(listKey('Recent'));
+    expect(screen.getByTestId('preset-list')).not.toBe(every);
   });
 
   it('searches all presets after typing stops', async () => {
     listPresetsMock.mockImplementation(async ({ q }) => ({
-      items: [listItem('s1', `Found ${q}`)],
+      items: [listItem('s1', `Found ${q || 'nothing'}`)],
       nextCursor: null,
     }));
     const { user } = setup();
+    expect(await screen.findByText('Found nothing')).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText('Search all presets'), '  bass ');
 
     expect(await screen.findByText('Found bass')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Search: bass' })).toHaveAttribute('aria-selected', 'true');
-    expect(listPresetsMock).toHaveBeenCalledTimes(1);
+    expect(listPresetsMock).toHaveBeenCalledTimes(2);
+    expect(listPresetsMock).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'bass', sort: 'popular' }));
   });
 
-  it('searches the Popular chosen again with a search typed', async () => {
-    const { user } = setup();
-    await screen.findByText('Top one');
-    await user.type(screen.getByPlaceholderText('Search all presets'), 'two');
-    expect(await screen.findByRole('tab', { name: 'Search: two' })).toHaveAttribute('aria-selected', 'true');
-
-    await user.click(screen.getByRole('tab', { name: 'Popular' }));
-    expect(await screen.findByText('Top two')).toBeInTheDocument();
-    expect(screen.queryByText('Top one')).not.toBeInTheDocument();
-    expect(screen.queryByText('Top three')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'false');
-
-    // nothing of it: none
-    await user.clear(screen.getByPlaceholderText('Search all presets'));
-    await user.type(screen.getByPlaceholderText('Search all presets'), 'laser');
-    await screen.findByRole('tab', { name: 'Search: laser' });
-    await user.click(screen.getByRole('tab', { name: 'Popular' }));
-    expect(await screen.findByText('No presets')).toBeInTheDocument();
-  });
-
-  it('loads the next page when the end of the list is visible', async () => {
+  it('loads the next page when the end of the list is visible; a preset given again shown once', async () => {
     const observers: Array<(entries: Partial<IntersectionObserverEntry>[]) => void> = [];
     const original = globalThis.IntersectionObserver;
     globalThis.IntersectionObserver = jest.fn(
@@ -302,21 +296,24 @@ describe('PresetBrowser', () => {
         return { observe: jest.fn(), disconnect: jest.fn() };
       }
     ) as unknown as typeof IntersectionObserver;
+    // the score of the first one moved between the pages (counted again): the next page gives it again
     listPresetsMock
       .mockResolvedValueOnce({ items: [listItem('a1', 'All one')], nextCursor: 'cursor-1' })
-      .mockResolvedValueOnce({ items: [listItem('a2', 'All two')], nextCursor: null });
+      .mockResolvedValueOnce({
+        items: [listItem('a1', 'All one'), listItem('a2', 'All two')],
+        nextCursor: null,
+      });
 
     try {
-      const { user } = setup();
-      await user.click(screen.getByRole('tab', { name: 'All' }));
+      setup();
       await screen.findByText('All one');
       await waitFor(() => expect(observers).not.toHaveLength(0));
 
       await act(async () => observers[observers.length - 1]([{ isIntersecting: true }]));
       expect(await screen.findByText('All two')).toBeInTheDocument();
-      expect(screen.getByText('All one')).toBeInTheDocument();
+      expect(screen.getAllByText('All one')).toHaveLength(1);
       expect(listPresetsMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ q: '', sort: 'new', cursor: 'cursor-1' })
+        expect.objectContaining({ q: '', sort: 'popular', cursor: 'cursor-1' })
       );
     } finally {
       globalThis.IntersectionObserver = original;
@@ -355,8 +352,10 @@ describe('PresetBrowser', () => {
   it('lights the preset playing on the dark screen', async () => {
     const { user, presets } = setup();
     await waitFor(() => expect(presets[0].$current.value?.id).toBe('t1'));
+    // (the screen holds the strip of the info under the list)
     expect(
-      getComputedStyle(screen.getByTestId('preset-list').parentElement as HTMLElement).backgroundColor
+      getComputedStyle(screen.getByRole('region', { name: 'Preset info' }).parentElement as HTMLElement)
+        .backgroundColor
     ).toBe(cssColor(theme.colors.primaryDark));
     expect(nameColor('Top one')).toBe(cssColor(theme.colors.secondAccent));
     expect(nameColor('Top two')).toBe(cssColor(theme.colors.white));
@@ -453,7 +452,7 @@ describe('PresetBrowser', () => {
 
       await user.click(await screen.findByText('Top two'));
       await strip().findByText('A warm pad for chords');
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
+      await user.click(listKey('Favorites'));
       await user.click(stripKey('Edit info'));
       const dialog = within(await screen.findByRole('dialog', { name: 'Edit info' }));
       expect(dialog.getByLabelText('Description')).toHaveValue('A warm pad for chords');
@@ -486,10 +485,10 @@ describe('PresetBrowser', () => {
       expect(within(row).queryByText('A warm pad for chords')).not.toBeInTheDocument();
 
       // another list: the preset opened stays told
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
+      await user.click(listKey('Favorites'));
       expect(strip().getByText('A warm pad for chords')).toBeInTheDocument();
 
-      await user.click(screen.getByRole('tab', { name: 'Popular' }));
+      await user.click(listKey('All presets'));
       await user.click(await screen.findByText('Top three'));
       expect(await strip().findByText('No description')).toBeInTheDocument();
       expect(strip().queryByText('Pad › Warm')).not.toBeInTheDocument();
@@ -532,19 +531,68 @@ describe('PresetBrowser', () => {
       expect(screen.queryByRole('group', { name: 'Subcategories' })).not.toBeInTheDocument();
     });
 
-    it('fills the Popular of a category from the server, the presets of ◀ ▶ those', async () => {
+    it('shows the subcategories in the column under their category: the category chosen again is the whole of it', async () => {
+      const { user } = setup();
+      const categories = within(screen.getByRole('group', { name: 'Categories' }));
+      await user.click(await categories.findByRole('button', { name: 'FX 30' }));
+      // under its category, before the next one
+      const rows = categories.getAllByRole('button').map((row) => row.textContent);
+      expect(rows.slice(rows.indexOf('FX 30'), rows.indexOf('FX 30') + 3)).toEqual([
+        'FX 30',
+        'Game 20',
+        'Magic 10',
+      ]);
+      expect(categories.getByRole('group', { name: 'Subcategories' })).toBeInTheDocument();
+
+      await user.click(categories.getByRole('button', { name: 'Game 20' }));
+      await waitFor(() =>
+        expect(listPresetsMock).toHaveBeenLastCalledWith(
+          expect.objectContaining({ category: 'fx', subcategory: 'game' })
+        )
+      );
+      // its category still on
+      expect(categories.getByRole('button', { name: 'FX 30' })).toHaveAttribute('aria-pressed', 'true');
+      expect(categories.getByRole('button', { name: 'Game 20' })).toHaveAttribute('aria-pressed', 'true');
+
+      // (the list of the whole category asked for before: kept)
+      listPresetsMock.mockClear();
+      await user.click(categories.getByRole('button', { name: 'FX 30' }));
+      expect(categories.getByRole('button', { name: 'FX 30' })).toHaveAttribute('aria-pressed', 'true');
+      expect(categories.getByRole('button', { name: 'Game 20' })).toHaveAttribute('aria-pressed', 'false');
+      // again: it stays
+      await user.click(categories.getByRole('button', { name: 'FX 30' }));
+      expect(categories.getByRole('button', { name: 'FX 30' })).toHaveAttribute('aria-pressed', 'true');
+
+      // a subcategory chosen again: the whole category
+      await user.click(categories.getByRole('button', { name: 'Magic 10' }));
+      await user.click(categories.getByRole('button', { name: 'Magic 10' }));
+      expect(categories.getByRole('button', { name: 'Magic 10' })).toHaveAttribute('aria-pressed', 'false');
+      expect(categories.getByRole('button', { name: 'FX 30' })).toHaveAttribute('aria-pressed', 'true');
+
+      expect(listPresetsMock.mock.calls.map(([filter]) => filter.subcategory)).toEqual(['magic']);
+
+      // All: no category
+      await user.click(categories.getByRole('button', { name: 'All 40' }));
+      expect(categories.getByRole('button', { name: 'All 40' })).toHaveAttribute('aria-pressed', 'true');
+      expect(categories.getByRole('button', { name: 'FX 30' })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByRole('group', { name: 'Subcategories' })).not.toBeInTheDocument();
+    });
+
+    it('asks the list of a category of the server, the presets of ◀ ▶ those', async () => {
       const { user, presets } = setup();
+      await screen.findByText('Top one');
       const { features } = recordAnalytics();
+      listPresetsMock.mockResolvedValue({ items: [listItem('f1', 'Coin Grab')], nextCursor: null });
       await user.click(await screen.findByRole('button', { name: 'FX 30' }));
       expect(await screen.findByText('Coin Grab')).toBeInTheDocument();
       expect(screen.queryByText('Top one')).not.toBeInTheDocument();
-      expect(queryTopPresetsMock).toHaveBeenLastCalledWith(
+      expect(listPresetsMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ category: 'fx', subcategory: undefined, tags: [], features: [] })
       );
 
       await user.click(screen.getByRole('button', { name: 'Game 20' }));
       await waitFor(() =>
-        expect(queryTopPresetsMock).toHaveBeenLastCalledWith(
+        expect(listPresetsMock).toHaveBeenLastCalledWith(
           expect.objectContaining({ category: 'fx', subcategory: 'game' })
         )
       );
@@ -552,92 +600,15 @@ describe('PresetBrowser', () => {
       await waitFor(() => expect(presets[0].$list.value.map(({ id }) => id)).toEqual(['f1']));
       expect(features()).toEqual(['preset:category', 'preset:open']);
 
-      // All: the unfiltered Popular again
+      // All: every preset again (the list asked for before)
       await user.click(screen.getByRole('button', { name: 'All 40' }));
       expect(await screen.findByText('Top one')).toBeInTheDocument();
-    });
-
-    it('draws a line in the Popular of a category before the rest of it, the numbers going on', async () => {
-      queryTopPresetsMock.mockResolvedValue([
-        topItem('p1', 'Pad one'),
-        topItem('p2', 'Pad two'),
-        topItem('p3', 'Pad three', false),
-      ]);
-      const { user } = setup();
-      await user.click(await screen.findByRole('button', { name: 'Pad 5' }));
-      const line = await screen.findByRole('separator', { name: 'Others in Pad' });
-      expect(line).toHaveTextContent('Others in Pad');
-      expect(line.previousElementSibling).toBe(await rowOf('Pad two'));
-      expect(line.nextElementSibling).toBe(await rowOf('Pad three'));
-      expect(await rowOf('Pad three')).toHaveTextContent('003');
-
-      // the same category in All: no line
-      listPresetsMock.mockResolvedValue({ items: [listItem('p3', 'Pad three')], nextCursor: null });
-      await user.click(screen.getByRole('tab', { name: 'All' }));
-      await waitFor(() => expect(screen.queryByText('Pad one')).not.toBeInTheDocument());
-      expect(await screen.findByText('Pad three')).toBeInTheDocument();
-      expect(screen.queryByRole('separator', { name: /^Others|^No popular/ })).not.toBeInTheDocument();
-
-      // the Popular of no filter: no line
-      await user.click(screen.getByRole('tab', { name: 'Popular' }));
-      await user.click(screen.getByRole('button', { name: 'All 40' }));
-      expect(await screen.findByText('Top one')).toBeInTheDocument();
-      expect(screen.queryByRole('separator', { name: /^Others|^No popular/ })).not.toBeInTheDocument();
-    });
-
-    it('names a subcategory on its line, tells where none of it is popular, draws none where all are', async () => {
-      const { user } = setup();
-      await user.click(await screen.findByRole('button', { name: 'FX 30' }));
-      expect(await screen.findByText('Coin Grab')).toBeInTheDocument();
-      expect(screen.queryByRole('separator', { name: /^Others|^No popular/ })).not.toBeInTheDocument();
-
-      queryTopPresetsMock.mockResolvedValue([
-        topItem('g1', 'Coin Drop', false),
-        topItem('g2', 'Coin Spin', false),
-      ]);
-      await user.click(screen.getByRole('button', { name: 'Game 20' }));
-      const line = await screen.findByRole('separator', { name: 'No popular presets in FX › Game yet' });
-      expect(line.previousElementSibling).toBeNull();
-      expect(line.nextElementSibling).toBe(await rowOf('Coin Drop'));
-    });
-
-    it('searches the Popular of a category, its line as the server tells it', async () => {
-      queryTopPresetsMock.mockResolvedValue([
-        topItem('p1', 'Pad one'),
-        topItem('p2', 'Pad two'),
-        topItem('p3', 'Pad three', false),
-      ]);
-      const { user } = setup();
-      await user.click(await screen.findByRole('button', { name: 'Pad 5' }));
-      await screen.findByText('Pad one');
-      await user.type(screen.getByPlaceholderText('Search all presets'), 'three');
-      await screen.findByRole('tab', { name: 'Search: three' });
-      await user.click(screen.getByRole('tab', { name: 'Popular' }));
-
-      // its popular presets left out: not "none popular"
-      const line = await screen.findByRole('separator', { name: 'Others in Pad' });
-      expect(line.previousElementSibling).toBeNull();
-      expect(line.nextElementSibling).toBe(await rowOf('Pad three'));
-      expect(screen.queryByText('Pad one')).not.toBeInTheDocument();
-    });
-
-    it('draws the line of a filter of tags alone', async () => {
-      queryTopPresetsMock.mockResolvedValue([topItem('d1', 'Dark one'), topItem('d2', 'Dark two', false)]);
-      const { user } = setup();
-      await screen.findByText('Top one');
-      await user.click(screen.getByRole('button', { name: 'Filters' }));
-      await user.click(
-        within(screen.getByRole('group', { name: 'Tags' })).getByRole('button', { name: 'Dark' })
-      );
-      const line = await screen.findByRole('separator', { name: 'Others matching the filters' });
-      expect(line.nextElementSibling).toBe(await rowOf('Dark two'));
     });
 
     it('filters the lists by tags, what the presets do and whose they are', async () => {
       const { user } = setup();
       const { features } = recordAnalytics();
-      await user.click(screen.getByRole('tab', { name: 'All' }));
-      await screen.findByText('All one');
+      await screen.findByText('Top one');
       await user.click(screen.getByRole('button', { name: 'Filters' }));
 
       await user.click(
@@ -662,8 +633,7 @@ describe('PresetBrowser', () => {
 
     it('keeps the tags and features of a filter in the order of their lists, whatever the order chosen', async () => {
       const { user } = setup();
-      await user.click(screen.getByRole('tab', { name: 'All' }));
-      await screen.findByText('All one');
+      await screen.findByText('Top one');
       await user.click(screen.getByRole('button', { name: 'Filters' }));
       const chip = (group: string, name: string) =>
         within(screen.getByRole('group', { name: group })).getByRole('button', { name });
@@ -686,7 +656,41 @@ describe('PresetBrowser', () => {
   });
 
   describe('the lists of this browser', () => {
-    it('adds a preset to Favorites with its star, lists them in their tab, the last first', async () => {
+    it('chooses a list by the keys of the header, the one chosen lit and named in the search', async () => {
+      const { user } = setup();
+      await screen.findByText('Top one');
+      const header = document.querySelector('.ant-modal-header') as HTMLElement;
+      const keys = within(within(header).getByRole('radiogroup', { name: 'Lists' }));
+      expect(keys.getAllByRole('radio').map((key) => key.getAttribute('aria-label'))).toEqual([
+        'All presets',
+        'Favorites',
+        'Recent',
+        'Mine',
+      ]);
+      expect(listKey('All presets')).toHaveAttribute('aria-checked', 'true');
+      // out of the title: the dialog named by it alone
+      expect(screen.getByRole('dialog', { name: 'Presets' })).toBeInTheDocument();
+      // the sort lit in the blue of the chips
+      expect(getComputedStyle(screen.getByRole('button', { name: 'Popular' })).color).toBe(
+        cssColor(theme.colors.secondAccent)
+      );
+
+      for (const name of ['Favorites', 'Recent', 'Mine'] as const) {
+        await user.click(listKey(name));
+        expect(keys.getAllByRole('radio', { checked: true })).toEqual([listKey(name)]);
+        expect(screen.getByPlaceholderText(`Search ${name}`)).toBeInTheDocument();
+        expect(screen.queryByRole('group', { name: 'Sort' })).not.toBeInTheDocument();
+      }
+      // the one chosen again: it stays
+      await user.click(listKey('Mine'));
+      expect(listKey('Mine')).toHaveAttribute('aria-checked', 'true');
+
+      await user.click(listKey('All presets'));
+      expect(await screen.findByText('Top one')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Sort' })).toBeInTheDocument();
+    });
+
+    it('adds a preset to Favorites with its star, lists them by its key, the last first', async () => {
       const { user, presets } = setup();
       const { features } = recordAnalytics();
       await user.click(await rowKey('Top two', 'Add to Favorites'));
@@ -695,7 +699,8 @@ describe('PresetBrowser', () => {
       expect(JSON.parse(localStorage.getItem('presetFavorites') ?? '')).toEqual(['t1', 't2']);
       expect(await rowKey('Top one', 'Remove from Favorites')).toHaveAttribute('aria-pressed', 'true');
 
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
+      await user.click(listKey('Favorites'));
+      expect(listKey('Favorites')).toHaveAttribute('aria-checked', 'true');
       expect(await screen.findByText('Own t1')).toBeInTheDocument();
       expect(getPresetsByIdsMock).toHaveBeenLastCalledWith(['t1', 't2']);
       expect(screen.getAllByText(/^Own/).map((name) => name.textContent)).toEqual(['Own t1', 'Own t2']);
@@ -709,7 +714,7 @@ describe('PresetBrowser', () => {
       localStorage.setItem('presetFavorites', JSON.stringify(['t1', 't2']));
       localStorage.setItem('presetRecent', JSON.stringify(['t2', 't3']));
       const { user } = setup();
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
+      await user.click(listKey('Favorites'));
       expect(await screen.findByText('Own t1')).toBeInTheDocument();
       const never = () => new Promise<never>(() => undefined);
 
@@ -723,7 +728,7 @@ describe('PresetBrowser', () => {
 
       // another list: the rows known, the spinner for those to come, never the note of an empty list
       getPresetsByIdsMock.mockImplementationOnce(never);
-      await user.click(screen.getByRole('tab', { name: 'Recent' }));
+      await user.click(listKey('Recent'));
       expect(await screen.findByLabelText('Loading')).toBeInTheDocument();
       expect(screen.getByText('Own t2')).toBeInTheDocument();
       expect(screen.queryByText('No presets opened yet')).not.toBeInTheDocument();
@@ -735,12 +740,12 @@ describe('PresetBrowser', () => {
       await user.click(await screen.findByText('Top two'));
       await waitFor(() => expect(getPresetMock).toHaveBeenCalledWith('t2'));
 
-      await user.click(screen.getByRole('tab', { name: 'Recent' }));
+      await user.click(listKey('Recent'));
       expect(await screen.findByText('Own t2')).toBeInTheDocument();
       // (the preset opened on start by itself is not)
       expect(getPresetsByIdsMock).toHaveBeenLastCalledWith(['t2']);
 
-      await user.click(screen.getByRole('tab', { name: 'Mine' }));
+      await user.click(listKey('Mine'));
       expect(await screen.findByText('Own m1')).toBeInTheDocument();
       expect(getPresetsByIdsMock).toHaveBeenLastCalledWith(['m1']);
     });
@@ -749,46 +754,157 @@ describe('PresetBrowser', () => {
       localStorage.setItem('presetRecent', JSON.stringify(['t1', 't2']));
       const { user, presets } = setup();
       const names = () => screen.getAllByText(/^Own/).map((name) => name.textContent);
-      await user.click(screen.getByRole('tab', { name: 'Recent' }));
+      await user.click(listKey('Recent'));
       expect(await screen.findByText('Own t1')).toBeInTheDocument();
       await user.click(screen.getByText('Own t2'));
       await waitFor(() => expect(presets[0].$recent.value).toEqual(['t2', 't1']));
       expect(names()).toEqual(['Own t1', 'Own t2']);
 
       // open again: the last opened first
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
-      await user.click(screen.getByRole('tab', { name: 'Recent' }));
+      await user.click(listKey('All presets'));
+      await user.click(listKey('Recent'));
       expect(await screen.findByText('Own t2')).toBeInTheDocument();
       expect(names()).toEqual(['Own t2', 'Own t1']);
       expect(getPresetsByIdsMock).toHaveBeenCalledTimes(1);
     });
 
-    it('filters a list of this browser here, by its category and the search', async () => {
+    it('shows a list of this browser in place of every preset, without the sort: filtered here, by its category and the search', async () => {
       localStorage.setItem('presetFavorites', JSON.stringify(['p1', 'p2']));
       getPresetsByIdsMock.mockResolvedValue([
         listItem('p1', 'Deep Sub', { category: 'pad' }),
         listItem('p2', 'Laser', { category: 'fx', description: 'pew pew' }),
       ]);
       const { user } = setup();
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
-      expect(await screen.findByText('Deep Sub')).toBeInTheDocument();
+      await screen.findByText('Top one');
+      const asked = listPresetsMock.mock.calls.length;
 
-      await user.click(screen.getByRole('button', { name: 'FX 30' }));
+      await user.click(listKey('Favorites'));
+      expect(await screen.findByText('Deep Sub')).toBeInTheDocument();
+      expect(screen.queryByText('Top one')).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Sort' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'FX 1' }));
       expect(screen.queryByText('Deep Sub')).not.toBeInTheDocument();
       expect(screen.getByText('Laser')).toBeInTheDocument();
 
-      await user.click(screen.getByRole('button', { name: 'All 40' }));
-      await user.type(screen.getByPlaceholderText('Search this list'), 'pew');
+      await user.click(screen.getByRole('button', { name: 'All 2' }));
+      await user.type(screen.getByPlaceholderText('Search Favorites'), 'pew');
       await waitFor(() => expect(screen.queryByText('Deep Sub')).not.toBeInTheDocument());
       expect(screen.getByText('Laser')).toBeInTheDocument();
-      // the tab stays: the search is of its list
-      expect(screen.getByRole('tab', { name: 'Favorites' })).toHaveAttribute('aria-selected', 'true');
-      expect(listPresetsMock).not.toHaveBeenCalled();
+      // the key stays on: the search is of its list
+      expect(listKey('Favorites')).toHaveAttribute('aria-checked', 'true');
+      expect(listPresetsMock).toHaveBeenCalledTimes(asked);
+
+      // All: every preset, by the sort chosen
+      await user.clear(screen.getByPlaceholderText('Search Favorites'));
+      await user.click(listKey('All presets'));
+      expect(listKey('Favorites')).toHaveAttribute('aria-checked', 'false');
+      expect(listKey('All presets')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByPlaceholderText('Search all presets')).toBeInTheDocument();
+      expect(await screen.findByText('Top one')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Popular' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('shows the categories of a list of this browser: those it has, how many of it in each', async () => {
+      localStorage.setItem('presetFavorites', JSON.stringify(['p1', 'p2', 'p3', 'p4']));
+      getPresetsByIdsMock.mockResolvedValue([
+        listItem('p1', 'Deep Sub', { category: 'pad' }),
+        listItem('p2', 'Coin', { category: 'fx', subcategory: 'game' }),
+        listItem('p3', 'Laser', { category: 'fx' }),
+        listItem('p4', 'Plain'),
+      ]);
+      const { user } = setup();
+      const categories = within(screen.getByRole('group', { name: 'Categories' }));
+      expect(await categories.findByRole('button', { name: 'FX 30' })).toBeInTheDocument();
+
+      await user.click(listKey('Favorites'));
+      expect(await categories.findByRole('button', { name: 'FX 2' })).toBeInTheDocument();
+      expect(categories.getAllByRole('button').map((chip) => chip.textContent)).toEqual([
+        'All 4',
+        'Pad 1',
+        'FX 2',
+      ]);
+      await user.click(categories.getByRole('button', { name: 'FX 2' }));
+      const subcategories = within(screen.getByRole('group', { name: 'Subcategories' }));
+      expect(subcategories.getAllByRole('button').map((row) => row.textContent)).toEqual(['Game 1']);
+
+      // a category chosen that the list hasn't: shown, none of it
+      await user.click(categories.getByRole('button', { name: 'Pad 1' }));
+      await user.click(listKey('Recent'));
+      expect(await categories.findByRole('button', { name: 'Pad 0' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(categories.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All 0', 'Pad 0']);
+
+      // every preset: its counts again
+      await user.click(listKey('All presets'));
+      expect(await categories.findByRole('button', { name: 'FX 30' })).toBeInTheDocument();
+    });
+
+    it('shows no counts while another list is asked for, not those of the presets both lists have', async () => {
+      localStorage.setItem('presetFavorites', JSON.stringify(['p1', 'p2']));
+      localStorage.setItem('presetRecent', JSON.stringify(['p2', 'p3']));
+      const rows: Record<string, PresetListItem> = {
+        p1: listItem('p1', 'Deep Sub', { category: 'pad' }),
+        p2: listItem('p2', 'Coin', { category: 'fx' }),
+        p3: listItem('p3', 'Growl', { category: 'bass' }),
+      };
+      let answer = () => undefined as void;
+      getPresetsByIdsMock.mockImplementation((ids) => {
+        const found = ids.map((id) => rows[id]);
+        if (!ids.includes('p3')) return Promise.resolve(found);
+        return new Promise((resolve) => (answer = () => resolve(found)));
+      });
+      const { user } = setup();
+      const categories = within(screen.getByRole('group', { name: 'Categories' }));
+      await user.click(listKey('Favorites'));
+      expect(await categories.findByRole('button', { name: 'Pad 1' })).toBeInTheDocument();
+
+      // Recent asked for: every category, no counts (the rows of Favorites stand in for it)
+      await user.click(listKey('Recent'));
+      expect(await categories.findByRole('button', { name: 'All' })).toBeInTheDocument();
+      expect(categories.getByRole('button', { name: 'Bass' })).toBeInTheDocument();
+      expect(categories.getByRole('button', { name: 'Pad' })).toBeInTheDocument();
+
+      await act(async () => answer());
+      expect(await categories.findByRole('button', { name: 'All 2' })).toBeInTheDocument();
+      expect(categories.getAllByRole('button').map((chip) => chip.textContent)).toEqual([
+        'All 2',
+        'Bass 1',
+        'FX 1',
+      ]);
+    });
+
+    it('filters a list of this browser by tags too, the note of an empty one then of no presets', async () => {
+      localStorage.setItem('presetFavorites', JSON.stringify(['p1']));
+      getPresetsByIdsMock.mockResolvedValue([listItem('p1', 'Deep Sub', { category: 'pad' })]);
+      const { user } = setup();
+      await user.click(listKey('Favorites'));
+      expect(await screen.findByText('Deep Sub')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Filters' }));
+      await user.click(
+        within(screen.getByRole('group', { name: 'Tags' })).getByRole('button', { name: 'Dark' })
+      );
+      expect(screen.queryByText('Deep Sub')).not.toBeInTheDocument();
+      expect(screen.getByText('No presets')).toBeInTheDocument();
+    });
+
+    it('goes from one list of this browser to another by their keys', async () => {
+      localStorage.setItem('presetFavorites', JSON.stringify(['f1']));
+      localStorage.setItem('presetRecent', JSON.stringify(['r1']));
+      const { user } = setup();
+      await user.click(listKey('Favorites'));
+      expect(await screen.findByText('Own f1')).toBeInTheDocument();
+      await user.click(listKey('Recent'));
+      expect(await screen.findByText('Own r1')).toBeInTheDocument();
+      expect(listKey('Recent')).toHaveAttribute('aria-checked', 'true');
+      expect(listKey('Favorites')).toHaveAttribute('aria-checked', 'false');
     });
 
     it('tells an empty list of this browser how to fill it', async () => {
       const { user } = setup();
-      await user.click(screen.getByRole('tab', { name: 'Favorites' }));
+      await user.click(listKey('Favorites'));
       expect(
         await screen.findByText('No favorites yet: the star of a preset adds it here')
       ).toBeInTheDocument();
@@ -879,8 +995,8 @@ describe('PresetBrowser', () => {
       setEditToken('a1', 'token-of-a1-0123456789');
       const info = { ...EMPTY_PRESET_INFO, category: 'pad' as const };
       jest.mocked(updatePresetInfo).mockResolvedValue({ id: 'a1', info });
+      listPresetsMock.mockResolvedValue({ items: [listItem('a1', 'All one')], nextCursor: null });
       const { user, queryClient } = setup();
-      await user.click(screen.getByRole('tab', { name: 'All' }));
       await user.click(await rowKey('All one', 'Edit info'));
       const dialog = within(await screen.findByRole('dialog', { name: 'Edit info' }));
       await user.click(
@@ -1058,7 +1174,7 @@ describe('PresetBrowser', () => {
     it('the arrows go down Recent as it was when it opened: an opening takes no row up', async () => {
       localStorage.setItem('presetRecent', JSON.stringify(['r1', 'r2', 'r3']));
       const { user, presets } = await ready();
-      await user.click(screen.getByRole('tab', { name: 'Recent' }));
+      await user.click(listKey('Recent'));
       expect(await screen.findByText('Own r1')).toBeInTheDocument();
       for (const id of ['r1', 'r2', 'r3']) {
         await user.keyboard('{ArrowDown}');
@@ -1068,11 +1184,12 @@ describe('PresetBrowser', () => {
     });
 
     it('a list without the preset opened starts from its first or its last', async () => {
+      localStorage.setItem('presetRecent', JSON.stringify(['r1', 'r2']));
       const { user, presets } = await ready();
-      await user.click(screen.getByRole('tab', { name: 'All' }));
-      expect(await screen.findByText('All one')).toBeInTheDocument();
+      await user.click(listKey('Recent'));
+      expect(await screen.findByText('Own r2')).toBeInTheDocument();
       await user.keyboard('{ArrowUp}');
-      await waitFor(() => expect(presets[0].$current.value?.id).toBe('a1'));
+      await waitFor(() => expect(presets[0].$current.value?.id).toBe('r2'));
     });
 
     it('the search field takes all but the up and down arrows', async () => {
@@ -1119,7 +1236,7 @@ describe('PresetBrowser', () => {
     });
 
     it('keeps playing as the arrows step: a preset without a clip opens silent, the next one plays', async () => {
-      getTopPresetsMock.mockResolvedValue([
+      listing([
         listItem('c1', 'Clip one', { features: ['clip'] }),
         listItem('n1', 'No clip'),
         listItem('c2', 'Clip two', { features: ['clip'] }),
@@ -1164,7 +1281,7 @@ describe('PresetBrowser', () => {
     });
 
     it('keeps playing as the arrows step: the loop of the track under a preset without a clip', async () => {
-      getTopPresetsMock.mockResolvedValue([
+      listing([
         listItem('c1', 'Clip one', { features: ['clip'] }),
         listItem('n1', 'No clip'),
         listItem('n2', 'No clip two'),

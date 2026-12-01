@@ -3,12 +3,12 @@ import cls from 'classnames';
 import { Popconfirm, Tooltip } from 'antd';
 import { AiFillStar, AiOutlineEdit, AiOutlineFlag, AiOutlineLink, AiOutlineStar } from 'react-icons/ai';
 import toast from 'react-hot-toast';
-import { Key } from '../../common/components';
+import { ScreenKey } from '../../common/components';
 import { usePresets } from '../modules/presets';
 import { reportPreset, sharePreset } from '../services';
 
-// the dialog of the presets on a phone: the tabs their icons alone, a row its number, its Play and its name (the keys
-// of the selected preset in the strip under the list)
+// the dialog of the presets on a phone: the keys of the lists their icons alone (the chosen one its name too), a row
+// its number, its Play and its name (the keys of the selected preset in the strip under the list)
 export const NARROW = '@media (max-width: 560px)';
 
 // a key of a row acts alone: the row isn't clicked
@@ -38,26 +38,26 @@ export const PresetKeys = ({ id, favorite, onEditInfo }: Props) => {
   return (
     <>
       <Tooltip title={favorite ? 'Remove from Favorites' : 'Add to Favorites'}>
-        <Key
+        <ScreenKey
           className={cls('key square', { on: favorite })}
           aria-label={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
           aria-pressed={favorite}
           onClick={only(() => toggleFavorite(id))}
         >
           {favorite ? <AiFillStar /> : <AiOutlineStar />}
-        </Key>
+        </ScreenKey>
       </Tooltip>
       {onEditInfo && (
         <Tooltip title='Edit info: its category, tags and description'>
-          <Key className='key square' aria-label='Edit info' onClick={only(onEditInfo)}>
+          <ScreenKey className='key square' aria-label='Edit info' onClick={only(onEditInfo)}>
             <AiOutlineEdit />
-          </Key>
+          </ScreenKey>
         </Tooltip>
       )}
       <Tooltip title='Copy link'>
-        <Key className='key square' aria-label='Copy link' onClick={only(() => sharePreset(id))}>
+        <ScreenKey className='key square' aria-label='Copy link' onClick={only(() => sharePreset(id))}>
           <AiOutlineLink />
-        </Key>
+        </ScreenKey>
       </Tooltip>
       <Popconfirm
         title='Report this preset?'
@@ -70,13 +70,13 @@ export const PresetKeys = ({ id, favorite, onEditInfo }: Props) => {
         }}
         onCancel={(e) => e?.stopPropagation()}
       >
-        <Key
+        <ScreenKey
           className={cls('key square', { open: reporting })}
           aria-label='Report preset'
           onClick={(e) => e.stopPropagation()}
         >
           <AiOutlineFlag />
-        </Key>
+        </ScreenKey>
       </Popconfirm>
     </>
   );

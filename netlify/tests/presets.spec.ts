@@ -66,9 +66,9 @@ const Q = {
   opened: /^UPDATE presets SET author_opened_at/,
   get: /^SELECT p\.id, p\.name, p\.data, p\.created_at/,
   top: /AND \(p\.featured OR s\.popular\)/,
-  topFiltered: /ORDER BY p\.featured DESC, COALESCE\(s\.popular, false\) DESC/,
   counts: /GROUP BY category, subcategory/,
   list: /AS "cursorKey" FROM presets p LEFT JOIN preset_scores/,
+  anchor: /AS "anchorKey" FROM presets p LEFT JOIN preset_scores/,
   byIds: /p\.id = ANY/,
   exists: /^SELECT id FROM presets WHERE id/,
   insertReport: /^INSERT INTO reports/,
@@ -832,9 +832,16 @@ describe('GET /api/presets/name-available', () => {
   );
 });
 
+// the rank of popular: the featured presets first, then the score (a preset saved since the scores were made has none:
+// the share of its kind as they were counted, 0 before any listens); of equal ranks one with a clip first, then the
+// newer one
+const RANK =
+  '(p.featured::int + COALESCE(s.score, (SELECT k.share FROM kind_shares k WHERE k.factory = p.factory), 0))';
+const POPULAR_ORDER = `${RANK} DESC, p.clip_id IS NOT NULL DESC, p.created_at DESC, p.id DESC`;
+
 describe('GET /api/presets/top', () => {
-  const rows = (count: number) => Array.from({ length: count }, (_, i) => listRow(i, { popular: true }));
-  const items = (count: number) => Array.from({ length: count }, (_, i) => listItem(i, { popular: true }));
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => listRow(i));
+  const items = (count: number) => Array.from({ length: count }, (_, i) => listItem(i));
 
   it('returns at most 50 presets in one query, cached for 5 minutes', async () => {
     mockSql.respond(Q.top, rows(50));
@@ -853,12 +860,10 @@ describe('GET /api/presets/top', () => {
     expect(query.text).toContain('WHERE NOT p.hidden AND (p.featured OR s.popular) ORDER BY');
   });
 
-  it('puts featured presets first whatever their score, the rest by score', async () => {
+  it('puts featured presets first whatever their score, the rest by score: the order of popular', async () => {
     await call('GET', '/api/presets/top');
     const [query] = mockSql.find(Q.top);
-    expect(query.text).toContain(
-      'ORDER BY p.featured DESC, s.score DESC NULLS LAST, p.created_at DESC, p.id DESC'
-    );
+    expect(query.text).toContain(`ORDER BY ${POPULAR_ORDER} LIMIT`);
   });
 
   it('shows unique users of featured presets below the popular threshold, 0 without a score', async () => {
@@ -881,68 +886,25 @@ describe('GET /api/presets/top', () => {
         features: ['glide', 'tempo-sync'],
         hasClip: true,
         aiGenerated: true,
-        popular: true,
       }),
     ]);
     const { body } = await call('GET', '/api/presets/top');
     expect(body).toEqual([
-      listItem(0, { ...info, factory: true, features: ['clip', 'ai', 'tempo-sync', 'glide'], popular: true }),
+      listItem(0, { ...info, factory: true, features: ['clip', 'ai', 'tempo-sync', 'glide'] }),
     ]);
     expect(mockSql.find(Q.top)[0].text).toContain(
       'p.factory, p.features, p.clip_id IS NOT NULL AS "hasClip", p.ai_generated AS "aiGenerated"'
     );
   });
 
-  it('fills the Popular of a category with its other presets by score, featured and popular first', async () => {
-    mockSql.respond(Q.topFiltered, rows(2));
-    const { status, body, headers } = await call('GET', '/api/presets/top?category=fx&subcategory=game');
+  it('gives the popular presets to a query of a filter (an older browser)', async () => {
+    mockSql.respond(Q.top, rows(2));
+    const { status, body } = await call('GET', '/api/presets/top?category=fx&subcategory=game&tags=dark');
     expect(status).toBe(200);
     expect(body).toEqual(items(2));
-    expect(headers.get('Cache-Control')).toBe('public, s-maxage=300');
-    expect(mockSql.find(Q.top)).toHaveLength(0);
-    const [query] = mockSql.find(Q.topFiltered);
-    expect(query.text).toContain('WHERE NOT p.hidden AND p.category = $1 AND p.subcategory = $2 ORDER BY');
-    expect(query.text).toContain(
-      'ORDER BY p.featured DESC, COALESCE(s.popular, false) DESC, s.score DESC NULLS LAST, ' +
-        'p.created_at DESC, p.id DESC LIMIT $3'
-    );
-    expect(query.values).toEqual(['fx', 'game', 50]);
-  });
-
-  it('says of each whether it is popular: featured or above the threshold, the rest of a filter not', async () => {
-    mockSql.respond(Q.topFiltered, [listRow(0, { popular: true }), listRow(1, { popular: false })]);
-    const { body } = await call('GET', '/api/presets/top?category=bass');
-    expect(body).toEqual([listItem(0, { popular: true }), listItem(1, { popular: false })]);
-    expect(mockSql.find(Q.topFiltered)[0].text).toContain(
-      '"aiGenerated", p.featured OR COALESCE(s.popular, false) AS "popular" FROM presets p'
-    );
-
-    await call('GET', '/api/presets/top');
-    expect(mockSql.find(Q.top)[0].text).toContain('p.featured OR COALESCE(s.popular, false) AS "popular"');
-  });
-
-  it('fills the Popular of tags, features and an origin alike', async () => {
-    await call('GET', '/api/presets/top?tags=dark,warm&features=mono,clip,ai&origin=community');
-    const [query] = mockSql.find(Q.topFiltered);
-    expect(query.text).toContain(
-      'WHERE NOT p.hidden AND p.tags @> $1::text[] AND p.features @> $2::text[] AND p.clip_id IS NOT NULL ' +
-        'AND p.ai_generated AND NOT p.factory ORDER BY'
-    );
-    expect(query.values).toEqual([['dark', 'warm'], ['mono'], 50]);
-  });
-
-  it.each([
-    ['an unknown category', '?category=noise'],
-    ['a subcategory without its category', '?subcategory=game'],
-    ['a subcategory of another category', '?category=pad&subcategory=game'],
-    ['an unknown tag', '?tags=loud'],
-    ['an unknown feature', '?features=stereo'],
-    ['an unknown origin', '?origin=mine'],
-  ])('rejects %s with 400', async (_, query) => {
-    const { status, body } = await call('GET', `/api/presets/top${query}`);
-    expect(status).toBe(400);
-    expect(body).toEqual({ error: 'Invalid query' });
-    expect(mockSql.queries).toHaveLength(0);
+    const [query] = mockSql.find(Q.top);
+    expect(query.text).toContain('WHERE NOT p.hidden AND (p.featured OR s.popular) ORDER BY');
+    expect(query.values).toEqual([50]);
   });
 });
 
@@ -980,6 +942,7 @@ describe('GET /api/presets', () => {
   const rows = (count: number) =>
     Array.from({ length: count }, (_, i) => listRow(i, { cursorKey: `key-${i}` }));
   const list = (query = '') => call('GET', `/api/presets${query}`);
+  const POPULAR_KEY = '[0.4,true,"2026-11-23T20:08:00.123456+00:00"]';
 
   it('returns the newest visible presets by default', async () => {
     mockSql.respond(Q.list, rows(2));
@@ -1017,13 +980,7 @@ describe('GET /api/presets', () => {
       'p.created_at DESC, p.id DESC',
     ],
     ['name', 'p.name', '(p.name, p.id) > ($1, $2::uuid)', 'p.name, p.id'],
-    [
-      'popular',
-      'COALESCE(s.score, 0)::text',
-      '(COALESCE(s.score, 0), p.id) < ($1::float8, $2::uuid)',
-      'COALESCE(s.score, 0) DESC, p.id DESC',
-    ],
-  ])('continues %s sort after the cursor', async (sort, key, after, order) => {
+  ])('continues %s sort after the key of the cursor, asking no preset', async (sort, key, after, order) => {
     mockSql.respond(Q.list, rows(31));
     const first = await list(`?sort=${sort}`);
     const [firstQuery] = mockSql.find(Q.list);
@@ -1035,6 +992,52 @@ describe('GET /api/presets', () => {
     const [, nextQuery] = mockSql.find(Q.list);
     expect(nextQuery.text).toContain(`AND ${after}`);
     expect(nextQuery.values).toEqual(['key-29', uuid(29), 31]);
+    expect(mockSql.find(Q.anchor)).toHaveLength(0);
+  });
+
+  it('continues popular sort after the cursor: its rank, its clip, its creation', async () => {
+    mockSql.respond(Q.list, [...rows(29), listRow(29, { cursorKey: POPULAR_KEY }), listRow(30)]);
+    const first = await list('?sort=popular');
+    const [firstQuery] = mockSql.find(Q.list);
+    expect(firstQuery.text).toContain(
+      `json_build_array(${RANK}, p.clip_id IS NOT NULL, p.created_at)::text AS "cursorKey"`
+    );
+    expect(firstQuery.text).toContain(`ORDER BY ${POPULAR_ORDER} LIMIT`);
+    expect(decodeCursor(first.body.nextCursor)).toEqual([POPULAR_KEY, uuid(29)]);
+
+    // the preset of the cursor is no longer listed (hidden since): after the key of the cursor
+    await list(`?sort=popular&cursor=${first.body.nextCursor}`);
+    const [anchorQuery] = mockSql.find(Q.anchor);
+    expect(anchorQuery.text).toBe(
+      `SELECT json_build_array(${RANK}, p.clip_id IS NOT NULL, p.created_at)::text AS "anchorKey" ` +
+        'FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id WHERE NOT p.hidden AND p.id = $1::uuid'
+    );
+    expect(anchorQuery.values).toEqual([uuid(29)]);
+    const [, nextQuery] = mockSql.find(Q.list);
+    expect(nextQuery.text).toContain(
+      `AND (${RANK}, p.clip_id IS NOT NULL, p.created_at, p.id) < ($1::float8, $2::boolean, $3::timestamptz, $4::uuid)`
+    );
+    expect(nextQuery.values).toEqual([0.4, true, '2026-11-23T20:08:00.123456+00:00', uuid(29), 31]);
+  });
+
+  it('continues popular sort after the preset of the cursor where it is now: the scores were counted again', async () => {
+    // the share of its kind went up since the page before: the presets nobody has heard with it
+    mockSql.respond(Q.anchor, [{ anchorKey: '[0.4131,true,"2026-11-23T20:08:00.123456+00:00"]' }]);
+    await list(`?sort=popular&cursor=${encodeCursor([POPULAR_KEY, uuid(29)])}`);
+    const [nextQuery] = mockSql.find(Q.list);
+    expect(nextQuery.values).toEqual([0.4131, true, '2026-11-23T20:08:00.123456+00:00', uuid(29), 31]);
+  });
+
+  it.each([
+    ['not JSON', 'key-29'],
+    ['a key of before (its rank alone)', '2.4'],
+    ['a key of three other things', '["0.4",true,"2026-11-23"]'],
+    ['a short key', '[0.4,true]'],
+  ])('rejects a cursor of popular with %s with 400', async (_, key) => {
+    const { status, body } = await list(`?sort=popular&cursor=${encodeCursor([key, ID])}`);
+    expect(status).toBe(400);
+    expect(body).toEqual({ error: 'Invalid cursor' });
+    expect(mockSql.queries).toHaveLength(0);
   });
 
   it('searches by name and description with escaped LIKE wildcards and no caching', async () => {
@@ -1097,6 +1100,7 @@ describe('GET /api/presets', () => {
 
   it.each([
     ['an unknown sort', '?sort=random'],
+    ['the sort top', '?sort=top'],
     ['a too long search', `?q=${'x'.repeat(PRESET_NAME_MAX_LENGTH + 1)}`],
   ])('rejects %s with 400', async (_, query) => {
     const { status, body } = await list(query);

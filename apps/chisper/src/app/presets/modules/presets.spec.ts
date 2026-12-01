@@ -258,26 +258,23 @@ describe('presets model', () => {
   it('loads the popular presets once on init', async () => {
     getTopPresetsMock.mockResolvedValue(['a', 'b'].map(listItem));
     const {
-      model: [{ $top, $topLoading }],
+      model: [{ $top }],
     } = setup();
-    expect($topLoading.value).toBe(true);
     await flush();
 
     expect(getTopPresetsMock).toHaveBeenCalledTimes(1);
     expect($top.value?.map(({ id }) => id)).toEqual(['a', 'b']);
-    expect($topLoading.value).toBe(false);
   });
 
   it('a failed init load shows no error and leaves the list empty', async () => {
     getTopPresetsMock.mockRejectedValue(new Error('Server down'));
     const {
-      model: [{ $top, $topLoading }],
+      model: [{ $top }],
     } = setup();
     await flush();
 
     expect(toast.error).not.toHaveBeenCalled();
     expect($top.value).toBeNull();
-    expect($topLoading.value).toBe(false);
     expect(getPresetMock).not.toHaveBeenCalled(); // stays in Init
   });
 

@@ -1,9 +1,10 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { css, styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
 import { ConfigProvider, Modal, ModalProps } from 'antd';
 import { AiOutlineClose } from 'react-icons/ai';
-import { checkboxLit, checkboxOff, text12, textBold12, theme } from '@chisper/ui-kit';
+import { checkboxLit, checkboxOff, keepFocus, text10, text12, textBold12, theme } from '@chisper/ui-kit';
 import { barStyle, Key, keyStyle, screenStyle, sectionStyle } from './section-bar';
 
 const { colors } = theme;
@@ -122,6 +123,26 @@ type Props = Omit<ModalProps, 'footer' | 'closeIcon' | 'centered' | 'styles' | '
   // outline then): its keys out of the tab order (ChoiceKeys `focusable`, Key `tabIndex`), so the trap of antd
   // focuses the dialog itself, with a close key of its own
   focusless?: boolean;
+  // keys in the header after the title (the lists of the presets)
+  headerKeys?: React.ReactNode;
+};
+
+// keys put into the header of antd after its title, not in it: the title names the dialog (its aria-labelledby), the
+// names of keys in it would be read as its name too
+const HeaderKeys = ({ children }: { children: React.ReactNode }) => {
+  const anchor = React.useRef<HTMLSpanElement>(null);
+  const [header, setHeader] = React.useState<Element | null>(null);
+  React.useLayoutEffect(
+    () =>
+      setHeader(anchor.current?.closest('.ant-modal-container')?.querySelector('.ant-modal-header') ?? null),
+    []
+  );
+  return (
+    <>
+      <span ref={anchor} hidden />
+      {header && createPortal(children, header)}
+    </>
+  );
 };
 
 // no Tab while a dialog of no focus is open: nothing in it to go to, the trap of antd would let it out to the page
@@ -136,7 +157,7 @@ const useNoTab = (on: boolean) =>
   }, [on]);
 
 // a dialog of the synth: its title in its header, a close key, no footer of antd (a Bar of keys in its content)
-export const Dialog = ({ focusless = false, children, ...props }: Props) => {
+export const Dialog = ({ focusless = false, headerKeys, children, ...props }: Props) => {
   useNoTab(focusless && Boolean(props.open));
   return (
     <ConfigProvider theme={DIALOG_THEME}>
@@ -153,6 +174,7 @@ export const Dialog = ({ focusless = false, children, ...props }: Props) => {
             <AiOutlineClose />
           </CloseKey>
         )}
+        {headerKeys && <HeaderKeys>{headerKeys}</HeaderKeys>}
         {children}
       </Root>
     </ConfigProvider>
@@ -208,6 +230,79 @@ export const screenItemStyle = css`
 export const screenLitStyle = css`
   background: ${hexToRgba(colors.secondAccent, 0.14)};
   box-shadow: inset 2px 0 0 ${colors.secondAccent};
+`;
+
+// a row of a screen that is a key (a folder or a file of a browser, a category of the presets): its name, a number
+// after it; a press takes no focus (the keys of the keyboard still play)
+export const ScreenRow = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
+  ${screenItemStyle};
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding-block: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 1px solid ${colors.secondAccent};
+    outline-offset: -1px;
+  }
+`;
+
+// the name of a row of a screen, cut short where it doesn't fit
+export const ScreenRowName = styled.span`
+  ${textBold12};
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 22px;
+  color: ${colors.white};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+// the number of a row of a screen (the files of a folder, the presets of a category): the numbers of the rows one under
+// the other
+export const ScreenRowNote = styled.span`
+  ${text10};
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: ${colors.primaryDarkHighContrast};
+`;
+
+// a key on the dark of a screen (the filters of the presets, the keys of a row) as the keys of the plates of the synth:
+// in the blue of the screen, white while hovered, lit in the blue of the synth while it is on (aria-pressed), the grey
+// of a hover while what it opens is open
+export const ScreenKey = styled(Key)`
+  color: ${colors.primaryDarkHighContrast};
+  transition:
+    color 120ms,
+    background 120ms;
+
+  &:hover:not(:disabled) {
+    color: ${colors.white};
+    background: ${hexToRgba(colors.white, 0.07)};
+  }
+
+  &[aria-expanded='true'],
+  &.open,
+  &:active:not(:disabled) {
+    background: ${hexToRgba(colors.white, 0.07)};
+  }
+
+  &[aria-pressed='true'],
+  &[aria-pressed='true']:hover {
+    color: ${colors.secondAccent};
+  }
+
+  &:focus-visible {
+    outline: 1px solid ${colors.secondAccent};
+    outline-offset: -1px;
+  }
 `;
 
 // a row of a screen with a box (a part of a .mid, the clip of a preset): the box on the line of its name (not the line

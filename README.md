@@ -135,9 +135,9 @@ presets won't load in that mode (the tables of the patch do: they come from the 
 | `NX_PUBLIC_TURNSTILE_SITE_KEY`             | Cloudflare Turnstile site key, inlined into the client at build time |
 | `TURNSTILE_SECRET`                         | Cloudflare Turnstile secret, used by functions                       |
 | `IP_HASH_SALT`                             | Random string for hashing IPs (`openssl rand -hex 32`)               |
-| `MIN_UNIQUE_USERS`                         | Listeners who stayed a preset needs before it gets a score           |
+| `MIN_UNIQUE_USERS`                         | Listeners who stayed before a score can rise over its kind's average |
 | `POPULAR_MIN_USERS`                        | Listeners who stayed a preset needs to be in Popular                 |
-| `SCORE_PRIOR_LISTENERS`                    | Listeners of the average share added to every preset's score         |
+| `SCORE_PRIOR_LISTENERS`                    | Listeners of its kind's average share added to every preset's score  |
 | `REPORT_HIDE_THRESHOLD`                    | Reports (from different IPs, last 180 days) that hide a preset       |
 
 `.env.example` ships with Cloudflare test keys that always pass, which is handy for local development.

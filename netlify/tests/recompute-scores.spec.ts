@@ -18,92 +18,147 @@ it('runs every 30 minutes', () => {
   expect(config.schedule).toBe('*/30 * * * *');
 });
 
-// the score query and its values: the prior (three times), the popular minimum, the minimum of listeners who stayed
-const insertQuery = async () => {
+// a run: its score query and the query that qualifies the presets
+const run = async () => {
   await recomputeScores();
-  return mockSql.queries[1];
+  const [, , insert, qualify] = mockSql.queries;
+  return { insert, qualify };
 };
-const values = ({ prior = 10, popularMin = 10, min = 2 } = {}) => [prior, prior, prior, popularMin, min];
+// the values of the score query: the half-life (twice), the prior (three times), the minimum of listeners who stayed,
+// the popular minimum (the query that qualifies has the minimum of listeners who stayed)
+const values = ({ prior = 30, popularMin = 10, min = 2 } = {}) => [
+  30,
+  30,
+  prior,
+  prior,
+  prior,
+  min,
+  popularMin,
+];
 
-it('rebuilds scores and qualifies scored presets in one transaction', async () => {
+it('rebuilds the scores and the shares of the kinds and qualifies the presets in one transaction', async () => {
   await recomputeScores();
-  const [clear, insert, qualify] = mockSql.queries;
-  expect(mockSql.queries).toHaveLength(3);
+  const [clear, clearKinds, insert, qualify] = mockSql.queries;
+  expect(mockSql.queries).toHaveLength(4);
   expect(mockSql.queries.every(({ transaction }) => transaction)).toBe(true);
 
   expect(clear.text).toBe('DELETE FROM preset_scores');
+  expect(clearKinds.text).toBe('DELETE FROM kind_shares');
 
   expect(insert.text).toMatch(/^WITH weighted AS \(/);
   expect(insert.text).toContain(
-    'INSERT INTO preset_scores (preset_id, score, unique_users, popular) SELECT t.preset_id,'
+    'INSERT INTO preset_scores (preset_id, score, unique_users, popular) SELECT id,'
   );
-  expect(insert.text).toMatch(/FROM totals t, site WHERE t.votes >= \$5$/);
   expect(insert.values).toEqual(values());
 
   expect(qualify.text).toContain('UPDATE presets SET qualified_at = now()');
-  expect(qualify.text).toContain('WHERE qualified_at IS NULL');
-  expect(qualify.text).toContain('id IN (SELECT preset_id FROM preset_scores)');
+  expect(qualify.values).toEqual([2]);
 });
 
-it('weights the listens and stays of the last 60 days with a 7 days half-life since their day', async () => {
-  const { text } = await insertQuery();
+it('weights the listens and stays of the last 60 days with a 30 days half-life since their day', async () => {
   // usage stores one row per IP and preset with the days of the last listen and stay, without the author's own
-  expect(text).toContain(
-    'WITH weighted AS ( SELECT preset_id, power(0.5, (current_date - heard) / 7.0) AS listen, ' +
-      'CASE WHEN stayed > current_date - 60 THEN power(0.5, (current_date - stayed) / 7.0) END AS stay ' +
+  expect((await run()).insert.text).toContain(
+    'WITH weighted AS ( SELECT preset_id, power(0.5, (current_date - heard) / $1::numeric) AS listen, ' +
+      'CASE WHEN stayed > current_date - 60 THEN power(0.5, (current_date - stayed) / $2::numeric) END AS stay ' +
       'FROM listens WHERE heard > current_date - 60 )'
   );
-  expect(text).not.toContain('JOIN presets');
 });
 
 it('counts the listeners who stayed as votes and sums the weights per preset', async () => {
-  expect((await insertQuery()).text).toContain(
+  expect((await run()).insert.text).toContain(
     'totals AS ( SELECT preset_id, count(stay) AS votes, COALESCE(SUM(stay), 0) AS stayed, SUM(listen) AS heard ' +
       'FROM weighted GROUP BY preset_id )'
   );
 });
 
-it('takes the site share of all presets, each weighing as at most the prior of listeners', async () => {
+it('takes the shares of the site and of each kind of the visible presets, each weighing as at most the prior', async () => {
   // the top's traffic doesn't make the average: the top doesn't compare itself with itself
-  expect((await insertQuery()).text).toContain(
-    'site AS ( SELECT SUM(weight * stayed / heard) / SUM(weight) AS share ' +
-      'FROM (SELECT stayed, heard, LEAST(heard, $1::numeric) AS weight FROM totals) capped )'
+  const { text } = (await run()).insert;
+  expect(text).toContain(
+    'capped AS ( SELECT p.factory, t.stayed, t.heard, LEAST(t.heard, $3::numeric) AS weight ' +
+      'FROM totals t JOIN presets p ON p.id = t.preset_id WHERE NOT p.hidden )'
+  );
+  expect(text).toContain(
+    'site AS ( SELECT SUM(weight * stayed / heard) / SUM(weight) AS share FROM capped )'
+  );
+  expect(text).toContain(
+    'kinds AS ( SELECT factory, SUM(weight * stayed / heard) / SUM(weight) AS share FROM capped GROUP BY factory )'
   );
 });
 
-it('scores by the share of listeners who stayed with the prior of the site share, shows the votes as users', async () => {
-  expect((await insertQuery()).text).toContain(
-    'SELECT t.preset_id, (t.stayed + $2::numeric * site.share) / (t.heard + $3::numeric), t.votes,'
+it('keeps the share of each kind, of the site where a kind has none: the rank of a preset saved since', async () => {
+  // no listens at all: no share of the site, none of the kinds
+  const { text } = (await run()).insert;
+  expect(text).toContain(
+    'each_kind AS ( SELECT v.factory, COALESCE(k.share, site.share) AS share ' +
+      'FROM (VALUES (false), (true)) v(factory) CROSS JOIN site LEFT JOIN kinds k ON k.factory = v.factory ' +
+      'WHERE site.share IS NOT NULL )'
+  );
+  expect(text).toContain(
+    'kept AS ( INSERT INTO kind_shares (factory, share) SELECT factory, share FROM each_kind )'
+  );
+});
+
+it('scores every visible preset, an unheard one by the share of its kind', async () => {
+  // no shares of the kinds (no listens at all): no scores
+  const { text } = (await run()).insert;
+  expect(text).toContain(
+    'shares AS ( SELECT p.id, COALESCE(t.votes, 0) AS votes, t.stayed, t.heard, site.share AS site_share, ' +
+      'e.share AS kind_share FROM presets p CROSS JOIN site JOIN each_kind e ON e.factory = p.factory ' +
+      'LEFT JOIN totals t ON t.preset_id = p.id WHERE NOT p.hidden )'
+  );
+  expect(text).toContain(
+    'posteriors AS ( SELECT *, (COALESCE(stayed, 0) + $4::numeric * kind_share) / (COALESCE(heard, 0) + $5::numeric) ' +
+      'AS posterior FROM shares )'
+  );
+});
+
+it('lifts a preset over the share of its kind only with a minimum of votes, shows the votes as users', async () => {
+  // quarantine: before, the listens can only lower it
+  expect((await run()).insert.text).toContain(
+    'SELECT id, CASE WHEN votes >= $6 THEN posterior ELSE LEAST(posterior, kind_share) END, votes,'
   );
 });
 
 it('marks presets with a minimum of votes and a share not below the site share as popular', async () => {
   // the site share is a rounded quotient: with a tolerance a preset at exactly the average counts
-  expect((await insertQuery()).text).toContain(
-    't.votes >= $4 AND t.stayed / t.heard >= site.share - 1e-12 FROM totals t, site'
+  expect((await run()).insert.text).toMatch(
+    /votes >= \$7 AND stayed \/ heard >= site_share - 1e-12 FROM posteriors$/
+  );
+});
+
+it('qualifies the presets with a minimum of votes once (cleanup keeps them)', async () => {
+  const { text } = (await run()).qualify;
+  expect(text).toBe(
+    'UPDATE presets SET qualified_at = now() WHERE qualified_at IS NULL ' +
+      'AND id IN (SELECT preset_id FROM preset_scores WHERE unique_users >= $1)'
   );
 });
 
 it('takes the minimum of votes from MIN_UNIQUE_USERS', async () => {
   process.env.MIN_UNIQUE_USERS = '10';
-  expect((await insertQuery()).values).toEqual(values({ min: 10 }));
+  const { insert, qualify } = await run();
+  expect(insert.values).toEqual(values({ min: 10 }));
+  expect(qualify.values).toEqual([10]);
 });
 
 it('takes the popular minimum from POPULAR_MIN_USERS and the prior from SCORE_PRIOR_LISTENERS', async () => {
   process.env.POPULAR_MIN_USERS = '25';
   process.env.SCORE_PRIOR_LISTENERS = '4.5';
-  expect((await insertQuery()).values).toEqual(values({ popularMin: 25, prior: 4.5 }));
+  expect((await run()).insert.values).toEqual(values({ popularMin: 25, prior: 4.5 }));
 });
 
 it.each(['0', '-1', 'abc'])('uses the default thresholds and prior for %s', async (value) => {
   process.env.MIN_UNIQUE_USERS = value;
   process.env.POPULAR_MIN_USERS = value;
   process.env.SCORE_PRIOR_LISTENERS = value;
-  expect((await insertQuery()).values).toEqual(values());
+  const { insert, qualify } = await run();
+  expect(insert.values).toEqual(values());
+  expect(qualify.values).toEqual([2]);
 });
 
 it('stops when a query fails', async () => {
   mockSql.respond(/INSERT INTO preset_scores/, new Error('timeout'));
   await expect(recomputeScores()).rejects.toThrow('timeout');
-  expect(mockSql.queries).toHaveLength(2);
+  expect(mockSql.queries).toHaveLength(3);
 });

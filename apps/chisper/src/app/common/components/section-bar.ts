@@ -41,6 +41,45 @@ export const BarTitle = styled.span`
   letter-spacing: 1.5px;
 `;
 
+// a tab of a header (ENV 1 | ENV 2 | ENV 3, the lists of the presets): its label white on the grey, the selected one
+// a white key with a dark label; a focus of the keyboard an outline inside it
+export const headerTabStyle = css`
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: ${WHITE};
+  background: none;
+  border: none;
+  border-radius: 2px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 120ms,
+    color 120ms;
+
+  &:hover {
+    background: ${hexToRgba(WHITE, 0.25)};
+  }
+
+  &.selected,
+  &[aria-checked='true'] {
+    color: ${theme.colors.primaryDarkMediumContrast};
+    background: ${WHITE};
+    box-shadow: 0 1px 1px rgb(0 0 0 / 12%);
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 1px solid ${theme.colors.secondAccent};
+    outline-offset: -2px;
+  }
+`;
+
 // a key of the header: uppercase as the keys of the header of the synth, white on its grey
 export const keyStyle = css`
   ${textBold12};
@@ -91,13 +130,6 @@ export const keyStyle = css`
 
 export const Key = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
   ${keyStyle}
-`;
-
-// a key that stays on (aria-pressed): lit in the blue of the synth while it is
-export const LitKey = styled(Key)`
-  &[aria-pressed='true'] {
-    color: ${theme.colors.secondAccent};
-  }
 `;
 
 // a disabled key gets no mouse events: its tooltip is on this

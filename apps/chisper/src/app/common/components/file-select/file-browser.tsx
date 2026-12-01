@@ -5,9 +5,9 @@ import cls from 'classnames';
 import hexToRgba from 'hex-to-rgba';
 import { LoadingOutlined } from '@ant-design/icons';
 import { number } from '@chisper/math';
-import { keepFocus, text10, text12, textBold12, theme } from '@chisper/ui-kit';
+import { text12, theme } from '@chisper/ui-kit';
 import { screenStyle } from '../section-bar';
-import { screenItemStyle, screenLitStyle, screenScrollStyle } from '../dialog';
+import { ScreenRow, ScreenRowName, ScreenRowNote, screenLitStyle, screenScrollStyle } from '../dialog';
 import {
   columnsOf,
   fileCount,
@@ -60,55 +60,21 @@ const Column = styled.div`
 `;
 
 // a folder or a file: the open folder and the current file lit in blue, as the preset playing is in the list of the
-// presets; a press takes no focus (the keys of the keyboard still play, the notes sound the file chosen)
-const Row = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
-  ${screenItemStyle};
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding-block: 0;
-  border: none;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-
+// presets (a press takes no focus: the notes sound the file chosen)
+const Row = styled(ScreenRow)`
   &[aria-expanded='true'],
   &[aria-expanded='true']:hover,
   &[aria-current='true'],
   &[aria-current='true']:hover {
     ${screenLitStyle};
   }
-
-  &:focus-visible {
-    outline: 1px solid ${colors.secondAccent};
-    outline-offset: -1px;
-  }
 `;
 
 // blue where it is (or holds) the current file
-const Name = styled.span`
-  ${textBold12};
-  flex: 1 1 auto;
-  min-width: 0;
-  line-height: 22px;
-  color: ${colors.white};
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
+const Name = styled(ScreenRowName)`
   .current > & {
     color: ${colors.secondAccent};
   }
-`;
-
-// the files of a folder, the size of a file: the numbers of the rows one under the other
-const Note = styled.span`
-  ${text10};
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  color: ${colors.primaryDarkHighContrast};
 `;
 
 const Empty = styled.div`
@@ -227,7 +193,7 @@ export const FileBrowser = ({ options, value, status, onChoose, autoFocus, scree
                   onClick={() => open(level, option.value)}
                 >
                   <Name>{option.label}</Name>
-                  <Note>{fileCount(option)}</Note>
+                  <ScreenRowNote>{fileCount(option)}</ScreenRowNote>
                 </Row>
               ) : (
                 <Row
@@ -237,7 +203,7 @@ export const FileBrowser = ({ options, value, status, onChoose, autoFocus, scree
                   onClick={() => onChoose([...opened.slice(0, level), option.value])}
                 >
                   <Name>{option.label}</Name>
-                  {option.note && <Note>{option.note}</Note>}
+                  {option.note && <ScreenRowNote>{option.note}</ScreenRowNote>}
                 </Row>
               );
             })}
