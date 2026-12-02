@@ -1284,7 +1284,7 @@ export const synth = ({
   transport: [{ $tempo }],
   envelopes: [{ $envelopes, $velocity }],
   lfo,
-  modulation: [{ $routes, $macros, $macroMoves }],
+  modulation: [{ $routes, $macros, $macroMoves, liveMacros }],
   oscillator: oscillators,
   noise: [noise],
   sub: [sub],
@@ -1328,8 +1328,8 @@ export const synth = ({
     };
     const voicing = new Voicing(voicingContext);
     // the LFOs of the last note on the main thread (the marks of the knobs, the chart of an LFO), their knobs moved
-    // by the macros as they are
-    const noteLfos = noteLfosOf(clock.sampleRate, lfo, $fxNote, $routes, () => $macros.value);
+    // by the macros as they sound (a line of the track too)
+    const noteLfos = noteLfosOf(clock.sampleRate, lfo, $fxNote, $routes, liveMacros);
 
     return {
       $maxVoices,
@@ -1416,10 +1416,12 @@ export const synth = ({
           )
           .subscribe((cents) => wavetables.setBend(cents)),
         // the macros of the node (the voices and the chain read them): their levels of now, then every move at its
-        // time; the routes stay as they are
+        // time, the moves of a task in one message (the pieces of the lines of the track); the routes stay as they are
         $macroMoves
-          .pipe(startWith<MacroMove>({ levels: [...$macros.value] }))
-          .subscribe(({ levels, at }) => wavetables.setMacros({ levels, at })),
+          .pipe(startWith<readonly MacroMove[]>([{ levels: [...$macros.value] }]))
+          .subscribe((moves) =>
+            wavetables.setMacros(moves.map(({ levels, at, until }) => ({ levels, at, until })))
+          ),
         // the playing notes follow the knobs (the base of the params of each oscillator)
         ...oscillators.map(([{ $params }], osc) =>
           $params.pipe(pairwise()).subscribe(([previous, params]) =>

@@ -1,4 +1,4 @@
-import { CLIP_PPQ, ClipNote } from '@chisper/preset-schema';
+import { CLIP_BAR, CLIP_PPQ, ClipAuto, ClipNote } from '@chisper/preset-schema';
 import { inProcessBuilder } from '../../../../test-utils/in-process-builder';
 import { createSynth, createTrack, initModel, stopModels } from '../../../../test-utils/models';
 import { createOfflineEngine } from '../../../../test-utils/offline-engine';
@@ -7,7 +7,7 @@ import { seeded } from '../../../../test-utils/voice-dsp';
 import { wasmCore } from '../../../../test-utils/wasm';
 import type { EngineExports } from '../../common/engine/engine-wasm';
 import { fx } from '../../fx/modules/fx';
-import { renderClip, RENDER_BLOCK, SETTLE } from './render-clip';
+import { ClipSpan, renderClip, RENDER_BLOCK, SEAM, SETTLE } from './render-clip';
 import { pageSound } from './page-sound';
 
 // The render of a clip against the synth of the page playing it on its track (the live models, the node of the
@@ -39,7 +39,13 @@ const createFxModel = (modules: ReturnType<typeof createSynth>) =>
     undefined
   );
 
-const parity = async (notes: ClipNote[], setUp: (page: Page) => void) => {
+// (with lines: the page's track plays them, the render the same; a loop's file is the second pass, its end crossfaded
+// into the first: compared up to there)
+const parity = async (
+  notes: ClipNote[],
+  setUp: (page: Page) => void,
+  { auto, span }: { auto?: ClipAuto; span?: ClipSpan } = {}
+) => {
   const engine = createOfflineEngine(seeded(SEED));
   const modules = createSynth();
   const page: Page = { ...modules, fx: createFxModel(modules) };
@@ -56,6 +62,7 @@ const parity = async (notes: ClipNote[], setUp: (page: Page) => void) => {
   engine.flushWorker();
   const { track, clock } = createTrack(page);
   track[1].setNotes(notes);
+  if (auto) track[1].restore({ clip: { ...track[0].$clip.value, auto }, id: null, hash: null });
   const { length } = track[0].$clip.value;
   const sound = pageSound(
     [page.osc1[0], page.osc2[0]],
@@ -69,9 +76,10 @@ const parity = async (notes: ClipNote[], setUp: (page: Page) => void) => {
   const { frames } = await renderClip({
     exports: wasmCore<EngineExports>('engine'),
     sound,
-    clip: { notes, length },
+    clip: { notes, length, auto },
     sampleRate: audioCtx.sampleRate,
     seed: SEED,
+    span,
     wavetables: inProcessBuilder({ auto: true }).dependencies,
     pause: () => Promise.resolve(),
     write: (outL) => left.push(...outL),
@@ -82,11 +90,14 @@ const parity = async (notes: ClipNote[], setUp: (page: Page) => void) => {
   engine.renderStereo(settle);
   track[1].play();
   const rate = audioCtx.sampleRate;
-  const start = Math.ceil(((settle * RENDER_BLOCK) / rate) * rate + 0.05 * rate - 1e-6) + engine.latency();
+  const pass = span === 'loop' ? ((length / CLIP_PPQ) * 60) / page.transport[0].$bpm.value : 0;
+  const start =
+    Math.ceil(((settle * RENDER_BLOCK) / rate) * rate + (0.05 + pass) * rate - 1e-6) + engine.latency();
   const blocks = Math.ceil((start + frames) / RENDER_BLOCK) - settle + 1;
   const [live] = engine.renderStereo(blocks, () => clock.tick());
-  const played = live.subarray(start - settle * RENDER_BLOCK, start - settle * RENDER_BLOCK + frames);
-  return { rendered: Float32Array.from(left).subarray(0, frames), played, frames };
+  const compared = span === 'loop' ? frames - Math.round(SEAM * rate) : frames;
+  const played = live.subarray(start - settle * RENDER_BLOCK, start - settle * RENDER_BLOCK + compared);
+  return { rendered: Float32Array.from(left).subarray(0, compared), played, frames };
 };
 
 const peak = (samples: Float32Array) => samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
@@ -179,5 +190,60 @@ describe('a render of the clip against the page playing it', () => {
     // (the render plays the macros: the gain at half of the one without them)
     const without = await parity(notes, reverb);
     expect(peak(rendered) / peak(without.rendered)).toBeCloseTo(0.5, 1);
+  });
+
+  describe('the lines of the macros', () => {
+    const routed = (page: Page) => {
+      page.modulation[1].addRoute('macro1', 'osc1.gain', -0.5);
+      page.modulation[1].addRoute('macro2', 'osc1.blend', 1);
+      page.osc1[1].setWaveTable([SAW, SINE]);
+    };
+
+    it('a ramp, a curve and a step on a note: the same samples', async () => {
+      const notes: ClipNote[] = [
+        [0, 3 * CLIP_PPQ, 48, 100],
+        [CLIP_PPQ, CLIP_PPQ, 60, 100],
+        [2 * CLIP_PPQ, CLIP_PPQ, 64, 100],
+      ];
+      const auto: ClipAuto = {
+        macro1: {
+          points: [
+            [0, 0],
+            [CLIP_PPQ / 2, 1000, 3],
+            [CLIP_PPQ, 200, 'hold'],
+            [2 * CLIP_PPQ, 600],
+            [CLIP_BAR, 0],
+          ],
+        },
+        // (a step on the note of beat 2)
+        macro2: {
+          points: [
+            [0, 0, 'hold'],
+            [2 * CLIP_PPQ, 1000, 'hold'],
+            [CLIP_BAR, 0],
+          ],
+        },
+      };
+      const { rendered, played } = await parity(notes, routed, { auto });
+      expect(peak(rendered)).toBeGreaterThan(0.05);
+      expect(firstMismatch(rendered, played)).toBe(-1);
+      const without = await parity(notes, routed);
+      expect(firstMismatch(rendered, without.rendered)).not.toBe(-1);
+    });
+
+    it('the step at the seam of a loop: the same samples', async () => {
+      const notes: ClipNote[] = [[0, CLIP_BAR, 48, 100]];
+      const auto: ClipAuto = {
+        macro1: {
+          points: [
+            [0, 0],
+            [CLIP_BAR, 1000],
+          ],
+        },
+      };
+      const { rendered, played } = await parity(notes, routed, { auto, span: 'loop' });
+      expect(peak(rendered)).toBeGreaterThan(0.05);
+      expect(firstMismatch(rendered, played)).toBe(-1);
+    });
   });
 });

@@ -207,7 +207,7 @@ describe('midi targets', () => {
   it('moves a macro as a CC of a MIDI input', () => {
     const { target, modulation } = setup();
     const moves: unknown[] = [];
-    modulation[0].$macroMoves.subscribe((move) => moves.push(move));
+    modulation[0].$macroMoves.subscribe((batch) => moves.push(...batch));
     target<KnobTarget>('macro3').set(0.4);
     expect(modulation[0].$macros.value[2]).toBe(0.4);
     expect(moves).toEqual([expect.objectContaining({ source: 'midi' })]);

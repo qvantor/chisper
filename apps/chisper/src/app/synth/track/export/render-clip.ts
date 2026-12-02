@@ -1,8 +1,9 @@
 import { EMPTY, filter, firstValueFrom, fromEvent, map, merge, Subscription, timeout } from 'rxjs';
-import { CLIP_PPQ, type ClipNote } from '@chisper/preset-schema';
+import { CLIP_PPQ, type ClipAuto, type ClipNote, MACROS } from '@chisper/preset-schema';
 import { snapshotScope } from '../../../app';
 import { FX_KINDS } from '../../common/chain/chain-params';
 import type { EngineExports } from '../../common/engine/engine-wasm';
+import type { MacroMove } from '../../common/modules/modulation';
 import { CEILING } from '../../common/limiter/limiter-params';
 import { subTable } from '../../common/wavetable/sub-shapes';
 import { KILL_FADE } from '../../common/wavetable/voice-options';
@@ -11,6 +12,7 @@ import type { WavetableEngineDependencies } from '../../common/wavetable/wavetab
 import { midiToNote } from '../../services';
 import { clipKeys } from '../clip-schedule';
 import { TRACK, TRACK_LEAD } from '../modules/track';
+import { lineKnots, playedLines, startPieces, stepTicks } from '../track-auto';
 import { createRenderCore, RenderCore } from './render-core';
 import { createRenderModels, RenderModels, RenderSound } from './render-models';
 import { truePeak } from './true-peak';
@@ -58,7 +60,8 @@ export interface RenderClipOptions {
   // an instance of the core of its own (engine-core.ts: loadEngineCore)
   exports: EngineExports;
   sound: RenderSound;
-  clip: { notes: readonly ClipNote[]; length: number };
+  // its notes, its loop and its lines (those switched off play nothing)
+  clip: { notes: readonly ClipNote[]; length: number; auto?: ClipAuto };
   // the rate of the file
   sampleRate: number;
   // what the file holds of the clip (ClipSpan; by default one pass and its tail)
@@ -93,6 +96,37 @@ export interface RenderedClip {
   // what the file was turned down by (headroom; 1: as rendered)
   gain: number;
 }
+
+// The pieces of the lines of a clip as the track sends them from its start (the same functions: the same samples):
+// the step to the level of tick 0 before the first note, the pieces of `passes` passes; without `seam` the last pass
+// without the step to the start of the loop (a tail holds the level of the end). The pieces of a tick and time of
+// all the lines in one move, by their times (`timeOf`: seconds of the context of a tick)
+export const clipMoves = (
+  { length, auto }: { length: number; auto?: ClipAuto },
+  bpm: number,
+  timeOf: (tick: number) => number,
+  passes = 1,
+  seam = false
+): MacroMove[] => {
+  const lead = stepTicks(bpm);
+  const end = passes * length;
+  const moves = new Map<string, MacroMove>();
+  playedLines(auto).forEach((line, k) => {
+    if (!line) return;
+    const knots = lineKnots(line.points, length, lead);
+    startPieces(knots, length, 0, end, 0, lead)
+      .filter((piece) => seam || !piece.seam || piece.until < end)
+      .forEach((piece) => {
+        const at = timeOf(piece.at);
+        const until = timeOf(piece.until);
+        const key = `${at} ${until}`;
+        const move = moves.get(key) ?? { levels: MACROS.map(() => null), at, until, source: 'track' };
+        move.levels[k] = piece.level;
+        moves.set(key, move);
+      });
+  });
+  return [...moves.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+};
 
 // the next task of the page (no clamp of a nested timeout)
 const nextTask = () =>
@@ -274,6 +308,9 @@ export const renderClip = async ({
     // (a file as long as the clip, which ends into the frames before its start)
     const fixed = span !== 'tail';
     const keys = clipKeys(clip.notes, clip.length, loop ? 2 : 1);
+    // (a loop's two passes with the step at the seam between them and at its end, as the track plays them)
+    const moves = clipMoves(clip, sound.bpm, timeOf, loop ? 2 : 1, loop);
+    let nextMove = 0;
     const latency = engine.latency;
     const passStart = loop ? timeOf(clip.length) : timeOf(0);
     // the frames of the file from its start to `ticks` of the pass (on past it at the tempo)
@@ -299,6 +336,7 @@ export const renderClip = async ({
     let loud = -1;
     let next = 0;
     const [, input] = models.inputController;
+    const [, { automate }] = models.modulation;
     const [synth, { followFx }] = models.synth;
     const quiet = () => synth.$voicesCount.value === 0 && engine.idle();
     // (headroom: the file kept, as long as it may be) the frames written
@@ -321,6 +359,10 @@ export const renderClip = async ({
         if (on) input.onPress(midiToNote(pitch), velocity, { source: TRACK, at });
         else input.onRelease(midiToNote(pitch), { source: TRACK, at });
       }
+      // the pieces of the lines that start up to TRACK_LEAD ahead, in one message
+      const first = nextMove;
+      while (nextMove < moves.length && (moves[nextMove].at ?? 0) < horizon) nextMove++;
+      automate(moves.slice(first, nextMove));
       followFx();
       const frame = time.frame;
       step();

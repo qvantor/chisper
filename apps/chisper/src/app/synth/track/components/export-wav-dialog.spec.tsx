@@ -2,7 +2,7 @@ import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { CLIP_BAR, CLIP_PPQ } from '@chisper/preset-schema';
+import { CLIP_BAR, CLIP_PPQ, ClipAuto } from '@chisper/preset-schema';
 import { getSnapshot } from '../../../app';
 import { UPDATED } from '../../../common/services';
 import { PresetsContext } from '../../../presets';
@@ -356,6 +356,19 @@ describe('Export WAV', () => {
     const { modules } = await setup();
     act(() => modules.synthCore[0].wavetables.$status.next('unsupported'));
     expect(key().disabled).toBe(true);
+  });
+
+  it('renders the lines of the macros of the clip with its notes', async () => {
+    const { track } = await setup();
+    const auto: ClipAuto = { macro2: { points: [[0, 500]] } };
+    act(() => track[1].restore({ clip: { ...track[0].$clip.value, auto }, id: null, hash: null }));
+    withDownload();
+    pending();
+    fireEvent.click(key());
+    fireEvent.click(exportKey());
+    await flush();
+    const { notes, length } = track[0].$clip.value;
+    expect(exportMock.mock.calls[0][1]).toEqual({ notes, length, auto });
   });
 
   it('renders the clip with the options chosen, the sound of the page; saves the file and closes', async () => {

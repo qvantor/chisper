@@ -599,9 +599,14 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 - `envelopes.ts` (ENV 1–3, velocity curve; curves shared via `envelope/envelope-curve.ts`), `lfos.ts` (LFO 1–4,
   shapes as 2048-point tables, `lfo/lfo-curve.ts` shared by main thread, worklets and specs, mirrored in `lfo.rs`),
   `modulation.ts` (routes `<source>:<knob>`, targets in `modulation-targets.ts`, at most 64 routes and 4 per knob;
-  the levels of MACRO 1–4, `$macros`, `setMacro(id, level, at?, source?)`: every move with its time in `$macroMoves`,
-  which the synth tells the node, the routes stay (a hand, or a CC of MIDI Learn as `midi`: a fresh map has the
-  macros on their `MACRO_CC`, its MSB; `at`, the source `track` and the LSB wait for the automation of the track);
+  the levels of MACRO 1–4 of the preset, `$macros` (snapshot, dirty, Save, WAV, what MIDI Learn reads),
+  `setMacro(id, level, at?, source?)`: every move with its time in `$macroMoves`, the moves of a task in one list
+  (one message to the node), which the synth tells the node, the routes stay (a hand, or a CC of MIDI Learn as `midi`:
+  a fresh map has the macros on their `MACRO_CC`, its MSB; the source `track` moves the node alone, never `$macros`;
+  the LSB waits for part 2); the track tells it its lines (`setAutomation`: which macros a line holds, their levels
+  where the output plays), the level as it sounds is `liveMacro` (the marks of the knobs, `noteLfosOf` and the sums
+  of `fx-modulation.ts`), a preset applied leaves a held macro to its line (its level sent once the track lets it go:
+  `releaseMacros`);
   their names as typed, `$macroNames`, `setMacroName`: the field
   under a macro with routes, the label of its routes on the knobs, `sourceLabel`; snapshot `mac`, a plugin of its own,
   `n1`–`n4` only of a macro with routes, trimmed; the server refuses a profane one, `profaneMacroName`).
@@ -633,7 +638,18 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   (`midi-learn-layer.spec` holds the ids of the sections to the registry and back).
 - Track (`synth/track/`, `modules/track.ts`): one looped clip (`libs/preset-schema/src/clip.ts`, 960 PPQ) played
   into the synth by a worker clock (`track-clock.worker.ts`) 50 ms ahead; piano roll, REC, undo
-  (`track-history.ts`), pure edits in `track-edit.ts`, .mid import/export in `midi-file.ts`.
+  (`track-history.ts`: the notes, the lines and the length), pure edits in `track-edit.ts`, .mid import/export in
+  `midi-file.ts` (no lines). The lines of the macros (`auto` of the clip: `{ macro1: { points: [[tick, value,
+shape?]…], off?: true } }`, a tick 0..length, a value 0..1000, the shape of the segment after it none (a line), k of
+  `curveShape` or `'hold'`; two points on a tick a jump; 2048 points; a clip without them hashes as before; "has
+  content" is notes or points, `hasContent`): `track-auto.ts`, pure, the same for the track and the WAV
+  (`clipMoves` of `render-clip.ts`): a line as the knots of a polyline (`lineKnots`: on a grid of 1/32 of a beat, a
+  curve cut until within 0.1 %, a step `STEP_LEAD` before its tick, the seam of the loop a step, no moving piece
+  shorter than a step), its pieces (`MacrosState.until`) sent as the notes are, those of a tick in one message, none of
+  a flat part; a line takes its macro with a step to its level where it starts (Play, a locate, a line changed, a node
+  made again, `resumeLine`), lets it go at Stop and when it is gone or off (the level of the preset); a hand or a CC
+  takes a macro from its line until Stop (`$takenOver`). No tempo starts before the end of the last piece sent
+  (`scheduleUntil`). A tail of the WAV holds the level of the end (no seam).
 
 ### Rust cores (`dsp/`)
 

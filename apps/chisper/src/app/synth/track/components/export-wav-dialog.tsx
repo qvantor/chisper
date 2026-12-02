@@ -457,7 +457,7 @@ export const ExportWavDialog = ({
       const { exportWav } = await import('../export');
       const blob = await exportWav(
         sound,
-        { notes: clip.notes, length: clip.length },
+        { notes: clip.notes, length: clip.length, auto: clip.auto },
         {
           format: options.format,
           sampleRate: options.sampleRate,

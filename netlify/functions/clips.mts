@@ -17,8 +17,9 @@ import { verifyTurnstile } from '../utils/turnstile';
 
 // clips of the track: opened only by their links (`?clip=<id>`), no list, no search, no scores
 
-// a clip of CLIP_NOTES_MAX notes at their longest numbers is ~49 KB of JSON, a captcha token up to 4 KB
-const MAX_BODY_BYTES = 64 * 1024;
+// a clip of CLIP_NOTES_MAX notes at their longest numbers is ~49 KB of JSON, its CLIP_POINTS_MAX points of lines ~43
+// KB more, a captcha token up to 4 KB
+const MAX_BODY_BYTES = 128 * 1024;
 const SAVES_PER_HOUR = 10;
 const UPDATE_INTERVAL_SECONDS = 5;
 
