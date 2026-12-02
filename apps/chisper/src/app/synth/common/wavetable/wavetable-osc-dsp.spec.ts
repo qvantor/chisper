@@ -3458,6 +3458,52 @@ describe('the wavetable voice', () => {
       expect(db(rms(high, Math.round(0.06 * RATE), frames) / peak)).toBeLessThan(-110);
     });
 
+    // LFO 1 of 100 Hz on Res (12 % + 100 % of a sine, held at 100 % a quarter of its cycle) of a filter at 1 kHz over a
+    // sine at D3: over 8 kHz nothing but what the filter leaves as it moves. Its coefficients went as a chord between
+    // the designs of its spans, their corners every 32 samples straight to the output (WAVEFORM-61; the same scene in
+    // the renders of main: a ladder and a band -72 to -77 dB, a high -56, a lowpass -111); now the gain of the pass band
+    // of a ladder and a band on the input and, where the chord bends, that gain, the taps whose shape Res moves and the
+    // steps of the second section of a ladder on a cubic through the designs (-90 to -142 dB)
+    it.each<[VoiceFilterType, number]>([
+      ['low12', -125],
+      ['low24', -137],
+      ['ladder12', -110],
+      ['ladder24', -134],
+      ['band12', -90],
+      ['high12', -86],
+      ['peak12', -89],
+      ['notch12', -97],
+    ])('moves the resonance of %s at 100 Hz without highs over the note', (type, under) => {
+      const { store } = core.storeWith({ a: [sine] });
+      const shared = core.createVoiceShared();
+      const lfo = (period: number): LfoWire => ({
+        mode: FREE,
+        delay: 0,
+        rise: 0,
+        smooth: 0,
+        phase: 0,
+        anchor: { time: 0, phase: 0, period },
+        table: lfoTable('sine'),
+      });
+      shared.setLfos({ at: 0, instantly: true, lfos: [lfo(0.01), lfo(0.5), lfo(0.5), lfo(0.5)] });
+      const frames = 16384;
+      const { left } = render({
+        store,
+        params: { frequency: 146.83 },
+        frames,
+        envelopes: [FLAT, FLAT],
+        routes: [{ source: 4, param: 'resonance', amount: 100, min: 0, max: 100 }],
+        filter: { type, cutoff: 1000, resonance: 12, gain: 0 },
+        shared,
+      });
+      const highs = Array.from({ length: 4 }, () =>
+        createTestBiquad('highpass', { frequency: 8000, Q: 0, gain: 0 }, RATE)
+      );
+      const high = left.map((x) => highs.reduce((y, biquad) => biquad.process(y), x));
+      const peak = left.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+      expect(db(rms(high, 4096, frames) / peak)).toBeLessThan(under);
+    });
+
     it('filters both channels of a unison, the middle voice in both', () => {
       const { store } = core.storeWith({ a: [saw] });
       const { left, right } = render({

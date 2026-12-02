@@ -461,14 +461,18 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   (the curve before them, ADAA1, only while Drive is over 0) and Var (FAT, the knob Comp: a gain of 1 + 4·Res·FAT
   into the sections, none of a one-pole or a notch: the reference's Var changes no bit of its Notch; DB +/- of the
   reference, the knob Gain of an EQ type; labels and units: `filterKnobLooks`). Of the lowpasses of state variable
-  filters (Low 12/18/24: `ModelType::gain_in`) the gain of each section at DC (m0 + m2: the band passed, turned down
-  by Res, 0.68 at 12 % to 0.20 at 100 %, the same at every cutoff; m2 alone crosses 0 at 14 kHz) goes on the input
-  with FAT (`Coefs::gain`, `gains_at_dc`; their FAT at every Var), the taps shares of it, the level of the saturation
-  times the gain its state sees: the same response and saturation (`the_gain_at_dc_on_the_input_saturates_as_it_did`).
-  In the low tap of the output it multiplied the state of the section, every roughness of its way straight to the
-  output: an LFO of 100 Hz on Res, over 8 kHz -15 dB of the sound, now that of a design at every sample
-  (`an_lfo_on_the_resonance_leaves_the_highs_of_a_design_at_every_sample`; of a ladder and a band that design too,
-  -46 to -57 dB: what is left of them is the way of the knobs, a line that turns at every point of the routes). The
+  filters, the ladders and the bands (`ModelType::gain_in`) the gain of the pass band of each section (`gains` of the
+  design: of a lowpass and a ladder its gain at DC, m0 + m2: the band passed, turned down by Res, 0.68 at 12 % to 0.20
+  at 100 %, the same at every cutoff, m2 alone crosses 0 at 14 kHz; of a band the gain of its numerator) goes on the
+  input with FAT (`Coefs::gain`, `input_gains`; their FAT at every Var), the taps shares of it, the level of the
+  saturation of a state variable filter times the gain its state sees (a ladder clips at the output of its sections,
+  which stays): the same response and saturation (`the_gain_of_the_pass_band_on_the_input_saturates_as_it_did`). In
+  the taps of the output it multiplied the state of the section, every roughness of its way straight to the output
+  (an LFO of 100 Hz on Res of a Ladder 24 at 300 Hz over a sine of D3: over 8 kHz -78 dB of the sound, now -119 with
+  the chords, -140 on a curve). Not the highs, the peaks and the notches: their output is the input less what the
+  section took, a gain on the input moves the input against the state that took it (a High 12 at 1 kHz 16 dB worse
+  there); of those the shape of the taps moves with Res (-k on the band of a high and a notch, 1 - k of a peak, the
+  zero of the resonant section of Ladder 6 and 12), which a curve of the taps takes away (below). The
   resonance of the types of Normal saturates in the core only (the damping of the first section, and of the second of
   a 24 dB one, by the level of the sample before, worked out again every 4 samples of
   a block, left out under Res 40 % without Drive and FAT: under 0.3 dB there; a ladder clips at its output: measured
@@ -529,7 +533,29 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   one before (`span_end`: in its few refreshes, or none, it went the way of a whole span at once). A voice on a line
   next to another, or alone: the same bits (the cargo test
   `the_lines_of_voices_in_the_lanes_are_those_of_each_alone`); `moves the cutoff of … without a noise` of
-  `wavetable-osc-dsp.spec.ts` holds the noise. The slot of a model type, the designs a node keeps, the spans
+  `wavetable-osc-dsp.spec.ts` holds the noise. A line goes as a chord between the designs at the ends of its spans;
+  under a fast LFO on Res (100 Hz) its corners every 32 samples weigh the states straight to the output, images at
+  the harmonics of fs/32 (WAVEFORM-61). On a line of a Res or a Var that moves, where the chord bends at a knot by over
+  `CURVE_EPS` of the largest of what it curves (a slow LFO or an envelope stays a chord, its loops), what a curve of the
+  type moves goes on a cubic through the designs (`ModelType::bends`, `bends_taps` and `bends_steps` of its layout, no
+  more than takes its images away: the gain on the input, FAT times the gain of the pass band, where the layout has it,
+  all a lowpass and a band need; the taps of the first section of a high, a peak, a notch, the high shelf and Ladder 6,
+  12, 18, of the second of a ladder and Notch 24; the steps of the second section of a ladder; `ModelSlot::bend`,
+  `cubic`: the tangent at its start the one the span before ended with, at its end that of the parabola through the last
+  three knots, the next block's not known; at a corner of the knob bounded, `CORNER`, Fritsch-Carlson), stepped by its
+  forward differences (`Bend`: c += d1; d1 += d2; d2 += d3; of a lane on no curve d1 the step of its line, d2 and d3 -0:
+  every lane the same operations, the bits of each voice alone, `advance_bent` leaves those coefficients to it;
+  `Line::Curve`, loops of their own: `curve_line`, `curve_line_plain`, `curve_pair_samples`, `curve_group_samples`; next
+  to one FINE the fine loops carry it). Tried: a quadratic B-spline of the knots (a step a sample cheaper, quieter, but
+  half a span late: its modulation 18 to 21 dB off a design at every sample, the chord and the cubic 30 to 48), the
+  zeros of a ladder on its damped section (6 to 26 dB worse), knots 32 apart at the edges of the blocks too (nothing).
+  Against the reference (Serum 2, an LFO of 100 Hz on Res 12..100 % over a sine of D3, its top held at 100 % or not;
+  `a_fast_lfo_on_the_resonance_leaves_the_highs_of_every_type_clean`): Low, High, Peak, Notch, the EQ types, Band 12
+  and Ladder 6 within 3 dB of it or cleaner (the peaks and notches 13 to 20 dB), a Ladder 18 and 24 at 1 kHz and under
+  4 to 13 dB louder (its Res is in the feedback, ours in the poles of the sections), Ladder 12 at 300 Hz 20 dB (-112 dB:
+  a cubic through the designs of its resonant section, the zero in it, leaves that), Band 24 at 300 Hz 7 dB; all of
+  them 30 to 60 dB under the chords. Over a saw of D3 every type is within 1 dB of the reference over 8 kHz but a
+  Ladder 24 at 300 Hz with its Res held at 100 % (-128 dB, the reference -136: the corners of the hold). The slot of a model type, the designs a node keeps, the spans
   of two filters in the lanes (`take_spans`) and the loops of a stereo signal are `dsp-core/src/model_spans.rs`, the
   filter of the chain runs on them too (the pairs and groups of voices stay in `filter.rs`). The loops of a voice alone
   stay functions of their own (`NO_INLINE` of `scripts/wasm.mjs`: inlined next to the design of a span they are a

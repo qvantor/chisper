@@ -204,10 +204,14 @@ describe('the warm-up of the voices', () => {
       'lowpass',
     ]);
     // (a pluck on the cutoff of a pair, four Ladders and one alone: ENV 2 sweeps it six octaves in its attack, a
-    // span in pieces, lines that step every sample; the others have no route)
+    // span in pieces, lines that step every sample; ENV 2 on the resonance of the pair with Drive and the four Ladders
+    // before them: their taps on a curve; the others have no route)
     const sweep = { source: 1, param: 'cutoff', amount: 6, min: 20, max: 20000, scale: 'log' };
+    const resonance = { source: 1, param: 'resonance', amount: -40, min: 0, max: 100 };
+    const routesOf = (voice: number) =>
+      voice >= 8 && voice <= 14 ? [sweep] : voice >= 2 && voice <= 7 ? [resonance] : [];
     expect(notes.slice(1).map(({ voice, options }) => [voice, options.routes])).toEqual(
-      notes.slice(1).map(({ voice }) => [voice, voice >= 8 && voice <= 14 ? [sweep] : []])
+      notes.slice(1).map(({ voice }) => [voice, routesOf(voice)])
     );
     expect(notes.slice(8, 15).map(({ options }) => options.filter?.cutoff)).toEqual(Array(7).fill(200));
     // the automation of its params, its velocity, the bend and the LFOs (a state at once, one that glides)

@@ -9,7 +9,7 @@
 //! (`MIXED`: the filter of the chain at a Pan) the coefficients of the first filter are in the lanes 0 and 2, those of
 //! the second in 1 and 3 (LaneCoefs::mixed): the left channel through the first one, the right through the second
 
-use crate::filter_model::{self, Cell as GridCell, Coefs, LaneCoefs, LaneState, Layout, ModelType};
+use crate::filter_model::{self, Bend, Cell as GridCell, Coefs, LaneCoefs, LaneState, Layout, ModelType};
 use crate::simd::{transpose, F32x4, U32x4};
 use alloc::vec::Vec;
 use core::cell::Cell;
@@ -111,6 +111,72 @@ fn fast(before: f64, cutoff: f64, samples: usize) -> bool {
     };
     cutoff > before * apart || before > cutoff * apart
 }
+// A line goes as a chord between the designs at the ends of its spans: where what it moves at every sample bends at a
+// knot (a fast LFO on Res), the kinks every SEGMENT samples weigh the resonant state of a section straight to the output,
+// images at the harmonics of fs/SEGMENT over the highs of the note (WAVEFORM-61). There, on a line of a resonance or a
+// variation that moves, what a curve of the type moves (ModelType::bends: the gain on the input, FAT times the gain of
+// the pass band; the taps of the sections whose shape Res moves; the steps of the second section of a ladder) goes on a
+// cubic through the designs at the ends of its spans (`bend`): the tangent at its start the one the span before ended with, the one at
+// its end that of the parabola through the knot at its end and the two before it (the knobs of the span after are not
+// known at the end of a block, and read a span late the filter would be a span behind its knobs: WAVEFORM-59; a
+// quadratic B-spline of the knots, a step a sample cheaper and quieter, is half a span late, its modulation 18 to 21 dB
+// off a design at every sample where the chord and this cubic are 30 to 48), stepped by their forward differences
+// (`Bend`); at a corner of the knob bounded (CORNER). The rest goes as it went (the steps of the integrators of the
+// other sections, the saturation, Drive, the one-pole: their chord leaves no images over the ones of a design at every
+// sample along the LFO). Where the chord bends by over CURVE_EPS of the largest of its group over a span of SEGMENT
+// samples (the change of its step at the knot the span starts from: an LFO of 100 Hz on Res 0.08, of 30 Hz 0.007, of
+// 8 Hz 2e-4), its images were over -100 dB of the note (20 log10 of the bend - 54 dB): a slow LFO and an envelope keep
+// the chord and its loop
+const CURVE_EPS: f32 = 5e-3;
+
+// what a curve moves of the coefficients of a design (`Bend`), in three groups of lanes: the taps of the first state
+// variable filter and the gain on the input (FAT times the gain of its pass band, as LaneCoefs::of has it), the taps of
+// the second, the steps of the integrators of the second
+type Knots = [F32x4; 3];
+
+fn knots_of(c: &Coefs) -> Knots {
+    let [first, second] = c.svf;
+    [
+        F32x4::new(first[3], first[4], first[5], c.fat * c.gain),
+        F32x4::new(second[3], second[4], second[5], 0.0),
+        F32x4::new(second[0], second[1], second[2], 0.0),
+    ]
+}
+
+/// The forward differences at its start of the cubic of a span from a knot to the next (p(n) = c + m0 n + c2 n² +
+/// c3 n³, n the samples on from the start, p(L) the knot at its end): the step at its first sample, the step of that step
+/// and the step of that, of the step of its chord (`chord`, a sample), the tangents at its ends (`m0`, `m1`, a step a
+/// sample) and 1 / its samples (`inv`)
+#[inline(always)]
+pub fn cubic(chord: F32x4, [m0, m1]: [F32x4; 2], inv: F32x4) -> [F32x4; 3] {
+    let (two, three, six) = (F32x4::splat(2.0), F32x4::splat(3.0), F32x4::splat(6.0));
+    let c2 = ((three * chord - two * m0) - m1) * inv;
+    let c3 = ((m0 + m1) - two * chord) * (inv * inv);
+    [(m0 + c2) + c3, two * c2 + six * c3, six * c3]
+}
+
+// 1 / the samples of a span: of SEGMENT samples, most of them, without a division (a power of two, exact)
+#[inline(always)]
+fn inv_of(length: f32) -> f32 {
+    if length == SEGMENT as f32 {
+        1.0 / SEGMENT as f32
+    } else {
+        1.0 / length
+    }
+}
+
+// A jump of the knob (a route at once: an envelope of no attack, a step of a macro, Res held at 100 % by its top)
+// turns the chord at the knot a span starts from: the tangent the span before ended with goes on the way it went, the
+// curve past the knot by a quarter of the jump. The chord of a smooth knob is that of the parabola through the tangent at
+// the knot and the chord before (s1 + (m0 - s1) (L1 + L) / L1); one further from it than CORNER of the steps of the two
+// chords turns there (a jump and a fall 1.9 of them): both tangents of the span are bounded by the step of its chord
+// (Fritsch-Carlson: a share of it from LOW_SHARE to HIGH_SHARE, 0 of a chord of none), the cubic monotonic from one
+// knot to the other. The knots of a smooth knob bend up to 1.2 of them (an LFO of 100 Hz on Res of a filter at 17.7 Hz),
+// the corner of a triangle 1: bounded at 0.8 those of the sine took corners
+const CORNER: f32 = 1.5;
+const LOW_SHARE: f32 = 0.0;
+const HIGH_SHARE: f32 = 3.0;
+
 // the refreshes of the saturating sections in the samples s..e
 pub fn refreshes(s: usize, e: usize) -> usize {
     e.div_ceil(REFRESH) - s.div_ceil(REFRESH)
@@ -152,6 +218,17 @@ pub struct ModelSlot {
     fine: bool,
     inv: f32,
     inv_line: f32,
+    // the curve of its span (`bend`, CURVE_EPS): the knots of the design its span before started from (`knot`), the
+    // samples of that span, the tangent (a step a sample) at the knot its span starts from (`slope`), whether it has
+    // them (`behind`: the span before was a line of a resonance or a variation that moves); its span on a curve
+    // (`curve`), its forward differences (`cubic`: the step at its first sample off the step of its chord, the step of
+    // that step, the step of that)
+    knot: Knots,
+    knot_len: f32,
+    slope: Knots,
+    behind: bool,
+    curve: bool,
+    cubic: [Knots; 3],
 }
 
 /// the state of a channel of a model type
@@ -173,6 +250,8 @@ impl ModelSlot {
         self.fresh = true;
         self.narrow = None;
         self.designed = None;
+        self.behind = false;
+        self.curve = false;
     }
 
     /// whether it is fresh (its first span begun: `step`); it is not afterwards
@@ -222,6 +301,14 @@ impl ModelSlot {
         let line = moving && (redesign || d != self.last[3]) && (piece || glides(f, self.last[0]));
         self.ramps = line;
         self.fine = line && fast(self.last[0], f, next - s);
+        // (the knots where the span before left them: those of its design; of a resonance or a variation that moves its
+        // design or its gains (FAT, the gain of the pass band): a cutoff alone leaves no images of its taps over those of
+        // its steps, one too fast steps every sample, FINE; a piece goes to a design of no knot of the routes)
+        let tuned = || {
+            let ([by_res, by_var], fat) = (ty.designed_by(), ty.has_fat());
+            ((by_res || fat) && q != self.last[1]) || ((by_var || fat) && v != self.last[2])
+        };
+        let before = (line && !self.fine && !piece && tuned()).then(|| knots_of(&self.coefs));
         if line {
             // (a span with no step, no refresh in it, holds all of it: what is read at a refresh and along the span
             // alike, the block after takes its knobs at once; its taps along it and its saturation held were two
@@ -303,11 +390,105 @@ impl ModelSlot {
             self.coefs.fat = ty.fat_of(q / 100.0, v / 100.0) as f32;
             self.last[..3].copy_from_slice(&[f, q, v]);
         }
+        self.curve = false;
+        match before {
+            // (the gain on the input moves with Res and Var where it is the gain of the pass band or FAT is on)
+            Some(before) => {
+                let layout = ty.layout();
+                let fat = ty.gain_in() || (ty.has_fat() && v > 0.0);
+                self.bend(layout, fat, &before, next - s)
+            }
+            None => self.behind = false,
+        }
         // (a design has no Drive: it is set again after one)
         if redesign || d != self.last[3] {
             self.coefs.drive = filter_model::drive_gain(d / 100.0) as f32;
             self.last[3] = d;
         }
+    }
+
+    // The curve of its span of `len` samples, a line of a resonance or a variation that moves, from the knots of the
+    // design it starts from (`before`) to those of its own (CURVE_EPS): where the span before was such a line too
+    // (`behind`), the span is half a SEGMENT at least and the chord of a group bends at the knot it starts from by over
+    // CURVE_EPS of the largest of it, a cubic: at its start the tangent of the span before at its end, at its end that of
+    // the parabola through the knot before, the one it starts from and its own (s1, s2 the steps of the chords of the
+    // span before and its own: s2 + (s2 - s1) len / (len before + len)), both bounded at a corner (CORNER). Then the
+    // knots on: the one it starts from, its samples, the tangent at its end (of a chord its step). Each group in lanes
+    // (the same operations a coefficient: the bits of each alone), no division but by the samples of the spans: it runs
+    // at every span of such a line, a curve or not; the groups a layout curves alone (the steps of the second section
+    // of a ladder; once a span of such a line: a call of its own, not a copy in every caller of `step`)
+    #[inline(never)]
+    fn bend(&mut self, layout: Layout, fat: bool, before: &Knots, len: usize) {
+        let length = len as f32;
+        let inv = F32x4::splat(inv_of(length));
+        let end = knots_of(&self.coefs);
+        let chord: Knots = core::array::from_fn(|g| (end[g] - before[g]) * inv);
+        let mut slope = chord;
+        if self.behind && len >= SEGMENT / 2 {
+            let inv_before = F32x4::splat(inv_of(self.knot_len));
+            let prior: Knots = core::array::from_fn(|g| (before[g] - self.knot[g]) * inv_before);
+            // (the lanes of each group a curve of the type moves: the taps of a section, the gain, the steps)
+            let ([taps, taps2], steps) = (layout.bends_taps, layout.bends_steps);
+            let moved = [
+                [taps, taps, taps, fat],
+                [taps2, taps2, taps2, false],
+                [steps, steps, steps, false],
+            ];
+            // (a chord that bends by over CURVE_EPS of the largest of its group over a span of SEGMENT samples; its
+            // lanes taken out: shuffles to the largest and a mask of any lane were slower)
+            let bends =
+                (0..3).any(|g| {
+                    let (ends, turns) = (end[g].abs().lanes(), (chord[g] - prior[g]).abs().lanes());
+                    let largest = (0..4).filter(|&k| moved[g][k]).fold(0.0f32, |most, k| {
+                        if ends[k] > most {
+                            ends[k]
+                        } else {
+                            most
+                        }
+                    });
+                    let eps = CURVE_EPS / SEGMENT as f32 * largest;
+                    (0..4).any(|k| moved[g][k] && turns[k] > eps)
+                });
+            if bends {
+                // (of two spans alike 1/2 and 2, exact)
+                let (share, ahead) = if self.knot_len == length {
+                    (0.5, 2.0)
+                } else {
+                    (
+                        length / (self.knot_len + length),
+                        (self.knot_len + length) / self.knot_len,
+                    )
+                };
+                let (share, ahead) = (F32x4::splat(share), F32x4::splat(ahead));
+                let (low, high, corner) = (
+                    F32x4::splat(LOW_SHARE),
+                    F32x4::splat(HIGH_SHARE),
+                    F32x4::splat(CORNER),
+                );
+                for g in 0..3 {
+                    let (chord, prior, m0) = (chord[g], prior[g], self.slope[g]);
+                    let m1 = chord + (chord - prior) * share;
+                    // (the chord a smooth knob would have from the tangent at the knot: of a parabola)
+                    let smooth = prior + (m0 - prior) * ahead;
+                    let turns = (chord - smooth).abs().over(corner * (chord.abs() + prior.abs()));
+                    let (a, b) = (low * chord, high * chord);
+                    let (least, most) = (a.min(b), a.max(b));
+                    let bounded = |m: F32x4| m.max(least).min(most).or_else(turns, m);
+                    let ends = [bounded(m0), bounded(m1)];
+                    let [d1, d2, d3] = cubic(chord, ends, inv);
+                    // (off the step of the chord: the lanes add it to theirs, from where they are to the knot)
+                    self.cubic[0][g] = d1 - chord;
+                    self.cubic[1][g] = d2;
+                    self.cubic[2][g] = d3;
+                    slope[g] = ends[1];
+                }
+                self.curve = true;
+            }
+        }
+        self.knot = *before;
+        self.knot_len = length;
+        self.slope = slope;
+        self.behind = true;
     }
 }
 
@@ -555,27 +736,29 @@ pub fn group(
     layout: Layout,
     c: &mut LaneCoefs,
     d: Option<&LaneCoefs>,
+    mut bend: Option<&mut Bend>,
     state: &mut LaneState,
     rows: [F32x4; 4],
 ) -> [F32x4; 4] {
     let x = transpose(rows);
     transpose([
-        sample(layout, c, d, state, x[0], 0),
-        sample(layout, c, d, state, x[1], 1),
-        sample(layout, c, d, state, x[2], 2),
-        sample(layout, c, d, state, x[3], 3),
+        sample(layout, c, d, bend.as_deref_mut(), state, x[0], 0),
+        sample(layout, c, d, bend.as_deref_mut(), state, x[1], 1),
+        sample(layout, c, d, bend.as_deref_mut(), state, x[2], 2),
+        sample(layout, c, d, bend, state, x[3], 3),
     ])
 }
 
 // a sample of the lanes through the sections of a layout (filter_model::tick), the sample j after a refresh (0: a
 // refresh); in a span that is a line (`d`: its steps) their coefficients a step on before it, of what is read at a
 // refresh there (filter_model::line_refresh), of the rest at every sample (`advance_line`; the steps of a saturating
-// section on their way: `line_steps`)
+// section on their way: `line_steps`; of the lanes on a curve along it: `bend`, Bend::advance)
 #[inline(always)]
 pub fn sample(
     layout: Layout,
     c: &mut LaneCoefs,
     d: Option<&LaneCoefs>,
+    bend: Option<&mut Bend>,
     state: &mut LaneState,
     x: F32x4,
     j: usize,
@@ -588,7 +771,13 @@ pub fn sample(
             } else {
                 filter_model::line_steps(layout, state);
             }
-            c.advance_line(layout, d);
+            match bend {
+                Some(bend) => {
+                    c.advance_bent(layout, d);
+                    bend.advance(layout, c);
+                }
+                None => c.advance_line(layout, d),
+            }
             filter_model::tick(layout, c, state, x, false)
         }
         None => filter_model::tick(layout, c, state, x, refresh),
@@ -608,6 +797,7 @@ pub fn fine_sample(
     c: &mut LaneCoefs,
     d: &LaneCoefs,
     every: &LaneCoefs,
+    bend: Option<&mut Bend>,
     fine: U32x4,
     state: &mut LaneState,
     x: F32x4,
@@ -620,20 +810,34 @@ pub fn fine_sample(
         filter_model::line_steps(layout, state);
     }
     filter_model::refresh_steps(layout, c, state, fine);
-    c.advance_line(layout, d);
+    // (a lane on a curve next to one FINE: a curve never steps every sample)
+    match bend {
+        Some(bend) => bent_sample(layout, c, d, bend),
+        None => c.advance_line(layout, d),
+    }
     filter_model::tick(layout, c, state, x, false)
+}
+
+// the coefficients of the lanes a sample on where some go on a curve next to one FINE (a few spans: a call of its own,
+// not a copy of it in each loop of them)
+#[inline(never)]
+fn bent_sample(layout: Layout, c: &mut LaneCoefs, d: &LaneCoefs, bend: &mut Bend) {
+    c.advance_bent(layout, d);
+    bend.advance(layout, c);
 }
 
 // (the spans of a pass that starts at 0 start at a refresh)
 const _: () = assert!(SEGMENT.is_multiple_of(REFRESH));
 
 /// the coefficients of the lanes over a span (`take_spans`): those of their knobs, still; lines, what is read at a
-/// refresh a step every refresh, the rest a step every sample; lines some lanes of which step all of it every sample
-/// (`Fine`: those lanes, FINE)
+/// refresh a step every refresh, the rest a step every sample; lines some lanes of which go on a curve (`Curve`: the
+/// steps of their curves in a `Bend`, CURVE_EPS); lines some lanes of which step all of it every sample (`Fine`: those
+/// lanes, FINE; the others on a curve where a `Bend` is)
 #[derive(Clone, Copy)]
 pub enum Line {
     Still,
     Refresh,
+    Curve,
     Fine(U32x4),
 }
 
@@ -654,7 +858,9 @@ impl Line {
 // between the refreshes; `every` None: no lane's line does (the others' are -0 there). The steps of the saturating
 // sections of a voice whose span is a line go on their way from the last refresh of the span before up to the first
 // of its own (a span that starts between two: a note that starts there); of one that stepped onto no line they stay
-// (`glide` 0 in `state`: alone it runs no line, next to one its samples up to its first refresh hold them too)
+// (`glide` 0 in `state`: alone it runs no line, next to one its samples up to its first refresh hold them too). A
+// voice whose span is on a curve (ModelSlot::bend) has the steps of its curve in `bend` (its step in `d` of what it
+// curves -0); `bend` None: no lane is on one
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 pub fn take_spans<const MIXED: bool>(
@@ -662,6 +868,7 @@ pub fn take_spans<const MIXED: bool>(
     c: &mut LaneCoefs,
     d: &mut LaneCoefs,
     every: &mut Option<LaneCoefs>,
+    bend: &mut Option<Bend>,
     slots: [&ModelSlot; 2],
     ramps: [bool; 2],
     stepped: [bool; 2],
@@ -676,7 +883,7 @@ pub fn take_spans<const MIXED: bool>(
     }
     if !ramps[0] && !ramps[1] {
         // (still: next to lanes that are on a line, a pair of a group, they step by nothing)
-        (*c, *d, *every) = (to, LaneCoefs::still(), None);
+        (*c, *d, *every, *bend) = (to, LaneCoefs::still(), None, None);
         return Line::Still;
     }
     if jumps[0] || jumps[1] {
@@ -701,10 +908,21 @@ pub fn take_spans<const MIXED: bool>(
         halves_of(ramping),
         halves_of(stepped),
     );
+    // (a voice on a curve: stepped onto one, or going on along it where the span of the other starts)
+    let curving = [ramping[0] && slots[0].curve, ramping[1] && slots[1].curve];
+    let bending = [ramps[0] && slots[0].curve, ramps[1] && slots[1].curve];
+    let curves = bending[0] || bending[1];
+    if curves {
+        // (the lanes on their lines where no lane was on a curve: their steps from `d`)
+        let steps = bend.get_or_insert_with(|| Bend::along(layout, d));
+        take_curves::<MIXED>(layout, d, steps, slots, halves_of(curving), halves_of(stepped));
+    } else {
+        *bend = None;
+    }
     let fine = [ramps[0] && slots[0].fine, ramps[1] && slots[1].fine];
     if !fine[0] && !fine[1] {
         *every = None;
-        return Line::Refresh;
+        return if curves { Line::Curve } else { Line::Refresh };
     }
     // (the same steps of the lanes that step every sample, -0 of the others that stepped, the rest as they are: what
     // `steer` gives `d` again, its coefficients read at the ends as they are already)
@@ -722,6 +940,65 @@ pub fn take_spans<const MIXED: bool>(
     Line::Fine(halves_of(fine))
 }
 
+// The steps of the curves of the voices that stepped onto one (`curving`, a mask of their lanes): of each coefficient a
+// curve of the layout moves (ModelType::bends, the gain on the input), its step at the first sample (the step of its
+// chord `steer` gave `d` and the curve's off it: from where the lanes are to the knot), the step of that and the step
+// of that into `bend`; of the others that stepped (`stepped`) the step of their chords and -0; the rest go on as they
+// are (`d` of them is not read while a `Bend` is: `advance_bent`). The forward differences of each voice (`cubic` of
+// its slot, of a group a coefficient a lane) turned into those of a coefficient in the lanes of each voice (a
+// transpose)
+#[inline(always)]
+fn take_curves<const MIXED: bool>(
+    layout: Layout,
+    d: &LaneCoefs,
+    bend: &mut Bend,
+    slots: [&ModelSlot; 2],
+    curving: U32x4,
+    stepped: U32x4,
+) {
+    let still = F32x4::splat(-0.0);
+    let rows = |x: usize, g: usize| {
+        let (p, q) = (slots[0].cubic[x][g], slots[1].cubic[x][g]);
+        transpose(if MIXED { [p, q, p, q] } else { [p, p, q, q] })
+    };
+    let take =
+        |chord: F32x4, d1: &mut F32x4, d2: &mut F32x4, d3: &mut F32x4, [off, two, three]: [F32x4; 3]| {
+            *d1 = (chord + off).or_else(curving, chord.or_else(stepped, *d1));
+            *d2 = two.or_else(curving, still.or_else(stepped, *d2));
+            *d3 = three.or_else(curving, still.or_else(stepped, *d3));
+        };
+    let groups = [0, 1, 2].map(|g| [rows(0, g), rows(1, g), rows(2, g)]);
+    let of = |g: usize, k: usize| [groups[g][0][k], groups[g][1][k], groups[g][2][k]];
+    let (d1, d2, d3) = (&mut bend.d1, &mut bend.d2, &mut bend.d3);
+    if layout.fat {
+        take(d.fat, &mut d1.fat, &mut d2.fat, &mut d3.fat, of(0, 3));
+    }
+    for i in 0..layout.svfs.min(2) {
+        if layout.bends_taps[i] {
+            for k in 0..3 {
+                take(
+                    d.svf[i][3 + k],
+                    &mut d1.taps[i][k],
+                    &mut d2.taps[i][k],
+                    &mut d3.taps[i][k],
+                    of(i, k),
+                );
+            }
+        }
+    }
+    if layout.bends_steps && layout.svfs > 1 {
+        for k in 0..3 {
+            take(
+                d.svf[1][k],
+                &mut d1.steps[k],
+                &mut d2.steps[k],
+                &mut d3.steps[k],
+                of(2, k),
+            );
+        }
+    }
+}
+
 // `take_spans` where a knob of one of the voices moves; no knob does: no span is a line, their coefficients as they
 // were held before the lines (nothing more a block)
 #[inline(always)]
@@ -731,6 +1008,7 @@ pub fn spans<const MIXED: bool>(
     c: &mut LaneCoefs,
     d: &mut LaneCoefs,
     every: &mut Option<LaneCoefs>,
+    bend: &mut Option<Bend>,
     slots: [&ModelSlot; 2],
     ramps: [bool; 2],
     moving: bool,
@@ -738,9 +1016,10 @@ pub fn spans<const MIXED: bool>(
     state: &mut LaneState,
 ) -> Line {
     if moving {
-        return take_spans::<MIXED>(layout, c, d, every, slots, ramps, stepped, state);
+        return take_spans::<MIXED>(layout, c, d, every, bend, slots, ramps, stepped, state);
     }
     *c = lanes_of_coefs::<MIXED>(slots);
+    *bend = None;
     Line::Still
 }
 
@@ -814,7 +1093,24 @@ pub fn model_line(
     left: &mut [f32],
     right: &mut [f32],
 ) {
-    line_samples(layout, c, d, lanes, a, b, left, right);
+    line_samples(layout, c, d, None, lanes, a, b, left, right);
+}
+
+/// the same of a span some lanes of which go on a curve (`bend`: the steps of their curves)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+pub fn curve_line(
+    layout: Layout,
+    c: &mut LaneCoefs,
+    d: &LaneCoefs,
+    bend: &mut Bend,
+    lanes: &mut LaneState,
+    a: usize,
+    b: usize,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    line_samples(layout, c, d, Some(bend), lanes, a, b, left, right);
 }
 
 // whether the sections of a layout are the plain ones: no curve of Drive, no saturation (the clip of a ladder is of
@@ -840,14 +1136,36 @@ fn model_line_plain(
     right: &mut [f32],
 ) {
     // (what a plain layout has not, written out: its loop is compiled without the rest; FAT as the layout has it)
-    let layout = Layout {
+    line_samples(plain_layout(layout), c, d, None, lanes, a, b, left, right);
+}
+
+// a plain layout (`plain`) with what it has not written out
+#[inline(always)]
+fn plain_layout(layout: Layout) -> Layout {
+    Layout {
         drive: false,
         sat: false,
         sat2: false,
         clip: false,
         ..layout
-    };
-    line_samples(layout, c, d, lanes, a, b, left, right);
+    }
+}
+
+// `curve_line` of plain sections (`model_line_plain`)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn curve_line_plain(
+    layout: Layout,
+    c: &mut LaneCoefs,
+    d: &LaneCoefs,
+    bend: &mut Bend,
+    lanes: &mut LaneState,
+    a: usize,
+    b: usize,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    line_samples(plain_layout(layout), c, d, Some(bend), lanes, a, b, left, right);
 }
 
 #[inline(always)]
@@ -856,6 +1174,7 @@ fn line_samples(
     layout: Layout,
     c: &mut LaneCoefs,
     d: &LaneCoefs,
+    mut bend: Option<&mut Bend>,
     lanes: &mut LaneState,
     a: usize,
     b: usize,
@@ -875,14 +1194,30 @@ fn line_samples(
                 F32x4::load(&left[i..i + REFRESH]),
                 F32x4::load(&right[i..i + REFRESH]),
             );
-            let y = group(layout, &mut now, Some(d), &mut state, [l, r, l, r]);
+            let y = group(
+                layout,
+                &mut now,
+                Some(d),
+                bend.as_deref_mut(),
+                &mut state,
+                [l, r, l, r],
+            );
             y[0].store(&mut left[i..i + REFRESH]);
             y[1].store(&mut right[i..i + REFRESH]);
             i += REFRESH;
             continue;
         }
         let x = F32x4::new(left[i], right[i], left[i], right[i]);
-        let y = sample(layout, &mut now, Some(d), &mut state, x, i % REFRESH).lanes();
+        let y = sample(
+            layout,
+            &mut now,
+            Some(d),
+            bend.as_deref_mut(),
+            &mut state,
+            x,
+            i % REFRESH,
+        )
+        .lanes();
         left[i] = y[0];
         right[i] = y[1];
         i += 1;
@@ -911,7 +1246,7 @@ pub fn halves_of([p, q]: [bool; 2]) -> U32x4 {
 
 /// the samples s..e of a stereo signal through the sections of a layout, the span a line (`line`: from `c` on, a step
 /// `d` a sample, of what is read at a refresh a step `d` a refresh, of the lanes that step all of it every sample `d`
-/// and `every`) or still
+/// and `every`, of those on a curve the steps of their curves in `bend`) or still
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub fn run_span(
@@ -920,15 +1255,22 @@ pub fn run_span(
     c: &mut LaneCoefs,
     d: &LaneCoefs,
     every: &Option<LaneCoefs>,
+    bend: &mut Option<Bend>,
     lanes: &mut LaneState,
     s: usize,
     e: usize,
     left: &mut [f32],
     right: &mut [f32],
 ) {
-    match (line, every) {
-        (Line::Fine(fine), Some(every)) => fine_line(layout, c, d, every, fine, lanes, s, e, left, right),
-        (Line::Still, _) => model_span(layout, c, lanes, s, e, left, right),
+    match (line, every, bend) {
+        (Line::Fine(fine), Some(every), bend) => {
+            fine_line(layout, c, d, every, bend.as_mut(), fine, lanes, s, e, left, right)
+        }
+        (Line::Still, ..) => model_span(layout, c, lanes, s, e, left, right),
+        (Line::Curve, _, Some(bend)) if plain(layout) => {
+            curve_line_plain(layout, c, d, bend, lanes, s, e, left, right)
+        }
+        (Line::Curve, _, Some(bend)) => curve_line(layout, c, d, bend, lanes, s, e, left, right),
         _ if plain(layout) => model_line_plain(layout, c, d, lanes, s, e, left, right),
         _ => model_line(layout, c, d, lanes, s, e, left, right),
     }
@@ -943,6 +1285,7 @@ pub fn fine_line(
     c: &mut LaneCoefs,
     d: &LaneCoefs,
     every: &LaneCoefs,
+    mut bend: Option<&mut Bend>,
     fine: U32x4,
     lanes: &mut LaneState,
     a: usize,
@@ -955,7 +1298,18 @@ pub fn fine_line(
     let (mut state, mut now) = (*lanes, *c);
     for i in a..b {
         let x = F32x4::new(left[i], right[i], left[i], right[i]);
-        let y = fine_sample(layout, &mut now, d, every, fine, &mut state, x, i % REFRESH).lanes();
+        let y = fine_sample(
+            layout,
+            &mut now,
+            d,
+            every,
+            bend.as_deref_mut(),
+            fine,
+            &mut state,
+            x,
+            i % REFRESH,
+        )
+        .lanes();
         left[i] = y[0];
         right[i] = y[1];
     }
@@ -1028,11 +1382,12 @@ mod tests {
             assert!(slot.ramps && !slot.fine);
         }
         let slots = [&p, &q];
+        let mut bend = None;
         let line = take_spans::<false>(
-            layout, &mut c, &mut d, &mut every, slots, [true; 2], [true; 2], &mut state,
+            layout, &mut c, &mut d, &mut every, &mut bend, slots, [true; 2], [true; 2], &mut state,
         );
         run_span(
-            layout, line, &mut c, &d, &every, &mut state, 5, 37, &mut left, &mut right,
+            layout, line, &mut c, &d, &every, &mut bend, &mut state, 5, 37, &mut left, &mut right,
         );
         state.flush();
         let (sat, glide) = (state.sat, state.glide);
@@ -1046,13 +1401,14 @@ mod tests {
             &mut c,
             &mut d,
             &mut every,
+            &mut bend,
             slots,
             [true, false],
             [true; 2],
             &mut state,
         );
         run_span(
-            layout, line, &mut c, &d, &every, &mut state, 37, 40, &mut left, &mut right,
+            layout, line, &mut c, &d, &every, &mut bend, &mut state, 37, 40, &mut left, &mut right,
         );
         let bits = |x: F32x4| x.lanes().map(f32::to_bits);
         for i in 0..2 {
@@ -1089,13 +1445,14 @@ mod tests {
             false,
         );
         assert!(p.ramps && !p.fine && refreshes(125, 128) == 0);
-        let (mut d, mut every) = (LaneCoefs::still(), None);
+        let (mut d, mut every, mut bend) = (LaneCoefs::still(), None, None);
         let was = c;
         let line = take_spans::<false>(
             layout,
             &mut c,
             &mut d,
             &mut every,
+            &mut bend,
             [&p, &p],
             [true; 2],
             [true; 2],
@@ -1104,7 +1461,7 @@ mod tests {
         assert!(line.moves());
         let (mut left, mut right) = (vec![0.25f32; 128], vec![0.25f32; 128]);
         run_span(
-            layout, line, &mut c, &d, &every, &mut state, 125, 128, &mut left, &mut right,
+            layout, line, &mut c, &d, &every, &mut bend, &mut state, 125, 128, &mut left, &mut right,
         );
         let along = |c: &LaneCoefs| -> Vec<f32> {
             let s = &c.svf[0];

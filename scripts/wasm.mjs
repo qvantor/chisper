@@ -62,8 +62,12 @@ const CORES = [
   // step every sample (advance_line in every sample of the loops of their lines, the steps of a saturating section on
   // their way from a refresh: line_refresh, line_steps); 238.1 KB with those steps on their way over the edge of a
   // span (a note that starts between two refreshes) and a fresh note's from the design of its start (keep_fresh, cold:
-  // inlined before and after the spans of every loop of them, 0.7 KB more)
-  { crate: 'engine', name: 'engine', budget: 238200 },
+  // inlined before and after the spans of every loop of them, 0.7 KB more); 258.5 KB with the curves of those lines
+  // where a fast LFO moves Res (ModelSlot::bend, Bend: what a type curves along a cubic through the designs of its
+  // spans, three adds a sample a coefficient, in loops of their own beside those of the lines: curve_line,
+  // curve_line_plain 1.8 KB, curve_pair_samples, curve_group_samples 5.6 KB, two pairs of ladders in one loop; next to
+  // a lane FINE the fine loops call it, 0.3 KB less than a copy in each)
+  { crate: 'engine', name: 'engine', budget: 258600 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];
@@ -114,7 +118,8 @@ const cargo = (perf) => {
 // the functions of a core -O3 doesn't inline (patterns of their names in the build of cargo): the render of each
 // source of a voice (the noise, the sub) stays a function of its own (inlined into Voice::process, its one caller, its loops would share
 // the registers of everything else the voice does in a block); so do the spans of the filter of a voice alone
-// (inlined into run_alone, next to the design of a span: a third slower) and its fast lines (fine_*); so do the pass of a warped voice and its
+// (inlined into run_alone, next to the design of a span: a third slower), its fast lines (fine_*) and its curves
+// (curve_*: inlined into the lines of the pairs and groups, next to the designs of their spans); so do the pass of a warped voice and its
 // reads of a span (render_voices calls them where a voice is warped alone: inlined, each of its callers had a copy),
 // the levels of a bend sample by sample too, and the loop of the voices of a warp (render_voices_warped: inlined into
 // render_voices, the voices of no warp were 3 to 7 % slower)
@@ -128,6 +133,10 @@ const NO_INLINE = {
     '*model_spans9fine_line*',
     '*filter17fine_pair_samples*',
     '*filter18fine_group_samples*',
+    '*model_spans10curve_line*',
+    '*model_spans16curve_line_plain*',
+    '*filter18curve_pair_samples*',
+    '*filter19curve_group_samples*',
     '*warp11warp_phases*',
     '*voice12segment_warp*',
     '*voice18render_span_warped*',

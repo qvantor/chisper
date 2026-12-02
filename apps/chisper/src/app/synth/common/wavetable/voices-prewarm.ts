@@ -50,7 +50,7 @@ export type WarmVoicesFactory = (store: TableStoreWasm, shared: VoiceSharedWasm)
 // then their knobs changed (both glide: the passes of a moving knob; PWM into Bend -: a new mode on a note
 // crossfades).
 // After it in the scope, voices of a sine whose filters take each path of a node (`WARM_FILTERS`), the cutoff of some
-// swept by a pluck (`WARM_SWEPT`)
+// swept by a pluck (`WARM_SWEPT`), the resonance of others moved by ENV 2 (`WARM_BENT`)
 const WARM_ENVELOPE = { attack: 0.001, hold: 0, decay: 0.01, sustain: 0.5, release: 0.01 };
 const WARM_OSC: VoiceOscOptions = { table: 'warm', unison: 4, phase: 0.5, phaseRand: 1 };
 const WARM_SINE: VoiceOscOptions = { table: '', unison: 3, phase: 0, phaseRand: 0 };
@@ -165,6 +165,11 @@ const WARM_LADDERS = [4, 5, 6, 7];
 // compiled on the first pluck otherwise): a pair with Drive (`fine_pair_samples`), four Ladders (`fine_group_samples`)
 // and one with Drive alone next to the Biquad after it (`fine_line`)
 const WARM_SWEEP: VoiceRoute = { source: 1, param: 'cutoff', amount: 6, min: 20, max: 20000, scale: 'log' };
+// ENV 2 on the resonance of the pair with Drive and of the four Ladders (a fast attack and decay: their taps on a
+// curve through the designs of the spans, ModelSlot::bend of model_spans.rs; its loops, `curve_pair_samples` and
+// `curve_group_samples`, compiled on the first such note otherwise)
+const WARM_RESONANCE: VoiceRoute = { source: 1, param: 'resonance', amount: -40, min: 0, max: 100 };
+const WARM_BENT = [2, 3, 4, 5, 6, 7];
 const WARM_SWEPT = [8, 9, 10, 11, 12, 13, 14];
 const SWEPT_DRIVEN: VoiceFilterOptions = { ...WARM_DRIVEN, cutoff: 200 };
 const SWEPT_LADDER: VoiceFilterOptions = { ...WARM_LADDER, cutoff: 200 };
@@ -262,7 +267,11 @@ export const prewarmVoices = (
           osc: [{ ...WARM_OSC, unison: 1 }, null],
           noise: null,
           sub: null,
-          routes: WARM_SWEPT.includes(index + 1) ? [WARM_SWEEP] : [],
+          routes: WARM_SWEPT.includes(index + 1)
+            ? [WARM_SWEEP]
+            : WARM_BENT.includes(index + 1)
+              ? [WARM_RESONANCE]
+              : [],
           filter,
         },
         params: {},
