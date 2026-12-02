@@ -368,7 +368,12 @@ impl FxFilter {
         out_l.copy_from_slice(in_l);
         out_r.copy_from_slice(in_r);
         let designs = Some(&self.designs);
-        let (mut c, mut d, mut every) = (before::<true>(self.slots(), moving), LaneCoefs::still(), None);
+        let (mut c, mut d, mut every, mut bend) = (
+            before::<true>(self.slots(), moving),
+            LaneCoefs::still(),
+            None,
+            None,
+        );
         let (low, high) = (log2(MIN_FREQ), log2(MAX_FREQ));
         let hz = |octaves: f64| pow(2.0, min(max(octaves, low), high));
         let mut s = 0;
@@ -424,6 +429,7 @@ impl FxFilter {
                     &mut c,
                     &mut d,
                     &mut every,
+                    &mut bend,
                     slots,
                     ramps,
                     moving,
@@ -439,6 +445,7 @@ impl FxFilter {
                     &mut c,
                     &d,
                     &every,
+                    &mut bend,
                     &mut self.lanes,
                     s,
                     e,

@@ -13,7 +13,7 @@
 
 use alloc::{vec, vec::Vec};
 use dsp_core::biquad::FilterType;
-use dsp_core::filter_model::{self, LaneCoefs, LaneState, Layout, ModelType};
+use dsp_core::filter_model::{self, Bend, LaneCoefs, LaneState, Layout, ModelType};
 pub use dsp_core::model_spans::Designs;
 pub(crate) use dsp_core::model_spans::SEGMENT;
 use dsp_core::model_spans::{
@@ -964,20 +964,21 @@ fn groups(
     layout: Layout,
     [c0, c1]: &mut [LaneCoefs; 2],
     d: Option<&[LaneCoefs; 2]>,
+    [mut b0, mut b1]: [Option<&mut Bend>; 2],
     first: &mut LaneState,
     second: &mut LaneState,
     rows: [[F32x4; 4]; 2],
 ) -> [[F32x4; 4]; 2] {
     let (d0, d1) = (d.map(|d| &d[0]), d.map(|d| &d[1]));
     let (x, z) = (transpose(rows[0]), transpose(rows[1]));
-    let y0 = sample(layout, c0, d0, first, x[0], 0);
-    let w0 = sample(layout, c1, d1, second, z[0], 0);
-    let y1 = sample(layout, c0, d0, first, x[1], 1);
-    let w1 = sample(layout, c1, d1, second, z[1], 1);
-    let y2 = sample(layout, c0, d0, first, x[2], 2);
-    let w2 = sample(layout, c1, d1, second, z[2], 2);
-    let y3 = sample(layout, c0, d0, first, x[3], 3);
-    let w3 = sample(layout, c1, d1, second, z[3], 3);
+    let y0 = sample(layout, c0, d0, b0.as_deref_mut(), first, x[0], 0);
+    let w0 = sample(layout, c1, d1, b1.as_deref_mut(), second, z[0], 0);
+    let y1 = sample(layout, c0, d0, b0.as_deref_mut(), first, x[1], 1);
+    let w1 = sample(layout, c1, d1, b1.as_deref_mut(), second, z[1], 1);
+    let y2 = sample(layout, c0, d0, b0.as_deref_mut(), first, x[2], 2);
+    let w2 = sample(layout, c1, d1, b1.as_deref_mut(), second, z[2], 2);
+    let y3 = sample(layout, c0, d0, b0, first, x[3], 3);
+    let w3 = sample(layout, c1, d1, b1, second, z[3], 3);
     [transpose([y0, y1, y2, y3]), transpose([w0, w1, w2, w3])]
 }
 
@@ -1006,13 +1007,14 @@ fn spans_of(
     c: &mut LaneCoefs,
     d: &mut LaneCoefs,
     every: &mut Option<LaneCoefs>,
+    bend: &mut Option<Bend>,
     p: &Pass,
     q: &Pass,
     stepped: [bool; 2],
     lanes: &mut LaneState,
 ) -> Line {
     let (slots, ramps, moving) = slots_of(p, q);
-    spans::<false>(layout, c, d, every, slots, ramps, moving, stepped, lanes)
+    spans::<false>(layout, c, d, every, bend, slots, ramps, moving, stepped, lanes)
 }
 
 // The voices of the lanes that are fresh (`fresh` of each half) and start on a line (`ramps`; still: none) or not
@@ -1055,7 +1057,7 @@ fn run_spans(pass: &mut Pass, left: &mut [f32], right: &mut [f32]) {
     if let Some(layout) = pass.layout {
         let state = pass.model().state;
         let mut lanes = lanes_of(&state, &state);
-        let (mut c, mut d, mut every) = (before_of(pass, pass), LaneCoefs::still(), None);
+        let (mut c, mut d, mut every, mut bend) = (before_of(pass, pass), LaneCoefs::still(), None, None);
         let mut s = pass.a;
         while s < pass.b {
             pass.step(s);
@@ -1067,12 +1069,14 @@ fn run_spans(pass: &mut Pass, left: &mut [f32], right: &mut [f32]) {
                 filter_model::keep_steps(&c, &mut lanes);
             }
             let line = spans_of(
-                layout, &mut c, &mut d, &mut every, pass, pass, [true; 2], &mut lanes,
+                layout, &mut c, &mut d, &mut every, &mut bend, pass, pass, [true; 2], &mut lanes,
             );
             if fresh && !start {
                 filter_model::keep_steps(&c, &mut lanes);
             }
-            run_span(layout, line, &mut c, &d, &every, &mut lanes, s, e, left, right);
+            run_span(
+                layout, line, &mut c, &d, &every, &mut bend, &mut lanes, s, e, left, right,
+            );
             // (the tail of a filter decays: no denormals in its state)
             lanes.flush();
             s = e;
@@ -1312,7 +1316,17 @@ fn still_group(layout: Layout, passes: &mut [Pass], outs: &mut [[&mut [f32]; 2]]
         }
         let last = group_last(&channels, &fourth, e);
         let rest = fourth.as_mut().map(|(dl, dr)| (&mut **dl, &mut **dr));
-        group_samples(layout, &mut c, None, &mut lanes, s, e, &mut channels, rest);
+        group_samples(
+            layout,
+            &mut c,
+            None,
+            [None, None],
+            &mut lanes,
+            s,
+            e,
+            &mut channels,
+            rest,
+        );
         for (pair, lanes) in lanes.iter_mut().enumerate() {
             end_span(layout, &c[pair], lanes, Some(last[pair]));
             flush_halves(lanes, voices(pair).map(|voice| e == passes[voice].next));
@@ -1343,6 +1357,7 @@ fn line_group(layout: Layout, passes: &mut [Pass], outs: &mut [[&mut [f32]; 2]],
     });
     let mut d = [LaneCoefs::still(); 2];
     let mut every: [Option<LaneCoefs>; 2] = [None, None];
+    let mut bend: [Option<Bend>; 2] = [None, None];
     let still = LaneCoefs::still();
     let mut s = 0;
     while s < n {
@@ -1368,6 +1383,7 @@ fn line_group(layout: Layout, passes: &mut [Pass], outs: &mut [[&mut [f32]; 2]],
                 &mut c[pair],
                 &mut d[pair],
                 &mut every[pair],
+                &mut bend[pair],
                 &passes[p],
                 &passes[q],
                 pair_stepped,
@@ -1385,11 +1401,13 @@ fn line_group(layout: Layout, passes: &mut [Pass], outs: &mut [[&mut [f32]; 2]],
             // own loop)
             let steps = [0, 1].map(|pair| every[pair].as_ref().unwrap_or(&still));
             let masks = fine.map(|lanes| lanes.unwrap_or(U32x4::splat(0)));
+            let [b0, b1] = &mut bend;
             fine_group_samples(
                 layout,
                 &mut c,
                 &d,
                 steps,
+                [b0.as_mut(), b1.as_mut()],
                 masks,
                 &mut lanes,
                 s,
@@ -1397,8 +1415,32 @@ fn line_group(layout: Layout, passes: &mut [Pass], outs: &mut [[&mut [f32]; 2]],
                 &mut channels,
                 rest,
             );
+        } else if bend.iter().any(Option::is_some) {
+            // (a pair on no curve next to one: its lines, the bits of its own loop)
+            let [b0, b1] = &mut bend;
+            curve_group_samples(
+                layout,
+                &mut c,
+                &d,
+                [b0.as_mut(), b1.as_mut()],
+                &mut lanes,
+                s,
+                e,
+                &mut channels,
+                rest,
+            );
         } else {
-            group_samples(layout, &mut c, Some(&d), &mut lanes, s, e, &mut channels, rest);
+            group_samples(
+                layout,
+                &mut c,
+                Some(&d),
+                [None, None],
+                &mut lanes,
+                s,
+                e,
+                &mut channels,
+                rest,
+            );
         }
         for (pair, lanes) in lanes.iter_mut().enumerate() {
             end_span(layout, &c[pair], lanes, Some(last[pair]));
@@ -1427,6 +1469,7 @@ fn group_samples(
     layout: Layout,
     c: &mut [LaneCoefs; 2],
     d: Option<&[LaneCoefs; 2]>,
+    [mut b0, mut b1]: [Option<&mut Bend>; 2],
     lanes: &mut [LaneState; 2],
     s: usize,
     e: usize,
@@ -1452,7 +1495,8 @@ fn group_samples(
             ],
             [third_l, third_r, fourth_l, fourth_r],
         ];
-        let [y, z] = groups(layout, c, d, &mut first, &mut second, rows);
+        let bend = [b0.as_deref_mut(), b1.as_deref_mut()];
+        let [y, z] = groups(layout, c, d, bend, &mut first, &mut second, rows);
         y[0].store(&mut al[i..to]);
         y[1].store(&mut ar[i..to]);
         y[2].store(&mut bl[i..to]);
@@ -1470,8 +1514,26 @@ fn group_samples(
     *lanes = [first, second];
 }
 
+// the samples s..e of a group some lanes of which go on a curve (`bend` of each pair: model_spans::take_spans; None:
+// a pair on no curve, its lines)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn curve_group_samples(
+    layout: Layout,
+    c: &mut [LaneCoefs; 2],
+    d: &[LaneCoefs; 2],
+    bend: [Option<&mut Bend>; 2],
+    lanes: &mut [LaneState; 2],
+    s: usize,
+    e: usize,
+    channels: &mut GroupChannels,
+    fourth: Option<(&mut [f32], &mut [f32])>,
+) {
+    group_samples(layout, c, Some(d), bend, lanes, s, e, channels, fourth);
+}
+
 // The samples s..e of a group some lanes of which step every sample (`fine` of each pair; model_spans::fine_sample):
-// a sample of each pair in turn, each lane the operations of its own (`group_samples`)
+// a sample of each pair in turn, each lane the operations of its own (`group_samples`; those on a curve along it)
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn fine_group_samples(
@@ -1479,6 +1541,7 @@ fn fine_group_samples(
     c: &mut [LaneCoefs; 2],
     d: &[LaneCoefs; 2],
     every: [&LaneCoefs; 2],
+    bend: [Option<&mut Bend>; 2],
     fine: [U32x4; 2],
     lanes: &mut [LaneState; 2],
     s: usize,
@@ -1488,15 +1551,38 @@ fn fine_group_samples(
 ) {
     let [mut first, mut second] = *lanes;
     let [c0, c1] = c;
+    let [mut b0, mut b1] = bend;
     for i in s..e {
         let j = i % REFRESH;
         let x = F32x4::new(al[i], ar[i], bl[i], br[i]);
-        let y = fine_sample(layout, c0, &d[0], every[0], fine[0], &mut first, x, j).lanes();
+        let y = fine_sample(
+            layout,
+            c0,
+            &d[0],
+            every[0],
+            b0.as_deref_mut(),
+            fine[0],
+            &mut first,
+            x,
+            j,
+        )
+        .lanes();
         let z = match &fourth {
             Some((dl, dr)) => F32x4::new(cl[i], cr[i], dl[i], dr[i]),
             None => F32x4::new(cl[i], cr[i], cl[i], cr[i]),
         };
-        let z = fine_sample(layout, c1, &d[1], every[1], fine[1], &mut second, z, j).lanes();
+        let z = fine_sample(
+            layout,
+            c1,
+            &d[1],
+            every[1],
+            b1.as_deref_mut(),
+            fine[1],
+            &mut second,
+            z,
+            j,
+        )
+        .lanes();
         [al[i], ar[i], bl[i], br[i]] = y;
         cl[i] = z[0];
         cr[i] = z[1];
@@ -1552,6 +1638,7 @@ fn still_pair(layout: Layout, passes: [&mut Pass; 2], outs: [[&mut [f32]; 2]; 2]
                 layout,
                 &mut c,
                 None,
+                None,
                 &mut lanes,
                 s,
                 e,
@@ -1580,7 +1667,7 @@ fn line_pair(layout: Layout, passes: [&mut Pass; 2], outs: [[&mut [f32]; 2]; 2],
     let [[pl, pr], [ql, qr]] = outs;
     let (pl, pr, ql, qr) = (&mut pl[..n], &mut pr[..n], &mut ql[..n], &mut qr[..n]);
     let mut lanes = lanes_of(&p.model().state, &q.model().state);
-    let (mut c, mut d, mut every) = (before_of(p, q), LaneCoefs::still(), None);
+    let (mut c, mut d, mut every, mut bend) = (before_of(p, q), LaneCoefs::still(), None, None);
     let mut s = 0;
     while s < n {
         let mut fresh = [false; 2];
@@ -1600,20 +1687,32 @@ fn line_pair(layout: Layout, passes: [&mut Pass; 2], outs: [[&mut [f32]; 2]; 2],
             let (slots, ramps, _) = slots_of(p, q);
             fresh_steps(&c, &mut lanes, fresh_on([fresh, ramps], true));
             let line = take_spans::<false>(
-                layout, &mut c, &mut d, &mut every, slots, ramps, stepped, &mut lanes,
+                layout, &mut c, &mut d, &mut every, &mut bend, slots, ramps, stepped, &mut lanes,
             );
             fresh_steps(&c, &mut lanes, fresh_on([fresh, ramps], false));
             let (on_p, on_q) = (p.active, q.active);
             let kept = (!on_p || !on_q).then_some(lanes);
             let last = F32x4::new(pl[e - 1], pr[e - 1], ql[e - 1], qr[e - 1]);
             let mut channels = (&mut *pl, &mut *pr, &mut *ql, &mut *qr);
-            match (line, &every) {
-                (Line::Fine(fine), Some(every)) => fine_pair_samples(
+            match (line, &every, &mut bend) {
+                (Line::Fine(fine), Some(every), bend) => fine_pair_samples(
                     layout,
                     &mut c,
                     &d,
                     every,
+                    bend.as_mut(),
                     fine,
+                    &mut lanes,
+                    s,
+                    e,
+                    [on_p, on_q],
+                    &mut channels,
+                ),
+                (Line::Curve, _, Some(bend)) => curve_pair_samples(
+                    layout,
+                    &mut c,
+                    &d,
+                    bend,
                     &mut lanes,
                     s,
                     e,
@@ -1624,6 +1723,7 @@ fn line_pair(layout: Layout, passes: [&mut Pass; 2], outs: [[&mut [f32]; 2]; 2],
                     layout,
                     &mut c,
                     Some(&d),
+                    None,
                     &mut lanes,
                     s,
                     e,
@@ -1659,6 +1759,7 @@ fn pair_samples(
     layout: Layout,
     c: &mut LaneCoefs,
     d: Option<&LaneCoefs>,
+    mut bend: Option<&mut Bend>,
     lanes: &mut LaneState,
     s: usize,
     e: usize,
@@ -1679,7 +1780,7 @@ fn pair_samples(
                 F32x4::load(&ql[i..i + REFRESH]),
                 F32x4::load(&qr[i..i + REFRESH]),
             ];
-            let y = group(layout, c, d, &mut state, rows);
+            let y = group(layout, c, d, bend.as_deref_mut(), &mut state, rows);
             y[0].store(&mut pl[i..i + REFRESH]);
             y[1].store(&mut pr[i..i + REFRESH]);
             y[2].store(&mut ql[i..i + REFRESH]);
@@ -1693,7 +1794,7 @@ fn pair_samples(
             if on_q { ql[i] } else { 0.0 },
             if on_q { qr[i] } else { 0.0 },
         );
-        let y = sample(layout, c, d, &mut state, x, i % REFRESH).lanes();
+        let y = sample(layout, c, d, bend.as_deref_mut(), &mut state, x, i % REFRESH).lanes();
         if on_p {
             pl[i] = y[0];
             pr[i] = y[1];
@@ -1707,8 +1808,25 @@ fn pair_samples(
     *lanes = state;
 }
 
+// the samples s..e of two voices in the lanes some of which go on a curve (`bend`: model_spans::take_spans)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn curve_pair_samples(
+    layout: Layout,
+    c: &mut LaneCoefs,
+    d: &LaneCoefs,
+    bend: &mut Bend,
+    lanes: &mut LaneState,
+    s: usize,
+    e: usize,
+    on: [bool; 2],
+    channels: &mut (&mut [f32], &mut [f32], &mut [f32], &mut [f32]),
+) {
+    pair_samples(layout, c, Some(d), Some(bend), lanes, s, e, on, channels);
+}
+
 // the samples s..e of two voices in the lanes some of which step every sample (model_spans::fine_sample), a sample
-// at a time (`pair_samples`: each lane the operations of its own)
+// at a time (`pair_samples`: each lane the operations of its own; those on a curve along it)
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn fine_pair_samples(
@@ -1716,6 +1834,7 @@ fn fine_pair_samples(
     c: &mut LaneCoefs,
     d: &LaneCoefs,
     every: &LaneCoefs,
+    mut bend: Option<&mut Bend>,
     fine: U32x4,
     lanes: &mut LaneState,
     s: usize,
@@ -1731,7 +1850,18 @@ fn fine_pair_samples(
             if on_q { ql[i] } else { 0.0 },
             if on_q { qr[i] } else { 0.0 },
         );
-        let y = fine_sample(layout, c, d, every, fine, &mut state, x, i % REFRESH).lanes();
+        let y = fine_sample(
+            layout,
+            c,
+            d,
+            every,
+            bend.as_deref_mut(),
+            fine,
+            &mut state,
+            x,
+            i % REFRESH,
+        )
+        .lanes();
         if on_p {
             pl[i] = y[0];
             pr[i] = y[1];
@@ -2311,7 +2441,8 @@ mod tests {
     // whose resonance moves with the cutoff (in pairs and in groups). So do voices whose cutoff goes fast (`pluck`:
     // spans in pieces, lines a step every sample) next to slow ones and still ones, and those whose note starts again
     // in a block (a retrigger: their pass cut there, `Pass::cut`; at 70 of a block of 100, at the start of a block and
-    // at 93)
+    // at 93), and those whose resonance an LFO of 100 Hz moves (`wobble`: their taps, gain and the steps of the second
+    // section of a ladder on a curve, ModelSlot::bend) next to slow ones, still ones and ones that pluck (FINE)
     #[test]
     fn the_lines_of_voices_in_the_lanes_are_those_of_each_alone() {
         let ladder = |ty: ModelType, resonance: f64| {
@@ -2425,15 +2556,71 @@ mod tests {
                 vec![true, false],
             ),
         ];
+        // (the filters, whose knobs move, whether their resonance moves too, whose cutoff plucks, whose resonance an LFO of
+        // 100 Hz moves: a group of ladders, two of them on a curve next to one that plucks and one still; three Low 12, one
+        // that plucks; a pair of a High 12 on a curve next to a slow one; a pair of Band 24 (both sections saturate) and
+        // one of Ladder 12 on a curve next to one that plucks)
+        type Curve = (Vec<VoiceFilter>, Vec<bool>, bool, Vec<bool>, Vec<bool>);
+        let curves: [Curve; 5] = [
+            (
+                (0..4).map(ladder(ModelType::Ladder24, 60.0)).collect(),
+                vec![true, true, true, false],
+                false,
+                vec![false, true, false, false],
+                vec![true, false, true, false],
+            ),
+            (
+                (0..3).map(ladder(ModelType::Low12, 30.0)).collect(),
+                vec![true, true, true],
+                true,
+                vec![false, false, true],
+                vec![true, true, false],
+            ),
+            (
+                vec![
+                    model_of(ModelType::High12, 700.0, 20.0, 0.0, 0.0),
+                    model_of(ModelType::High12, 2000.0, 60.0, 0.0, 30.0),
+                ],
+                vec![true, true],
+                true,
+                vec![false, false],
+                vec![true, false],
+            ),
+            (
+                vec![
+                    model_of(ModelType::Band24, 700.0, 60.0, 20.0, 40.0),
+                    model_of(ModelType::Band24, 2000.0, 20.0, 20.0, 0.0),
+                ],
+                vec![true, true],
+                false,
+                vec![false, false],
+                vec![true, true],
+            ),
+            (
+                vec![
+                    model_of(ModelType::Ladder12, 300.0, 40.0, 0.0, 0.0),
+                    model_of(ModelType::Ladder12, 300.0, 40.0, 0.0, 0.0),
+                ],
+                vec![true, true],
+                false,
+                vec![true, false],
+                vec![false, true],
+            ),
+        ];
         let cases = cases
             .into_iter()
             .map(|(filters, moving, resonant)| {
                 let still = vec![false; filters.len()];
                 (filters, moving, resonant, still)
             })
-            .chain(plucks);
+            .chain(plucks)
+            .map(|(filters, moving, resonant, fast)| {
+                let still = vec![false; filters.len()];
+                (filters, moving, resonant, fast, still)
+            })
+            .chain(curves);
         let bits = |channel: &Vec<f32>| channel.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        for (filters, moving, resonant, fast) in cases {
+        for (filters, moving, resonant, fast, wobble) in cases {
             let count = filters.len();
             let designs = Designs::default();
             let (mut one, mut all) = (filters.clone(), filters);
@@ -2453,14 +2640,22 @@ mod tests {
                 let resonances: Vec<Vec<f32>> = (0..count)
                     .map(|k| {
                         (0..n)
-                            .map(|i| 45.0 + 4.0 * k as f32 + 0.09 * (block * n + i) as f32)
+                            .map(|i| {
+                                let at = (block * n + i) as f64;
+                                if wobble[k] {
+                                    let x = 0.5 - 0.5 * cos(2.0 * PI * 100.0 * (at + 37.0 * k as f64) / RATE);
+                                    min(11.9 + 100.0 * x, 100.0) as f32
+                                } else {
+                                    45.0 + 4.0 * k as f32 + 0.09 * at as f32
+                                }
+                            })
                             .collect()
                     })
                     .collect();
                 let moved = |k: usize| {
                     [
                         moving[k].then_some(cutoffs[k].as_slice()),
-                        (moving[k] && resonant).then_some(resonances[k].as_slice()),
+                        ((moving[k] && resonant) || wobble[k]).then_some(resonances[k].as_slice()),
                         None,
                         None,
                         None,
@@ -2550,14 +2745,14 @@ mod tests {
             filter_model::keep_steps(&c, &mut lanes);
             pass.step(start);
             assert!(pass.take_fresh(), "{ty:?}");
-            let (mut d, mut every) = (LaneCoefs::still(), None);
+            let (mut d, mut every, mut bend) = (LaneCoefs::still(), None, None);
             let line = spans_of(
-                layout, &mut c, &mut d, &mut every, &pass, &pass, [true; 2], &mut lanes,
+                layout, &mut c, &mut d, &mut every, &mut bend, &pass, &pass, [true; 2], &mut lanes,
             );
             assert!(matches!(line, Line::Refresh), "{ty:?}");
             let (mut l, mut r) = (input.clone(), input.clone());
             run_span(
-                layout, line, &mut c, &d, &every, &mut lanes, start, refresh, &mut l, &mut r,
+                layout, line, &mut c, &d, &every, &mut bend, &mut lanes, start, refresh, &mut l, &mut r,
             );
             assert_eq!(bits(&left[start..refresh]), bits(&l[start..refresh]), "{ty:?}");
         }
@@ -2616,7 +2811,7 @@ mod tests {
                 let (mut left, mut right) = silence();
                 let mut lanes = LaneState::default();
                 let mut c = before_of(&pass, &pass);
-                let mut every = None;
+                let (mut every, mut bend) = (None, None);
                 let mut s = start;
                 while s < n {
                     let was = c;
@@ -2624,7 +2819,7 @@ mod tests {
                     pass.take_fresh();
                     let e = pass.next;
                     let line = spans_of(
-                        layout, &mut c, &mut d, &mut every, &pass, &pass, [true; 2], &mut lanes,
+                        layout, &mut c, &mut d, &mut every, &mut bend, &pass, &pass, [true; 2], &mut lanes,
                     );
                     // (the first span of the note too: from the design of its start)
                     assert!(line.moves(), "{ty:?} block {block} at {s}");
@@ -2646,7 +2841,8 @@ mod tests {
                             (mid, refreshes(s, mid) as f32 / refreshes(s, e) as f32)
                         };
                         run_span(
-                            layout, line, &mut c, &d, &every, &mut lanes, s, mid, &mut left, &mut right,
+                            layout, line, &mut c, &d, &every, &mut bend, &mut lanes, s, mid, &mut left,
+                            &mut right,
                         );
                         let half = |was: F32x4, to: F32x4| toward(was, to, share);
                         let at = format!("{ty:?} block {block} at {s}");
@@ -2673,7 +2869,8 @@ mod tests {
                             .map(|section| filter_model::sat_products(section, F32x4::splat(1.0)));
                         assert_eq!(bits(&c.sat), bits(&products), "{at}");
                         run_span(
-                            layout, line, &mut c, &d, &every, &mut lanes, mid, e, &mut left, &mut right,
+                            layout, line, &mut c, &d, &every, &mut bend, &mut lanes, mid, e, &mut left,
+                            &mut right,
                         );
                     }
                     for i in 0..layout.svfs {
@@ -3488,12 +3685,19 @@ mod tests {
                     let (mut grouped, mut one_by_one) = (LaneState::default(), LaneState::default());
                     for i in (0..64).step_by(REFRESH) {
                         let at = |k: usize| F32x4::load(&rows[k][i..i + REFRESH]);
-                        let out = group(layout, &mut c, d, &mut grouped, [at(0), at(1), at(2), at(3)]);
+                        let out = group(
+                            layout,
+                            &mut c,
+                            d,
+                            None,
+                            &mut grouped,
+                            [at(0), at(1), at(2), at(3)],
+                        );
                         let out = out.map(F32x4::lanes);
                         for j in 0..REFRESH {
                             let x =
                                 F32x4::new(rows[0][i + j], rows[1][i + j], rows[2][i + j], rows[3][i + j]);
-                            let y = sample(layout, &mut one, d, &mut one_by_one, x, j).lanes();
+                            let y = sample(layout, &mut one, d, None, &mut one_by_one, x, j).lanes();
                             for lane in 0..4 {
                                 assert_eq!(out[lane][j].to_bits(), y[lane].to_bits(), "{ty:?} at {}", i + j);
                             }
@@ -4164,6 +4368,213 @@ mod tests {
                 );
             }
         }
+    }
+
+    // What a voice of a model type plays over 8 kHz of a sine of D3 (dB of the whole), its Res moved by `resonances`, at
+    // `cutoff`, of the rate of the renders of the reference (44.1 kHz)
+    fn highs_under(ty: ModelType, cutoff: f64, resonances: &[f32], input: &[f32]) -> f64 {
+        let (rate, n) = (44100.0, 128);
+        let cutoffs = vec![cutoff as f32; input.len()];
+        let mut filter = VoiceFilter::new(
+            rate,
+            Some(FilterOptions {
+                kind: Kind::Model(ty),
+                cutoff,
+                resonance: resonances[0] as f64,
+                gain: 0.0,
+                drive: 0.0,
+                variation: if ty.designed_by()[1] { 85.0 } else { 0.0 },
+            }),
+        );
+        let mut out = Vec::new();
+        for block in 0..input.len() / n {
+            let at = block * n..(block + 1) * n;
+            let mut left = input[at.clone()].to_vec();
+            let mut right = left.clone();
+            let knobs = [
+                Some(&cutoffs[at.clone()]),
+                Some(&resonances[at]),
+                None,
+                None,
+                None,
+            ];
+            run(&mut filter.pass(0, n, knobs), &mut left, &mut right);
+            out.extend(left.iter().map(|x| *x as f64));
+        }
+        let x = &out[2048..2048 + 4096];
+        10.0 * log10(band_energy(x, 8000.0 / rate, 0.5) / band_energy(x, 0.0, 0.5))
+    }
+
+    // An LFO of 100 Hz on Res of every model type that has one (12 % to 100 % a sine; 11.9 % + 100 %, held at 100 % a
+    // quarter of its cycle: the corners of a preset), a sine of D3 in, at 300 Hz, 1 kHz and 3 kHz: over 8 kHz the louder
+    // of the two under its ceiling (dB of the whole; what it plays now and 3 dB). Next to it the same of the reference
+    // (Serum 2 in the same scene: the sine of a table at D3, its LFO 1 at 100 Hz on Res; tmp/res-lfo-types of
+    // WAVEFORM-61) and of main, whose lines went as chords between the designs of their spans: the corners every 32
+    // samples weighed the states straight to the output. Ours within 3 dB of the reference or cleaner but a Ladder 12,
+    // 18, 24 at 300 Hz and 1 kHz (their Res in the poles of two sections, the reference's in the feedback: 3 to 31 dB
+    // louder, of Ladder 12 at 300 Hz the most) and a Band 24 at 300 Hz (6 dB)
+    #[test]
+    fn a_fast_lfo_on_the_resonance_leaves_the_highs_of_every_type_clean() {
+        let rate = 44100.0;
+        let length = 64 * 128;
+        let input: Vec<f32> = (0..length)
+            .map(|i| (0.56 * sin(2.0 * PI * 146.83 * i as f64 / rate)) as f32)
+            .collect();
+        let lfo = |clamp: bool| -> Vec<f32> {
+            (0..length)
+                .map(|i| {
+                    let x = 0.5 - 0.5 * cos(2.0 * PI * 100.0 * i as f64 / rate);
+                    (if clamp {
+                        min(11.9 + 100.0 * x, 100.0)
+                    } else {
+                        12.0 + 88.0 * x
+                    }) as f32
+                })
+                .collect()
+        };
+        let [sine, clamp] = [lfo(false), lfo(true)];
+        // (the type; its ceilings at 300 Hz, 1 kHz, 3 kHz; the reference there; main there)
+        type Row = (ModelType, [f64; 3], [f64; 3], [f64; 3]);
+        let rows: [Row; 19] = [
+            (
+                ModelType::Ladder6,
+                [-95.0, -98.0, -88.0],
+                [-104.0, -88.0, -79.0],
+                [-79.0, -75.0, -73.0],
+            ),
+            (
+                ModelType::Ladder12,
+                [-100.0, -110.0, -98.0],
+                [-131.0, -108.0, -89.0],
+                [-78.0, -75.0, -73.0],
+            ),
+            (
+                ModelType::Ladder18,
+                [-127.0, -128.0, -108.0],
+                [-142.0, -127.0, -100.0],
+                [-78.0, -77.0, -76.0],
+            ),
+            (
+                ModelType::Ladder24,
+                [-132.0, -132.0, -116.0],
+                [-141.0, -140.0, -109.0],
+                [-77.0, -77.0, -76.0],
+            ),
+            (
+                ModelType::Low12,
+                [-136.0, -126.0, -108.0],
+                [-139.0, -118.0, -98.0],
+                [-135.0, -111.0, -91.0],
+            ),
+            (
+                ModelType::Low18,
+                [-145.0, -142.0, -118.0],
+                [-140.0, -133.0, -107.0],
+                [-148.0, -131.0, -101.0],
+            ),
+            (
+                ModelType::Low24,
+                [-142.0, -136.0, -123.0],
+                [-141.0, -141.0, -116.0],
+                [-146.0, -138.0, -109.0],
+            ),
+            (
+                ModelType::High12,
+                [-79.0, -73.0, -59.0],
+                [-76.0, -51.0, -29.0],
+                [-67.0, -56.0, -46.0],
+            ),
+            (
+                ModelType::High18,
+                [-74.0, -57.0, -37.0],
+                [-70.0, -44.0, -19.0],
+                [-61.0, -41.0, -24.0],
+            ),
+            (
+                ModelType::High24,
+                [-72.0, -47.0, -31.0],
+                [-74.0, -47.0, -21.0],
+                [-61.0, -32.0, -19.0],
+            ),
+            (
+                ModelType::Band12,
+                [-103.0, -90.0, -72.0],
+                [-109.0, -82.0, -62.0],
+                [-72.0, -72.0, -73.0],
+            ),
+            (
+                ModelType::Band24,
+                [-117.0, -96.0, -59.0],
+                [-127.0, -91.0, -49.0],
+                [-99.0, -77.0, -58.0],
+            ),
+            (
+                ModelType::Peak12,
+                [-89.0, -89.0, -89.0],
+                [-81.0, -78.0, -77.0],
+                [-73.0, -71.0, -71.0],
+            ),
+            (
+                ModelType::Peak24,
+                [-85.0, -89.0, -89.0],
+                [-81.0, -78.0, -77.0],
+                [-73.0, -72.0, -71.0],
+            ),
+            (
+                ModelType::Notch12,
+                [-89.0, -102.0, -111.0],
+                [-84.0, -95.0, -105.0],
+                [-80.0, -93.0, -102.0],
+            ),
+            (
+                ModelType::Notch24,
+                [-88.0, -102.0, -110.0],
+                [-82.0, -95.0, -104.0],
+                [-77.0, -90.0, -100.0],
+            ),
+            (
+                ModelType::LowEq12,
+                [-142.0, -137.0, -127.0],
+                [-131.0, -129.0, -126.0],
+                [-145.0, -137.0, -127.0],
+            ),
+            (
+                ModelType::BandEq12,
+                [-109.0, -106.0, -104.0],
+                [-114.0, -107.0, -106.0],
+                [-111.0, -107.0, -105.0],
+            ),
+            (
+                ModelType::HighEq12,
+                [-77.0, -91.0, -100.0],
+                [-75.0, -86.0, -95.0],
+                [-69.0, -83.0, -92.0],
+            ),
+        ];
+        let with_res: Vec<ModelType> = filter_model::MODEL_TYPES
+            .into_iter()
+            .filter(|ty| ty.designed_by()[0])
+            .collect();
+        assert_eq!(rows.map(|row| row.0).to_vec(), with_res);
+        let mut failures = Vec::new();
+        for (ty, ceilings, reference, main) in rows {
+            for (k, cutoff) in [300.0, 1000.0, 3000.0].into_iter().enumerate() {
+                let [a, b] = [&sine, &clamp].map(|resonances| highs_under(ty, cutoff, resonances, &input));
+                let ours = max(a, b);
+                std::println!(
+                    "{ty:?} {cutoff}: {ours:.1} dB (sine {a:.1}, held {b:.1}), the reference {}, main {}",
+                    reference[k],
+                    main[k]
+                );
+                if ours >= ceilings[k] {
+                    failures.push(std::format!(
+                        "{ty:?} {cutoff}: {ours:.1} dB, its ceiling {}",
+                        ceilings[k]
+                    ));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 
     // An LFO of 100 Hz on Res (12 % + 100 % of a sine, its top flat at 100 %: the preset of an 11 kHz line), a sine

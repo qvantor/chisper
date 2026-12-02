@@ -559,6 +559,44 @@ fn its_lines_go_their_way_at_every_sample() {
     }
 }
 
+// An LFO of 100 Hz on Res (12 to 100 %, a sine of D3 in) of the types whose taps, gain on the input or second section a
+// curve moves (ModelType::bends), at 1 kHz, at Pan 50 and 20 (each channel through its own filter, the lanes mixed):
+// over 8 kHz each channel under its ceiling (dB of the whole: what it plays now and 3 dB; the chords of main between
+// the designs of the spans -58 to -78, the gain of the pass band of a ladder and a band in their taps), the curves of
+// the two filters in the lanes of one each its own
+#[test]
+fn a_fast_lfo_on_the_resonance_leaves_no_highs() {
+    let frames = 64 * 128;
+    let window = 2048..2048 + 4096;
+    let lfo: Vec<f64> = (0..frames)
+        .map(|i| 88.0 * (0.5 - 0.5 * cos(2.0 * PI * 100.0 * i as f64 / RATE)))
+        .collect();
+    let input = sine(146.83, frames, 0.5, RATE);
+    for (ty, ceiling) in [
+        (ModelType::Low12, -126.0),
+        (ModelType::Ladder12, -116.0),
+        (ModelType::Ladder24, -136.0),
+        (ModelType::Band12, -90.0),
+        (ModelType::High12, -76.0),
+        (ModelType::Peak12, -97.0),
+        (ModelType::Notch24, -115.0),
+    ] {
+        for pan in [50.0, 20.0] {
+            let knobs = params(&[(TYPE, index_of(ty)), (CUTOFF, 1000.0), (RES, 12.0), (PAN, pan)]);
+            let mut filter = FxFilter::new(RATE, &knobs);
+            let lines = [Vec::new(), lfo.clone(), Vec::new(), Vec::new(), Vec::new()];
+            let out = render(&mut filter, &input, &mut blocks_of(128), |_, _| {}, Some(&lines));
+            for channel in 0..2 {
+                let data: Vec<f64> = out[channel][window.clone()].iter().map(|&x| x as f64).collect();
+                let level = 10.0
+                    * jsmath::log10(band_energy(&data, 8000.0 / RATE, 0.5) / band_energy(&data, 0.0, 0.5));
+                std::println!("{ty:?} pan {pan} channel {channel} over 8 kHz: {level:.1} dB");
+                assert!(level < ceiling, "{ty:?} pan {pan} channel {channel}: {level}");
+            }
+        }
+    }
+}
+
 // a line as the filter reads it at a sample: at the points (the end of each span of 32 samples in blocks of 128, the
 // last at the last sample of a block), from the point of the span before to that of its own, a sample on each
 fn at_points(line: &[f64], i: usize) -> f64 {
