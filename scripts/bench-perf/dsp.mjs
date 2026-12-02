@@ -520,6 +520,41 @@ const createCases = (dsp) => {
   // (`filter`: another one than the lowpass, a model type of a tree that has them; `moves`: other envelopes, routes
   // and a period of the LFOs than those; `notes`: other notes than the chord; `routes(voice)` false: that voice
   // without the routes, its knobs still)
+  // the chord with MACRO 3 on its cutoff moved as the track moves a line: a piece of 4 blocks sent a block ahead
+  // (a triangle of 16 of them, up and down), the routes of every voice worked out in every block; a tree whose core
+  // has no pieces of an automation: none
+  const scopeChordMacro = () => {
+    const shared = createShared.wasm();
+    let voices = null;
+    let block = 0;
+    const options = {
+      ...scopeOptions,
+      filter: { type: 'lowpass', cutoff: 1200, resonance: 3, gain: 0 },
+      routes: [{ source: 10, param: 'cutoff', amount: 2, min: 20, max: 20000, scale: 'log' }],
+    };
+    return () => {
+      if (block % ATTACK === 0) {
+        voices?.free();
+        voices = dsp.createVoiceScopeWasm(oscScope, RATE, wasmStore, shared);
+        voices.apply(
+          chord.map((params, voice) => ({
+            kind: 'on',
+            voice,
+            options,
+            params: Object.fromEntries(Object.entries(params).map(([k, [v]]) => [k, v])),
+          }))
+        );
+      }
+      if (block % 4 === 0) {
+        const at = (block + 1) * BLOCK;
+        const level = Math.abs(((block / 4) % 16) - 8) / 8;
+        shared.setMacros([null, null, level, null], at, false, at + 4 * BLOCK);
+      }
+      voices.process(block * BLOCK, outL, outR);
+      voices.reports();
+      block++;
+    };
+  };
   const scopeChordLfoOf =
     (
       filtered,
@@ -1058,6 +1093,7 @@ const createCases = (dsp) => {
           ),
         }),
         'scope chord lfo cutoff': scopeChordLfoOf(true, true),
+        ...(oscScope.exports.osc_shared_macros_until && { 'scope chord macro cutoff': scopeChordMacro }),
         'scope chord lfo cutoff, no filter': scopeChordLfoOf(false, true),
         'scope chord filter': scopeChordLfoOf(true, false),
         // the model types of the filter (a tree that has them): Low 12 next to the lowpass it replaces, Low 24, Ladder

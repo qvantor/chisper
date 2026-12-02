@@ -1681,11 +1681,17 @@ fn the_levels_of_the_macros_wait_in_their_order_one_of_now_after_one_with_a_fram
 
 #[test]
 fn past_the_room_of_the_queue_the_first_level_that_waits_is_taken_at_once() {
+    use crate::macros::QUEUE;
     let nan = f64::NAN;
+    let count = QUEUE + 1;
     let mut shared = Shared::default();
     shared.render_macros(0.0, 128, RATE);
-    for k in 1..=65 {
-        shared.set_macros(10000.0 + k as f64, false, &[k as f64 / 65.0, nan, nan, nan]);
+    for k in 1..=count {
+        shared.set_macros(
+            10000.0 + k as f64,
+            false,
+            &[k as f64 / count as f64, nan, nan, nan],
+        );
     }
     // (the first one taken to make room: it glides from the next block, the others wait)
     shared.render_macros(128.0, 128, RATE);
@@ -1693,11 +1699,37 @@ fn past_the_room_of_the_queue_the_first_level_that_waits_is_taken_at_once() {
     for block in 2..10 {
         shared.render_macros(block as f64 * 128.0, 128, RATE);
     }
-    assert_eq!(shared.macros.level(0, 0), 1.0 / 65.0);
+    assert_eq!(shared.macros.level(0, 0), 1.0 / count as f64);
     for block in 78..120 {
         shared.render_macros(block as f64 * 128.0, 128, RATE);
     }
     assert_eq!(shared.macros.level(0, 0), 1.0);
+}
+
+// a piece of MACRO 1 on the gain of a voice: from its frame inside a block to its level, there at its `until` (the
+// gain of the voice at every sample: 0.5 + 0.5 × its level); a step to a level before the frame of a note is that
+// level at the note's first sample
+#[test]
+fn a_piece_of_a_macro_moves_the_routes_of_a_voice_from_its_frame_to_its_level_at_its_until() {
+    let nan = f64::NAN;
+    let out = macro_gain(2048, |frame, shared| {
+        if frame == 0 {
+            shared.set_macros(0.0, true, &[0.5, nan, nan, nan]);
+            // to 1 over 300..700, then a step to 0 over 1000..1100
+            shared.set_macros_until(300.0, 700.0, &[1.0, nan, nan, nan]);
+            shared.set_macros_until(1000.0, 1100.0, &[0.0, nan, nan, nan]);
+        }
+    });
+    // (the routes read their sources at points 32 samples apart, a line between: a corner is within the two around
+    // it, 288..320 for the frame 300)
+    let gain = |level: f64| (0.5 * 0.5 + 0.5 * 0.5 * level) as f32;
+    assert!(out[..=288].iter().all(|value| *value == gain(0.5)));
+    assert!(out[704..=992].iter().all(|value| *value == gain(1.0)));
+    assert!(out[1120..].iter().all(|value| *value == gain(0.0)));
+    for i in 289..704 {
+        let step = (out[i] - out[i - 1]) as f64;
+        assert!(step > 0.0 && step < 0.125 / 400.0 * 1.01, "{i}");
+    }
 }
 
 // --- a route on the pitch (Semi, Fine) ---

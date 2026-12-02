@@ -53,6 +53,12 @@ export const createNodeEngine = (
   // (the macros too: the shared of the voices outlives a node, those of the one before are forgotten)
   shared.setMacros(options.macros ?? NO_MACROS, 0, true);
   if (options.macros) engine.chain.setMacros(options.macros, 0, true);
+  for (const { levels, at, until } of options.automation ?? []) {
+    const frame = dueFrame(at, sampleRate);
+    const end = until === undefined ? undefined : dueFrame(until, sampleRate);
+    shared.setMacros(levels, frame, false, end);
+    engine.chain.setMacros(levels, frame, false, end);
+  }
   if (tap) engine.voices.tap(true);
   if (events) engine.voices.apply(events);
   return { engine, state };
@@ -170,16 +176,16 @@ export const takeEngineMessage = (
   } catch (error) {
     onError(error);
   }
-  if (message.macros) {
-    const { levels, at, instantly = false } = message.macros;
+  for (const { levels, at, until, instantly = false } of message.macros ?? []) {
     const frame = dueFrame(at, sampleRate);
+    const end = until === undefined ? undefined : dueFrame(until, sampleRate);
     try {
-      shared.setMacros(levels, frame, instantly);
+      shared.setMacros(levels, frame, instantly, end);
     } catch (error) {
       onError(error);
     }
     try {
-      chain.setMacros(levels, frame, instantly);
+      chain.setMacros(levels, frame, instantly, end);
     } catch (error) {
       onError(error);
     }

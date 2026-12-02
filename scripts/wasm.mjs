@@ -66,8 +66,10 @@ const CORES = [
   // where a fast LFO moves Res (ModelSlot::bend, Bend: what a type curves along a cubic through the designs of its
   // spans, three adds a sample a coefficient, in loops of their own beside those of the lines: curve_line,
   // curve_line_plain 1.8 KB, curve_pair_samples, curve_group_samples 5.6 KB, two pairs of ladders in one loop; next to
-  // a lane FINE the fine loops call it, 0.3 KB less than a copy in each)
-  { crate: 'engine', name: 'engine', budget: 258600 },
+  // a lane FINE the fine loops call it, 0.3 KB less than a copy in each); 259.4 KB with a queue of the macros of their
+  // own for both halves (macros.rs: the pieces of an automation from their frames inside a block, a level of now that
+  // forgets the pieces of its macro; Glided::glide_piece)
+  { crate: 'engine', name: 'engine', budget: 259500 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

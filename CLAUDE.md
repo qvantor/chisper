@@ -225,10 +225,17 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   clients are (the chain: its state; the wavetable engine: the worker of the store, the bend), tells them its status,
   what the node posts and when it is gone, and sends the LFOs once for the voices and the chain (the LFO model alone
   tells them, `lfos.take`; a half only says that it reads one, `lfos.use`: sent only while one of them does, a state
-  only to the halves that do: `readers`) and the levels of the macros (`macros.set`, by the synth: a message `macros`
-  of `levels`, `at` and `instantly`, a level `null` leaves its macro; both halves take it in the same block, the first at its
-  frame, `dueFrame`: `Shared::set_macros` of the voices, the event `SET_MACROS` of the chain; a node made again starts
-  with them, `options.macros`). `engine-messages.ts` is a node whoever runs it (the worklet, a render on the
+  only to the halves that do: `readers`) and the levels of the macros (`macros.set`, by the synth and the track: a
+  message `macros`, a list of `levels`, `at`, `until` and `instantly`, a level `null` leaves its macro). Both halves
+  have the same queue of them (`dsp-core/src/macros.rs`, not the events of the chain: they hold back no event, none
+  holds them back; `Shared::set_macros`/`set_macros_until`, `osc_shared_macros_until`; `SET_MACROS` of the chain, its
+  `b` the frame of `until`): levels from the first block at their frame (`dueFrame`), gliding 10 ms, none of now before
+  one with a frame sent before it; with `until` a piece of an automation: from its frame, inside a block too (the
+  block cut there), linearly from where its macro is to its level, there at `until`, its values from its start and
+  the samples since (the same however the blocks are cut: the halves alike to the bit). A level of now takes its
+  macro over (the pieces of it that wait are no more), a piece forgets those of its macros from its frame on (what is
+  sent again is new from there). `QUEUE` entries (`MACRO_QUEUE`, in `chain_layout`); a node made again starts with
+  the levels sent, never with a piece (`options.macros`; a scene's pieces: `options.automation`). `engine-messages.ts` is a node whoever runs it (the worklet, a render on the
   main thread, the parity in Node): the engine of its options (`createNodeEngine`), what a message tells it
   (`takeEngineMessage`; `stop` and `probe` are the node's), its meters (`createEngineMeters`). `engine_process` tells what there is to read after a block (voices that started or ended,
   stages that failed, bytes the store freed): a block with nothing to tell is one call. A trap is of the half it

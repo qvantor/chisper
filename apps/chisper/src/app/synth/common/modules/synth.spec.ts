@@ -2155,8 +2155,8 @@ describe('synth', () => {
       setMacro('macro4', 0.25, 1.5, 'track');
       voices();
       expect(chainPosts(node).slice(before)).toEqual([
-        { macros: { levels: [null, 0.75, null, null] } },
-        { macros: { levels: [null, null, null, 0.25], at: 1.5 } },
+        { macros: [{ levels: [null, 0.75, null, null] }] },
+        { macros: [{ levels: [null, null, null, 0.25], at: 1.5 }] },
       ]);
       expect(voice.messages).toEqual([]);
     });
@@ -2169,7 +2169,7 @@ describe('synth', () => {
       const node = chainNode(audioCtx);
       expect(node.options.processorOptions.macros).toEqual([0.5, 0, 0, 0]);
       applySnapshot({ mac: { m3: 1 } });
-      expect(chainPosts(node).at(-1)).toEqual({ macros: { levels: [0, 0, 1, 0] } });
+      expect(chainPosts(node).at(-1)).toEqual({ macros: [{ levels: [0, 0, 1, 0] }] });
     });
   });
 

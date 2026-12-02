@@ -622,7 +622,18 @@ describe('createEngineNode', () => {
       const { engine, node, nodes } = await ready();
       expect(node.options.processorOptions).not.toHaveProperty('macros');
       engine.macros.set({ levels: [0.5, null, null, null], at: 2 });
-      expect(posts(node)).toEqual([{ macros: { levels: [0.5, null, null, null], at: 2 } }]);
+      expect(posts(node)).toEqual([{ macros: [{ levels: [0.5, null, null, null], at: 2 }] }]);
+      // the pieces of an automation in one message; a node made later does not start at their levels
+      engine.macros.set([
+        { levels: [1, null, null, null], at: 3, until: 3.5 },
+        { levels: [null, 1, null, null], at: 3, until: 3.5 },
+      ]);
+      expect(posts(node).at(-1)).toEqual({
+        macros: [
+          { levels: [1, null, null, null], at: 3, until: 3.5 },
+          { levels: [null, 1, null, null], at: 3, until: 3.5 },
+        ],
+      });
       throws(node);
       // (told while there is no node)
       engine.macros.set({ levels: [null, 0.25, null, 1] });

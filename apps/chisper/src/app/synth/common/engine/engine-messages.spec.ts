@@ -272,15 +272,24 @@ describe('the engine of a node', () => {
       const { engine, shared, take } = taking();
       const voices = jest.spyOn(shared, 'setMacros');
       const chain = jest.spyOn(engine.chain, 'setMacros');
-      take({ macros: { levels: [0.5, null, null, null], at: 0.01 } });
-      take({ macros: { levels: [null, 1, null, null], at: 0.0100001 } });
-      take({ macros: { levels: [0, 0, 0, 0] } });
-      take({ macros: { levels: [1, 1, 1, 1], instantly: true } });
+      take({ macros: [{ levels: [0.5, null, null, null], at: 0.01 }] });
+      take({ macros: [{ levels: [null, 1, null, null], at: 0.0100001 }] });
+      take({ macros: [{ levels: [0, 0, 0, 0] }] });
+      take({ macros: [{ levels: [1, 1, 1, 1], instantly: true }] });
+      // the pieces of a tick of the track in one message: from the frame of `at` to the frame of `until`
+      take({
+        macros: [
+          { levels: [0.25, null, null, null], at: 0.01, until: 0.02 },
+          { levels: [null, 0.75, null, null], at: 0.0200001, until: 0.03 },
+        ],
+      });
       const calls = [
-        [[0.5, null, null, null], 480, false],
-        [[null, 1, null, null], 481, false],
-        [[0, 0, 0, 0], 0, false],
-        [[1, 1, 1, 1], 0, true],
+        [[0.5, null, null, null], 480, false, undefined],
+        [[null, 1, null, null], 481, false, undefined],
+        [[0, 0, 0, 0], 0, false, undefined],
+        [[1, 1, 1, 1], 0, true, undefined],
+        [[0.25, null, null, null], 480, false, 960],
+        [[null, 0.75, null, null], 961, false, 1440],
       ];
       expect(voices.mock.calls).toEqual(calls);
       expect(chain.mock.calls).toEqual(calls);
@@ -295,7 +304,7 @@ describe('the engine of a node', () => {
       });
       const chain = jest.spyOn(engine.chain, 'setMacros');
       const apply = jest.spyOn(engine.voices, 'apply');
-      take({ macros: { levels: [0.5, null, null, null] }, events: [on(1)] });
+      take({ macros: [{ levels: [0.5, null, null, null] }], events: [on(1)] });
       expect(errors).toEqual([thrown]);
       expect(chain).toHaveBeenCalledTimes(1);
       expect(apply).toHaveBeenCalledTimes(1);

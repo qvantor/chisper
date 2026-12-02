@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::*;
-use chain::chain::{Event, IN_PROCESS, LIMITER_STAGE, OUTSIDE, SET_ACTIVE, SET_MIX, SET_ORDER};
+use chain::chain::{Event, IN_PROCESS, LIMITER_STAGE, OUTSIDE, SET_ACTIVE, SET_MACROS, SET_MIX, SET_ORDER};
 use chain::units::{CHORUS, COMPRESSOR, DELAY, DISTORTION, EQ, FXFILTER, MAX_PARAMS, REVERB, SLOTS};
 use dsp_core::biquad::FilterType;
 use wavetable_osc::envelope::EnvelopeParams;
@@ -396,4 +396,59 @@ fn nothing_allocates_in_a_block() {
     NO_MEMORY.with(|no| no.set(false));
     assert!(!failed);
     assert!(sounds(&output(&mut parts.chain, 128)));
+}
+
+// the pieces of an automation of the macros told both halves alike (the frames of a message: its levels for the
+// voices and an event of the chain) give the same level in the same sample of each block, nothing allocated: the
+// queue of each has its room, a piece inside a block cuts it there
+#[test]
+fn the_voices_and_the_chain_take_the_pieces_of_the_macros_in_the_same_samples() {
+    let nan = f64::NAN;
+    let mut parts = parts(48000.0, &ALL);
+    on(&mut parts, 1.0, 220.0);
+    let mut engine = engine(&mut parts);
+    parts.chain.reserve(128);
+    unsafe { engine.process(0.0) };
+    let pieces = [
+        (200.0, 333.0, [0.4, nan, nan, nan]),
+        (333.0, 1000.0, [0.9, 0.2, nan, nan]),
+        (1500.0, 1620.0, [nan, nan, 1.0, nan]),
+        (2000.0, 4000.0, [0.0, 1.0, 0.5, 0.75]),
+    ];
+    let mut differ = 0;
+    NO_MEMORY.with(|no| no.set(true));
+    let failed = trapped(|| {
+        for (at, until, levels) in pieces {
+            parts.shared.set_macros_until(at, until, &levels);
+            let mut piece = event(SET_MACROS, 0.0, until, &levels);
+            piece.at = at;
+            parts.chain.push(piece);
+        }
+        // a hand on MACRO 2 at the block of 2560: both halves forget its pieces
+        for block in 1..40 {
+            if block == 20 {
+                parts.shared.set_macros(0.0, false, &[nan, 0.6, nan, nan]);
+                parts
+                    .chain
+                    .push(event(SET_MACROS, 0.0, 0.0, &[nan, 0.6, nan, nan]));
+            }
+            unsafe { engine.process(block as f64 * 128.0) };
+            for k in 0..4 {
+                for i in 0..128 {
+                    let voices = parts.shared.macros.level(k, i);
+                    let chain = parts.chain.macros().level(k, i);
+                    if voices.to_bits() != chain.to_bits() {
+                        differ += 1;
+                    }
+                }
+            }
+        }
+        0
+    });
+    NO_MEMORY.with(|no| no.set(false));
+    assert!(!failed);
+    assert_eq!(differ, 0);
+    assert_eq!(parts.shared.macros.level(0, 127), 0.0);
+    assert_eq!(parts.shared.macros.level(1, 127), 0.6);
+    assert_eq!(parts.chain.macros().level(2, 127), 0.5);
 }

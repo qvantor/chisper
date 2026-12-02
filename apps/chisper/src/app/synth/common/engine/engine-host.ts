@@ -81,7 +81,8 @@ export const createEngineHost = (loadEngine: LoadEngine, kind: EngineKind = 'liv
 
   const readers = new Set<LfoReader>();
   const feed = createLfoFeed((lfos) => post({ lfos, readers: [...readers] }));
-  // the levels of the macros as the last ones sent have them (a node made later starts with them)
+  // the levels of the macros as the last ones sent have them, not the pieces of an automation (a node made later
+  // starts with them: the track sends its line again from its time)
   const macros = new Array<number>(MACROS).fill(0);
 
   const setStatus = (status: FxStatus) => {
@@ -189,12 +190,18 @@ export const createEngineHost = (loadEngine: LoadEngine, kind: EngineKind = 'liv
       take: (state: LfosState) => feed.take(state),
     },
     macros: {
-      // levels of the macros (null: that macro as it is) for both halves, from `state.at` on
-      set: (state: MacrosState) => {
-        state.levels.forEach((level, k) => {
-          if (level !== null && k < MACROS) macros[k] = level;
-        });
-        post({ macros: state });
+      // levels of the macros (null: that macro as it is) or pieces of an automation for both halves, from
+      // `state.at` on: several in one message
+      set: (states: MacrosState | readonly MacrosState[]) => {
+        const list: readonly MacrosState[] = Array.isArray(states) ? states : [states];
+        if (!list.length) return;
+        for (const state of list) {
+          if (state.until !== undefined) continue;
+          state.levels.forEach((level, k) => {
+            if (level !== null && k < MACROS) macros[k] = level;
+          });
+        }
+        post({ macros: list });
       },
     },
     // loads a failed module again (nothing to do in any other status)

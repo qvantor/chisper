@@ -390,7 +390,7 @@ export const createWavetableEngine = (
     setLfos: (state: LfosState) => engine.lfos.take(state),
     // the levels of the macros of the node (null: that macro as it is) from `state.at` on, for the voices and the
     // chain alike (the synth tells them; the routes stay as they are); a node made later takes the last ones at once
-    setMacros: (state: MacrosState) => engine.macros.set(state),
+    setMacros: (state: MacrosState | readonly MacrosState[]) => engine.macros.set(state),
     // the events of this task to the node now (the specs)
     flush,
     // the tables whose latest version the store hasn't acknowledged yet (a note meanwhile plays the previous

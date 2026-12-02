@@ -549,6 +549,34 @@ const MACRO_VOICES = oscScene('macros', {
   ],
 });
 const MACRO_KINDS = ['distortion', 'delay', 'reverb'];
+// the pieces of an automation of the macros (MacrosState with `until`, as the track sends a line): MACRO 1 a ramp,
+// MACRO 3 a curve in pieces, MACRO 2 a step that ends on the start of a second note, MACRO 4 a ramp down and up;
+// their frames inside blocks (seconds at OSC_RATE)
+const curvePieces = (from, to, at, until, k, count) =>
+  Array.from({ length: count }, (_, i) => {
+    const x = (i + 1) / count;
+    const level = from + (to - from) * ((1 - Math.exp(-k * x)) / (1 - Math.exp(-k)));
+    const span = (until - at) / count;
+    return { levels: [null, null, level, null], at: at + i * span, until: at + (i + 1) * span };
+  });
+const STEP_AT = 0.3;
+const AUTOMATION = [
+  { levels: [1, null, null, null], at: 0.0501, until: 0.2003 },
+  ...curvePieces(0.2, 0.95, 0.1, 0.32, 4, 12),
+  { levels: [null, 0.9, null, null], at: STEP_AT - 0.0025, until: STEP_AT },
+  { levels: [null, null, null, 0.1], at: 0.02, until: 0.15 },
+  { levels: [null, null, null, 0.8], at: 0.15, until: 0.41 },
+];
+const AUTOMATED_VOICES = {
+  ...MACRO_VOICES,
+  voices: [
+    ...MACRO_VOICES.voices,
+    note([{ table: 'a', unison: 1, phase: 0, phaseRand: 0 }, null], { frequency: 330, gain1: 0.4 }, [], {
+      start: STEP_AT,
+      routes: [{ source: 9, param: 'gain1', amount: 0.6, min: 0, max: 1 }],
+    }),
+  ],
+};
 
 const ENGINE_SCENES = [
   {
@@ -566,6 +594,23 @@ const ENGINE_SCENES = [
       }
     ),
     macros: [0.7, 0.25, 1, 0.5],
+  },
+  {
+    ...engineScene('engine: the pieces of an automation of the macros', MACRO_KINDS, AUTOMATED_VOICES),
+    state: chainState(
+      MACRO_KINDS,
+      { delay: { params: { time: 0.05 }, mix: 0.3 }, reverb: { mix: 0.3 } },
+      {
+        routes: [
+          { target: target('distortion', 'level'), source: 8, amount: -9, min: -24, max: 12 },
+          { target: target('delay', 'time'), source: 10, amount: 0.02, min: 0.01, max: 1 },
+          { target: target('reverb', 'mix'), source: 9, amount: 0.5, min: 0, max: 1 },
+          { target: KINDS.length * 32, source: 11, amount: 1, min: 0.01, max: 100, scale: 'log' },
+        ],
+      }
+    ),
+    macros: [0, 0.25, 0.2, 0.5],
+    automation: AUTOMATION,
   },
   engineScene(
     'engine: a chord through every effect',
@@ -875,6 +920,7 @@ const nodeEngineRender = async (scene, cores) => {
     state: scene.state,
     ...(state && { lfos: state }),
     ...(scene.macros && { macros: scene.macros }),
+    ...(scene.automation && { automation: scene.automation }),
     events: sceneEvents(scene),
   };
   const { engine } = dsp.createNodeEngine(scope, scene.rate, options, store, shared);
