@@ -4,8 +4,9 @@ import { CLIP_BAR, CLIP_PPQ, Clip, ClipAuto, ClipNote } from '@chisper/preset-sc
 import { applySnapshot, getSnapshot } from '../../../app';
 import { createSynth, createTrack, stopModels } from '../../../../test-utils/models';
 import type { MacroMove } from '../../common/modules/modulation';
+import { stringToNote } from '../../services';
 import { lineLevel, PIECE_GRID, STEP_LEAD } from '../track-auto';
-import { TRACK_LEAD } from './track';
+import { TOUCH_PAUSE, TRACK_LEAD } from './track';
 
 // The lines of the macros as the track plays them: the pieces it tells the engine (the moves of the modulation model,
 // one message a tick), the macros it holds (the level of the preset waits) and their levels as they sound
@@ -407,5 +408,257 @@ describe('the edits of a line', () => {
     actions.setLine('macro2', { points: many });
     expect(model.$clip.value.auto?.macro2?.points).toBeUndefined();
     expect(toast).toHaveBeenCalledWith('The clip is full: 2048 points of lines', { id: 'clip-points-full' });
+  });
+});
+
+describe('recording a line', () => {
+  // a still clock of the page: the output plays the time of the context less its latency (the mock has no output
+  // stamp), the same at every call
+  beforeEach(() => jest.spyOn(performance, 'now').mockReturnValue(1000));
+  afterEach(() => jest.restoreAllMocks());
+
+  const rec = async (auto: ClipAuto = RAMP, notes: ClipNote[] = [note(0, 1)], length = CLIP_BAR) => {
+    const context = await setup(auto, notes, length);
+    const {
+      audioCtx,
+      model,
+      transport: [transportModel],
+    } = context;
+    // the tick of the loop the output plays now
+    const heard = () =>
+      Math.round(transportModel.beatAt(audioCtx.currentTime - audioCtx.baseLatency) * CLIP_PPQ) %
+      model.$clip.value.length;
+    const line = (id: 'macro1' | 'macro2' = 'macro1') => model.$clip.value.auto?.[id]?.points;
+    return { ...context, heard, line };
+  };
+  // the value of the ramp at `tick`
+  const ramp = (tick: number) => Math.round(lineLevel(RAMP.macro1?.points ?? [], tick) * 1000);
+
+  it('writes the moves of a hand where the output plays while it holds the knob, the line around as it was; the preset stays', async () => {
+    const { actions, model, play, heard, line, pieces, batches, modulationModel, modulationActions } =
+      await rec();
+    actions.record();
+    // (a clip of notes and lines: Overdub)
+    expect(model.$recordMode.value).toBe('overdub');
+    await play(0.2);
+    modulationActions.touchMacro('macro1', true);
+    modulationActions.setMacro('macro1', 0.2);
+    const from = heard();
+    // the knob shows the level written, the line plays no more: no hand took it over
+    expect(modulationModel.$written.value).toEqual([0.2, null, null, null]);
+    expect(modulationModel.liveMacro(0)).toBe(0.2);
+    expect(model.$takenOver.value[0]).toBe(false);
+    const sent = batches.length;
+    await play(0.1);
+    const mid = heard();
+    modulationActions.setMacro('macro1', 0.6);
+    // held, it writes on without a move (longer than the pause of a CC)
+    await play(0.6);
+    expect(pieces(sent).every(({ levels }) => levels[0] === null)).toBe(true);
+    const to = heard();
+    modulationActions.touchMacro('macro1', false);
+    expect(modulationModel.$written.value[0]).toBeNull();
+    expect(line()).toEqual([
+      [0, 0],
+      [from, ramp(from)],
+      [from, 200],
+      [mid, 600],
+      [to, 600],
+      [to, ramp(to)],
+      ...(to < CLIP_PPQ ? [[CLIP_PPQ, 1000]] : []),
+    ]);
+    // the level of the preset and the snapshot as they were
+    expect(modulationModel.$macros.value[0]).toBe(0);
+    expect(getSnapshot()['mac'] ?? {}).toEqual({});
+    // the line plays its macro again from the next tick, a step to its level
+    const after = batches.length;
+    await play(0.05);
+    const [step] = pieces(after).filter(({ levels }) => levels[0] !== null);
+    expect((step.until ?? 0) - (step.at ?? 0)).toBeCloseTo(STEP_LEAD, 9);
+  });
+
+  it('writes a CC up to TOUCH_PAUSE after its last move; an empty line keeps the value to the end of the loop', async () => {
+    const { actions, play, heard, line, modulationModel, modulationActions } = await rec({});
+    actions.record();
+    await play(0.2);
+    modulationActions.setMacro('macro2', 0.5, undefined, 'midi');
+    const from = heard();
+    await play(TOUCH_PAUSE - 0.1);
+    expect(modulationModel.$written.value[1]).toBe(0.5);
+    await play(0.15);
+    expect(modulationModel.$written.value[1]).toBeNull();
+    const points = line('macro2') ?? [];
+    expect(points).toHaveLength(2);
+    const [[start, v0], [end, v1]] = points;
+    expect([start, v0, v1]).toEqual([from, 500, 500]);
+    // (at the first tick past the pause)
+    const pause = TOUCH_PAUSE / TICK;
+    expect(end).toBeGreaterThanOrEqual(from + pause - 1);
+    expect(end).toBeLessThanOrEqual(from + pause + 0.02 / TICK);
+    expect(lineLevel(points, CLIP_BAR - 1)).toBe(0.5);
+    expect(modulationModel.$macros.value[1]).toBe(0);
+  });
+
+  it('goes on in the next pass when a hand holds the knob through the seam: Overdub goes round', async () => {
+    const { actions, model, play, heard, line, modulationActions } = await rec(
+      RAMP,
+      [note(0, 0.5)],
+      CLIP_PPQ
+    );
+    actions.record();
+    await play(0.2);
+    modulationActions.touchMacro('macro1', true);
+    modulationActions.setMacro('macro1', 0.4);
+    const from = heard();
+    // the seam at 0.55 s
+    await play(0.45);
+    modulationActions.setMacro('macro1', 0.7);
+    const mid = heard();
+    await play(0.03);
+    const to = heard();
+    modulationActions.touchMacro('macro1', false);
+    expect(model.$clip.value.length).toBe(CLIP_PPQ);
+    expect(to).toBeLessThan(from);
+    // from the start of the loop to where it was let go, then the ramp of before up to where it took the macro, then
+    // the part of the pass before up to the seam
+    expect(line()).toEqual([
+      [0, 400],
+      [mid, 700],
+      [to, 700],
+      [to, Math.round((ramp(from) * to) / from)],
+      [from, ramp(from)],
+      [from, 400],
+      [CLIP_PPQ, 400],
+    ]);
+  });
+
+  it('a take is one step of the undo: its notes, its lines and the loop', async () => {
+    const {
+      actions,
+      model,
+      play,
+      modulationActions,
+      inputController: [, { onPress, onRelease }],
+    } = await rec();
+    const before = model.$clip.value;
+    actions.record();
+    await play(0.2);
+    onPress(stringToNote('C4'), 100, { source: 'keys' });
+    modulationActions.setMacro('macro2', 0.5, undefined, 'midi');
+    await play(0.1);
+    onRelease(stringToNote('C4'), { source: 'keys' });
+    modulationActions.touchMacro('macro1', true);
+    modulationActions.setMacro('macro1', 0.9);
+    await play(0.1);
+    modulationActions.touchMacro('macro1', false);
+    await play(TOUCH_PAUSE);
+    expect(model.$clip.value.notes).toHaveLength(2);
+    expect(model.$clip.value.auto?.macro2).toBeDefined();
+    expect(model.$clip.value.auto?.macro1).not.toEqual(RAMP.macro1);
+    expect(model.$history.value.past).toHaveLength(1);
+    actions.undo();
+    expect(model.$clip.value).toEqual(before);
+  });
+
+  it('a line written while a drag edits the clip goes in once it ends, given up too', async () => {
+    const { actions, model, play, heard, line, modulationActions } = await rec();
+    actions.record();
+    await play(0.2);
+    actions.startGesture();
+    actions.moveGesture([note(0.5, 1)]);
+    modulationActions.touchMacro('macro1', true);
+    modulationActions.setMacro('macro1', 0.5);
+    const from = heard();
+    await play(0.1);
+    modulationActions.touchMacro('macro1', false);
+    expect(line()).toEqual(RAMP.macro1?.points);
+    actions.cancelGesture();
+    expect(model.$clip.value.notes).toEqual([note(0, 1)]);
+    expect(line()).toContainEqual([from, 500]);
+    // its notes and its line: one step
+    actions.undo();
+    expect(line()).toEqual(RAMP.macro1?.points);
+  });
+
+  it('writes the macro a hand took over, whose line plays again after', async () => {
+    const { actions, model, play, pieces, batches, modulationActions } = await rec();
+    actions.play();
+    await play(0.1);
+    modulationActions.setMacro('macro1', 0.8);
+    expect(model.$takenOver.value[0]).toBe(true);
+    actions.record();
+    modulationActions.touchMacro('macro1', true);
+    modulationActions.setMacro('macro1', 0.3);
+    await play(0.1);
+    modulationActions.touchMacro('macro1', false);
+    expect(model.$takenOver.value[0]).toBe(false);
+    const from = batches.length;
+    await play(0.05);
+    expect(pieces(from).some(({ levels }) => levels[0] !== null)).toBe(true);
+  });
+
+  it('ends at Stop where the output plays, the macro back to the level of the preset; writes nothing stopped', async () => {
+    const { actions, model, play, heard, line, others, batches, modulationModel, modulationActions } =
+      await rec({});
+    actions.record();
+    await play(0.2);
+    modulationActions.touchMacro('macro2', true);
+    modulationActions.setMacro('macro2', 0.2);
+    const from = heard();
+    await play(0.1);
+    modulationActions.setMacro('macro2', 0.6);
+    const to = heard();
+    await play(0.1);
+    const sent = batches.length;
+    const end = heard();
+    actions.stop();
+    expect(line('macro2')).toEqual([
+      [from, 200],
+      [to, 600],
+      [end, 600],
+    ]);
+    expect(modulationModel.$written.value[1]).toBeNull();
+    expect(others(sent).at(-1)?.levels).toEqual([null, 0, null, null]);
+    // stopped (REC off): a hand moves the level of the preset
+    modulationActions.setMacro('macro2', 0.9);
+    expect(modulationModel.$macros.value[1]).toBe(0.9);
+    expect(model.$clip.value.auto?.macro2?.points).toHaveLength(3);
+  });
+
+  it('ends where its last move was as the transport is located', async () => {
+    const { actions, play, heard, line, modulationActions } = await rec({});
+    actions.record();
+    await play(0.2);
+    modulationActions.touchMacro('macro2', true);
+    modulationActions.setMacro('macro2', 0.2);
+    const from = heard();
+    await play(0.1);
+    modulationActions.setMacro('macro2', 0.6);
+    const to = heard();
+    await play(0.1);
+    actions.playFrom(2);
+    expect(line('macro2')).toEqual([
+      [from, 200],
+      [to, 600],
+    ]);
+  });
+
+  it('writes nothing past the points of a clip, says so', async () => {
+    const many = Array.from({ length: 2046 }, (_, i): [number, number] => [i + 1000, 0]);
+    const { actions, play, line, modulationModel, modulationActions } = await rec({
+      ...RAMP,
+      macro2: { points: many },
+    });
+    actions.record();
+    await play(0.2);
+    modulationActions.touchMacro('macro1', true);
+    modulationActions.setMacro('macro1', 0.2);
+    await play(0.1);
+    modulationActions.setMacro('macro1', 0.6);
+    await play(0.1);
+    modulationActions.touchMacro('macro1', false);
+    expect(line()).toEqual(RAMP.macro1?.points);
+    expect(toast).toHaveBeenCalledWith('The clip is full: 2048 points of lines', { id: 'clip-points-full' });
+    expect(modulationModel.$written.value[0]).toBeNull();
   });
 });

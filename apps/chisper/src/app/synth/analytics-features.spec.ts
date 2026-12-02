@@ -65,7 +65,7 @@ describe('feature_used', () => {
     const models = await setup();
     const { features } = recordAnalytics();
     turnEverythingOn(models);
-    const { osc1, noise, filter, fx, envelopes, synth, transport, track } = models;
+    const { osc1, noise, filter, fx, envelopes, synth, transport, track, modulation } = models;
     // what is not a use: off, ENV 1 (every patch's), one voice of unison, the warp Off, legato off, no glide
     noise[1].toggleActive();
     osc1[1].setWarpMode(0);
@@ -85,6 +85,9 @@ describe('feature_used', () => {
     // a line drawn, switched off
     track[1].setLine('macro1', { points: [[0, 500]] });
     track[1].switchLine('macro1', false);
+    // a CC that REC writes into a line
+    modulation[1].setMacro('macro3', 0.4, undefined, 'midi');
+    track[1].endTouches();
     transport[1].setSource('midi');
     filter[1].setType('highpass');
     expect(features()).toEqual([
@@ -111,6 +114,7 @@ describe('feature_used', () => {
       'track:edit',
       'track:line',
       'track:line_switch',
+      'track:line_rec',
       'midi_clock',
     ]);
   });

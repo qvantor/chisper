@@ -604,7 +604,9 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   (one message to the node), which the synth tells the node, the routes stay (a hand, or a CC of MIDI Learn as `midi`:
   a fresh map has the macros on their `MACRO_CC`, its MSB; the source `track` moves the node alone, never `$macros`;
   the LSB waits for part 2); the track tells it its lines (`setAutomation`: which macros a line holds, their levels
-  where the output plays), the level as it sounds is `liveMacro` (the marks of the knobs, `noteLfosOf` and the sums
+  where the output plays; while REC records it takes the moves of a hand or a CC into them, `record`, and the knob
+  pressed and let go, `touchMacro`: the level written in `$written`, which the knob and the MIDI target show, the
+  preset's stays), the level as it sounds is `liveMacro` (the marks of the knobs, `noteLfosOf` and the sums
   of `fx-modulation.ts`), a preset applied leaves a held macro to its line (its level sent once the track lets it go:
   `releaseMacros`);
   their names as typed, `$macroNames`, `setMacroName`: the field
@@ -656,7 +658,12 @@ shape?]…], off?: true } }`, a tick 0..length, a value 0..1000, the shape of th
   `MacroKnob`), its edits pure (`auto-edit.ts`: a range replaced or erased keeps the shapes of its neighbors, a curve
   split as `curveShape` splits; a pencil's stroke steps or thinned lines), through `setLine`/`moveLineGesture`/
   `switchLine` of the track (`withLine`: an explicit `auto`, `edit` merges the body). The keys act on the panel pressed
-  last (`panel` of `use-roll-editor.ts`, lit): of the line its points, Legato and Quantize nothing.
+  last (`panel` of `use-roll-editor.ts`, lit): of the line its points, Legato and Quantize nothing. REC: Extend or
+  Overdub (`$recordMode`: Overdub over a clip with content, a take keeps its mode; chosen by hand until another clip,
+  New or a .mid); a macro moved while it records is a touch (`recordMacro`): from its first move to the release of the
+  knob, or `TOUCH_PAUSE` after its last move (a CC, measured at the ticks of the player), its line paused meanwhile;
+  a part replaces what it went over (`replaceSpan`, thinned within `THIN_ERROR`), the seam puts the pass into the
+  line; a take one step of the undo, a part during a drag waits for its end (`recorder.parts`); REC opens its tab.
 
 ### Rust cores (`dsp/`)
 

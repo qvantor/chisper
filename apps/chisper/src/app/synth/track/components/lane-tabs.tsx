@@ -1,5 +1,5 @@
 import React from 'react';
-import { styled } from 'styled-components';
+import { keyframes, styled } from 'styled-components';
 import cls from 'classnames';
 import hexToRgba from 'hex-to-rgba';
 import { Dropdown } from 'antd';
@@ -110,6 +110,25 @@ const Dot = styled.span`
   background: var(--tab-color);
 `;
 
+// REC writes the line of the macro now: a red dot, pulsing
+const pulse = keyframes`
+  to {
+    opacity: 0.35;
+  }
+`;
+const RecMark = styled.span`
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: ${theme.colors.red};
+  animation: ${pulse} 1s ease-in-out infinite alternate;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+`;
+
 // a macro without routes: its line moves nothing
 const Note = styled.span`
   color: ${theme.colors.primaryDarkHighContrast};
@@ -181,14 +200,16 @@ const useMacroInfo = (id: MacroId) => {
 
 const routesText = (count: number) => (count ? `${count} route${count === 1 ? '' : 's'}` : 'no routes');
 
-// the tab of the line of a macro: its color and name (without routes: no routes), the key that switches its line on
-// and off (a line of points), the one that gives the macro back to it while a hand took it over; its menu (a right
-// click): the line copied, pasted in its place, cleared, its tab closed with it
+// the tab of the line of a macro: its color and name (without routes: no routes), a mark while REC writes it, the key
+// that switches its line on and off (a line of points), the one that gives the macro back to it while a hand took it
+// over; its menu (a right click): the line copied, pasted in its place, cleared, its tab closed with it
 const MacroTab = ({ id, editor }: { id: MacroId; editor: RollEditor }) => {
   const [{ $clip, $takenOver }, { switchLine, resumeLine }] = useTrack();
+  const [{ $written }] = useModulation();
   const index = MACROS.indexOf(id);
   const line = useBehaviorSubject($clip).auto?.[id];
   const taken = useBehaviorSubjectField($takenOver, index);
+  const writing = useBehaviorSubjectField($written, index) !== null;
   const { name, routes } = useMacroInfo(id);
   const active = editor.lane === id;
   const off = !!line?.off;
@@ -219,6 +240,7 @@ const MacroTab = ({ id, editor }: { id: MacroId; editor: RollEditor }) => {
         <Dot aria-hidden />
         <span className='name'>{name}</span>
         {!routes && <Note>no routes</Note>}
+        {writing && <RecMark role='img' aria-label='Recording' title='REC writes this line' />}
         {taken && (
           <IconKey
             type='button'

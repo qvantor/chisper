@@ -288,3 +288,27 @@ describe('the lane of the lines of the macros', () => {
     expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('150');
   });
 });
+
+describe('recording a line', () => {
+  it('opens the tab of a macro REC writes and marks it while it writes; the mode of REC by the clip, chosen by a key', async () => {
+    const { modules, model, actions } = await setup({ notes: [[0, CLIP_PPQ, 60, 100]] });
+    const [, { setMacro, touchMacro }] = modules.modulation;
+    // (a clip of notes: Overdub)
+    expect(screen.getByRole('button', { name: 'Overdub' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Extend' })).toHaveAttribute('aria-pressed', 'false');
+    act(() => actions.record());
+    act(() => {
+      touchMacro('macro2', true);
+      setMacro('macro2', 0.5);
+    });
+    const tab = screen.getByTestId('lane-tab-macro2');
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(within(tab).getByRole('img', { name: 'Recording' })).toBeInTheDocument();
+    act(() => touchMacro('macro2', false));
+    expect(within(tab).queryByRole('img', { name: 'Recording' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Extend' }));
+    expect(model.$recordMode.value).toBe('extend');
+    expect(screen.getByRole('button', { name: 'Extend' })).toHaveAttribute('aria-pressed', 'true');
+    act(() => actions.stop());
+  });
+});

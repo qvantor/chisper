@@ -61,6 +61,7 @@ export const ROLL_SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ['Drag the middle of a segment', 'Curve it (right click: Line, Curve, Hold)'],
       ['Draw', 'Steps on the grid (Shift: a line, Alt: off the grid)'],
       ['Right click', 'Draw mode: take the points away'],
+      ['A macro turned while REC records', 'Into its line: a knob while you hold it, a CC until it rests'],
       ['↑ ↓  ← →', 'The selected points: a percent (Shift: ten), a step of the grid'],
       ['Drag the separator', 'The height of the lane (double-click: back)'],
     ],

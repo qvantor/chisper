@@ -1,8 +1,8 @@
 import React from 'react';
-import { filter, skip, Subject } from 'rxjs';
+import { filter, pairwise, skip, Subject } from 'rxjs';
 import { AutoPoint, ClipNote, MacroId, MACROS } from '@chisper/preset-schema';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
-import { DEFAULT_VELOCITY, useInputController } from '../../common/modules';
+import { DEFAULT_VELOCITY, useInputController, useModulation } from '../../common/modules';
 import { midiToNote } from '../../services';
 import { useTrack } from '../modules/track';
 import {
@@ -132,6 +132,17 @@ export const useRollEditor = ({ follow: following = false }: { follow?: boolean 
     const subscription = $recording.pipe(skip(1), filter(Boolean)).subscribe(() => setFollow(true));
     return () => subscription.unsubscribe();
   }, [$recording]);
+  // REC writes a macro (a hand on its knob, a CC): the tab of its line opened and chosen (the panel of the keys stays)
+  const [{ $written }] = useModulation();
+  React.useEffect(() => {
+    const subscription = $written.pipe(pairwise()).subscribe(([before, written]) => {
+      const id = MACROS.find((_, k) => before[k] === null && written[k] !== null);
+      if (!id) return;
+      setOpened((current) => (current.includes(id) ? current : [...current, id]));
+      chooseLane(id);
+    });
+    return () => subscription.unsubscribe();
+  }, [$written]);
   // notes recorded among them: the selected ones stay selected where they went
   React.useEffect(() => {
     const subscription = $recorded.subscribe(({ before, after }) =>

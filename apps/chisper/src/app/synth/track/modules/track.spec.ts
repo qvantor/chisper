@@ -565,9 +565,10 @@ describe('track', () => {
     it('runs the loop on while REC records: the bar after its end joins it as the player comes to it', async () => {
       const { actions, model, play, heard, press, release, sent } = await rec();
       const ons = (name: string) => sent.filter((event) => event.startsWith(`on ${name} `)).length;
-      // a loop of a beat (half a second), D4 at its start
+      // a loop of a beat (half a second), D4 at its start; Extend (a clip of notes: Overdub by default)
       actions.setLength(CLIP_PPQ);
       actions.setNotes([note(0, 0.25, 62)]);
+      actions.setRecordMode('extend');
       actions.record();
       await play(0.4);
       expect(model.$clip.value.length).toBe(CLIP_PPQ);
@@ -606,6 +607,7 @@ describe('track', () => {
       // the third pass (from 1.05 s)
       await play(1.2);
       const before = model.positionAt() as number;
+      actions.setRecordMode('extend');
       actions.record();
       await play(0.1);
       const start = heard();
@@ -630,6 +632,87 @@ describe('track', () => {
       expect(Math.round(model.positionAt() as number)).toBe(heard());
     });
 
+    it('records in the mode of the clip by default (Overdub over notes or lines), a take keeps its mode', async () => {
+      const { actions, model, play, press, release } = await rec();
+      const mode = () => model.$recordMode.value;
+      expect(mode()).toBe('extend');
+      actions.setNotes([note(0, 1)]);
+      expect(mode()).toBe('overdub');
+      actions.setNotes([]);
+      expect(mode()).toBe('extend');
+      actions.setLine('macro1', { points: [[0, 500]] });
+      expect(mode()).toBe('overdub');
+      actions.setLine('macro1', null);
+      // a take of an empty clip runs it on, its notes recorded or not
+      actions.record();
+      await play(0.2);
+      press('C4');
+      await play(0.1);
+      release('C4');
+      expect(model.$clip.value.notes).toHaveLength(1);
+      expect(mode()).toBe('extend');
+      actions.stopRecording();
+      expect(mode()).toBe('overdub');
+    });
+
+    it('keeps a mode chosen by hand until another clip is opened, New or a .mid', async () => {
+      const { actions, model } = await rec();
+      const mode = () => model.$recordMode.value;
+      actions.setRecordMode('overdub');
+      actions.setNotes([note(0, 1)]);
+      actions.setRecordMode('extend');
+      actions.setNotes([note(0, 1), note(1, 1)]);
+      expect(mode()).toBe('extend');
+      actions.newClip();
+      expect(mode()).toBe('extend');
+      actions.setRecordMode('overdub');
+      actions.newClip();
+      expect(mode()).toBe('extend');
+      // (a file of notes: Overdub)
+      actions.setRecordMode('extend');
+      actions.importMidi(songFile([{ name: 'Lead', notes: [[0, CLIP_PPQ, 60, 100]] }]));
+      expect(mode()).toBe('overdub');
+      actions.setRecordMode('extend');
+      actions.restore({ clip: { bpm: 120, length: CLIP_BAR, notes: [note(0, 1)] }, id: null, hash: null });
+      expect(mode()).toBe('overdub');
+    });
+
+    it('goes round in Overdub at the length of the loop: a note held through its end ends there', async () => {
+      const { actions, model, play, heard, press, release, sent } = await rec();
+      const ons = (name: string) => sent.filter((event) => event.startsWith(`on ${name} `)).length;
+      actions.setLength(CLIP_PPQ);
+      actions.setNotes([note(0, 0.25, 62)]);
+      actions.record();
+      expect(model.$recordMode.value).toBe('overdub');
+      await play(0.4);
+      const start = heard();
+      press('C4');
+      // past its end (0.55 s)
+      await play(0.3);
+      release('C4');
+      expect(model.$clip.value.length).toBe(CLIP_PPQ);
+      expect(model.$clip.value.notes).toEqual([note(0, 0.25, 62), [start, CLIP_PPQ - start, 60, 100]]);
+      expect(ons('D4')).toBe(2);
+      expect(model.positionAt()).toBeLessThan(CLIP_PPQ);
+    });
+
+    it('switches the mode while it records: Overdub to Extend runs the loop on, back it goes round there', async () => {
+      const { actions, model, play } = await rec();
+      const length = () => model.$clip.value.length;
+      actions.setLength(CLIP_PPQ);
+      actions.setNotes([note(0, 0.25, 62)]);
+      actions.record();
+      await play(0.7);
+      expect(length()).toBe(CLIP_PPQ);
+      actions.setRecordMode('extend');
+      await play(0.5);
+      expect(length()).toBe(CLIP_BAR);
+      actions.setRecordMode('overdub');
+      await play(2.2);
+      expect(length()).toBe(CLIP_BAR);
+      expect(model.$recording.value).toBe(true);
+    });
+
     it('goes round at the longest loop: a note held through its end ends there', async () => {
       const { actions, model, play, heard, press, release } = await rec();
       actions.setLength(CLIP_LENGTH_MAX);
@@ -651,6 +734,7 @@ describe('track', () => {
       const length = () => model.$clip.value.length;
       actions.setLength(CLIP_PPQ);
       actions.setNotes([note(0, 0.25, 62)]);
+      actions.setRecordMode('extend');
       actions.record();
       await play(0.3);
       actions.startGesture();
