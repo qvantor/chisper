@@ -74,6 +74,18 @@ const setup = () => {
 describe('MacrosSection', () => {
   afterEach(() => (Handle as jest.Mock).mockClear());
 
+  it('marks on a knob the level of the line of the track that holds its macro (none: no mark)', () => {
+    const { modulation, knob } = setup();
+    const [, { setAutomation }] = modulation;
+    const live = knob('MACRO 2').liveValue;
+    expect(live?.()).toBeNull();
+    act(() => setAutomation({ holds: (k) => k === 1, level: (k) => (k === 1 ? 0.75 : null) }));
+    expect(live?.()).toBe(0.75);
+    expect(knob('MACRO 1').liveValue?.()).toBeNull();
+    act(() => setAutomation(null));
+    expect(live?.()).toBeNull();
+  });
+
   it('has a knob and a plate of each macro, MACRO 1–4, the knob at its level 0..1 in %', () => {
     const { modulation, knob } = setup();
     expect(['MACRO 1', 'MACRO 2', 'MACRO 3', 'MACRO 4'].map((name) => tab(name).textContent)).toEqual([

@@ -32,12 +32,12 @@ const EPSILON = 1e-9;
 export const stepTicks = (bpm: number) => (STEP_LEAD * bpm * CLIP_PPQ) / 60;
 
 // the level of a value of a point (0..1)
-const levelOf = (value: number) => value / CLIP_AUTO_MAX;
+export const levelOf = (value: number) => value / CLIP_AUTO_MAX;
 
 type Points = readonly AutoPoint[];
 
 // the index of the last point at or before `tick` (-1: none)
-const pointAt = (points: Points, tick: number) => {
+export const pointAt = (points: Points, tick: number) => {
   let lo = 0;
   let hi = points.length;
   while (lo < hi) {
@@ -49,7 +49,7 @@ const pointAt = (points: Points, tick: number) => {
 };
 
 // the level of segment i (from point i to the next, later, one) at `tick` within it
-const segmentLevel = (points: Points, i: number, tick: number) => {
+export const segmentLevel = (points: Points, i: number, tick: number) => {
   const [t0, v0, shape] = points[i];
   const [t1, v1] = points[i + 1];
   if (shape === 'hold') return levelOf(v0);
@@ -66,7 +66,7 @@ export const lineLevel = (points: Points, tick: number) => {
 };
 
 // the level the line comes to `tick` with (from before it: at a jump the level before it)
-const levelBefore = (points: Points, tick: number) => {
+export const levelBefore = (points: Points, tick: number) => {
   const first = pointAt(points, tick - EPSILON) + 1;
   if (first >= points.length || points[first][0] !== tick) return lineLevel(points, tick);
   if (first === 0) return levelOf(points[0][1]);

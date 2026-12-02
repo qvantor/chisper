@@ -1,4 +1,5 @@
 import { registrar } from 'standardized-audio-context-mock';
+import toast from 'react-hot-toast';
 import { CLIP_BAR, CLIP_PPQ, Clip, ClipAuto, ClipNote } from '@chisper/preset-schema';
 import { applySnapshot, getSnapshot } from '../../../app';
 import { createSynth, createTrack, stopModels } from '../../../../test-utils/models';
@@ -355,5 +356,56 @@ describe('a clip of lines', () => {
     actions.undo();
     expect(model.$clip.value.auto).toEqual(RAMP);
     expect(model.$clip.value.notes).toEqual([note(0, 1)]);
+  });
+});
+
+describe('the edits of a line', () => {
+  it('draws a line in one step of the undo, its loop as the notes have it (a point past it: to the end of its bar)', async () => {
+    const { actions, model } = await setup({}, [note(0, 1)], 4 * CLIP_BAR);
+    actions.setLine('macro2', { points: [[CLIP_PPQ, 300]] });
+    expect(model.$clip.value.auto).toEqual({ macro2: { points: [[CLIP_PPQ, 300]] } });
+    actions.setLine('macro2', { points: [[5 * CLIP_BAR + 10, 300]] });
+    expect(model.$clip.value.length).toBe(6 * CLIP_BAR);
+    actions.setLine('macro2', null);
+    expect(model.$clip.value.auto).toBeUndefined();
+    expect(model.$clip.value.length).toBe(4 * CLIP_BAR);
+    actions.undo();
+    actions.undo();
+    expect(model.$clip.value.auto?.macro2?.points).toEqual([[CLIP_PPQ, 300]]);
+  });
+
+  it('keeps the moves of a drag of a line in one step of the undo, gives them up on cancel', async () => {
+    const { actions, model } = await setup();
+    actions.startGesture();
+    actions.moveLineGesture('macro1', { points: [[0, 100]] });
+    actions.moveLineGesture('macro1', { points: [[0, 200]] });
+    actions.endGesture();
+    expect(model.$clip.value.auto?.macro1?.points).toEqual([[0, 200]]);
+    actions.undo();
+    expect(model.$clip.value.auto).toEqual(RAMP);
+    actions.startGesture();
+    actions.moveLineGesture('macro1', null);
+    expect(model.$clip.value.auto).toBeUndefined();
+    actions.cancelGesture();
+    expect(model.$clip.value.auto).toEqual(RAMP);
+  });
+
+  it('switches a line off and on in the clip (a step of the undo each)', async () => {
+    const { actions, model } = await setup();
+    actions.switchLine('macro1', false);
+    expect(model.$clip.value.auto?.macro1?.off).toBe(true);
+    actions.switchLine('macro1', false);
+    actions.switchLine('macro1', true);
+    expect(model.$clip.value.auto).toEqual(RAMP);
+    actions.undo();
+    expect(model.$clip.value.auto?.macro1?.off).toBe(true);
+  });
+
+  it('refuses a line past the points of a clip, says so', async () => {
+    const { actions, model } = await setup();
+    const many = Array.from({ length: 2047 }, (_, i): [number, number] => [i, 0]);
+    actions.setLine('macro2', { points: many });
+    expect(model.$clip.value.auto?.macro2?.points).toBeUndefined();
+    expect(toast).toHaveBeenCalledWith('The clip is full: 2048 points of lines', { id: 'clip-points-full' });
   });
 });

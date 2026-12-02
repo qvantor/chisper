@@ -26,10 +26,11 @@ import { useLoopEnd, useRollGrid } from './use-roll-grid';
 import { RollEditor } from './use-roll-editor';
 import { useRollView } from './use-roll-view';
 import { VelocityLane } from './velocity-lane';
+import { GRID_MIN, LANE_MIN, LaneTabs, TABS_HEIGHT, useLaneHeight } from './lane-tabs';
+import { LineLane } from './line-lane';
 
 const KEYS_WIDTH = 56;
 const RULER_HEIGHT = 22;
-const VELOCITY_HEIGHT = 83;
 const OVERVIEW_HEIGHT = 24;
 // px a press on the grid moves before it is a drag (a drawn note takes the length it is dragged to from then)
 const DRAG_SLOP = 3;
@@ -45,7 +46,6 @@ const Root = styled.div`
   min-height: 0;
   display: grid;
   grid-template-columns: ${KEYS_WIDTH}px minmax(0, 1fr);
-  grid-template-rows: ${OVERVIEW_HEIGHT}px ${RULER_HEIGHT}px minmax(0, 1fr) ${VELOCITY_HEIGHT}px;
   background: ${theme.colors.primaryDark};
   outline: none;
   user-select: none;
@@ -112,6 +112,11 @@ interface Props {
   editor: RollEditor;
 }
 
+// the rows of the roll: the overview, the ruler, the notes (GRID_MIN px at least), the tabs of the lane, the lane (as
+// high as it was set while the notes keep their least, LANE_MIN px at least)
+const rowsOf = (lane: number) =>
+  `${OVERVIEW_HEIGHT}px ${RULER_HEIGHT}px minmax(${GRID_MIN}px, 1fr) ${TABS_HEIGHT}px minmax(${LANE_MIN}px, ${lane}px)`;
+
 // the piano roll of the clip (desktop) over 5 bars at least (2 more once a note is in the last but one: the bars of
 // the editor; the loop follows the notes, its end a flag on the ruler): the overview of the bars over all (its window
 // dragged scrolls, its edges zoom), the bars (a press plays from one of the loop), the notes on a canvas over the grid,
@@ -124,7 +129,9 @@ interface Props {
 // (dragged over notes, those too); in select mode the right button changes nothing (no menu of the browser in
 // either). A new note is as long as the last one drawn or resized. A drag holds the bars (the view doesn't move under
 // it). Escape gives a drag up; one whose release is lost ends where it was (`releaseLost`). The keys of the window:
-// use-roll-keys.ts
+// use-roll-keys.ts. Under the notes the tabs of the lane (VEL, the lines of the macros; the rest of their row sets its
+// height) and the lane: the velocities or the line of a macro (line-lane.tsx); the panel pressed last is the one of the
+// keys, lit while the lane has a line
 export const PianoRoll = ({ editor }: Props) => {
   const [, { setLength, moveGesture }] = useTrack();
   const {
@@ -150,6 +157,9 @@ export const PianoRoll = ({ editor }: Props) => {
   // the end of the loop as it is dragged (committed when let go)
   const [length, onEnd] = useLoopEnd(clip.length, setLength);
   const drag = React.useRef<Drag | null>(null);
+  // Escape on the line of the lane (its drag)
+  const laneCancel = React.useRef<(() => boolean) | null>(null);
+  const [laneHeight, setLaneHeight] = useLaneHeight();
   const [hover$] = React.useState(() => new BehaviorSubject<number | null>(null));
   const hover = React.useRef<RollHover>(NO_HOVER);
 
@@ -206,6 +216,7 @@ export const PianoRoll = ({ editor }: Props) => {
     !!view && tickX(view, notes[index][0] + notes[index][1]) - x <= EDGE_PX;
 
   const onGridDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    editor.setPanel('notes');
     // the right button takes notes away in draw mode; in select mode it changes nothing
     const erase = e.button === RIGHT_BUTTON && mode === 'draw';
     if ((e.button !== 0 && !erase) || !view) return;
@@ -391,6 +402,10 @@ export const PianoRoll = ({ editor }: Props) => {
   // Escape gives a drag up: the notes as they were before it (the window's Escape clears the selection otherwise)
   const onKeyDown = (e: React.KeyboardEvent) => {
     const current = drag.current;
+    if (e.key === 'Escape' && !current && laneCancel.current?.()) {
+      e.preventDefault();
+      return;
+    }
     if (e.key !== 'Escape' || !current) return;
     e.preventDefault();
     drag.current = null;
@@ -404,6 +419,7 @@ export const PianoRoll = ({ editor }: Props) => {
   return (
     <Root
       tabIndex={0}
+      style={{ gridTemplateRows: rowsOf(laneHeight) }}
       onKeyDown={onKeyDown}
       data-testid='piano-roll'
       aria-label='Piano roll'
@@ -426,6 +442,7 @@ export const PianoRoll = ({ editor }: Props) => {
       <RollKeys view={view} hover$={hover$} selected={chosenPitches} />
       <RollGrid
         ref={gridRef}
+        className={editor.lineId && editor.panel === 'notes' ? 'focused' : undefined}
         onPointerDown={onGridDown}
         onPointerMove={onGridMove}
         onPointerUp={onGridUp}
@@ -456,7 +473,12 @@ export const PianoRoll = ({ editor }: Props) => {
           </Empty>
         )}
       </RollGrid>
-      <VelocityLane view={view} editor={editor} />
+      <LaneTabs editor={editor} height={laneHeight} gridHeight={height} onHeight={setLaneHeight} />
+      {editor.lineId ? (
+        <LineLane view={view} editor={editor} id={editor.lineId} cancel={laneCancel} />
+      ) : (
+        <VelocityLane view={view} editor={editor} />
+      )}
     </Root>
   );
 };

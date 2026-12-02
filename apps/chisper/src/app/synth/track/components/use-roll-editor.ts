@@ -1,6 +1,6 @@
 import React from 'react';
 import { filter, skip, Subject } from 'rxjs';
-import { ClipNote } from '@chisper/preset-schema';
+import { AutoPoint, ClipNote, MacroId, MACROS } from '@chisper/preset-schema';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { DEFAULT_VELOCITY, useInputController } from '../../common/modules';
 import { midiToNote } from '../../services';
@@ -21,12 +21,32 @@ import {
   transpose,
   workspaceLength,
 } from '../track-edit';
+import {
+  copyPoints,
+  CopiedPoints,
+  duplicatePoints,
+  movePoints,
+  pastePoints,
+  removePoints,
+} from '../auto-edit';
 
 // ms a note sounds when it is added, selected or dragged to another pitch with the sound on
 const AUDITION_MS = 250;
 
 // the notes copied (the clipboard of the page, shared by the rolls of both layouts)
 let clipboard: ClipNote[] = [];
+// the points of a line copied (the keys), a whole line copied (the menu of its tab)
+let pointsClipboard: CopiedPoints | null = null;
+let lineClipboard: AutoPoint[] | null = null;
+const NO_POINTS: readonly AutoPoint[] = [];
+
+// a step of the values of the points of a line by the arrows (Shift: ten): a percent
+const POINT_STEP = 10;
+
+// the lane under the notes: the velocities of the notes or the line of a macro
+export type RollLane = 'vel' | MacroId;
+// the panel the keys of the roll act on (the one pressed last): the notes (their grid, VEL) or the line on the lane
+export type RollPanel = 'notes' | 'line';
 
 // select: a press selects and drags, a double click adds a note; draw: a press draws a note (dragged: its length),
 // on a note takes it away
@@ -69,16 +89,44 @@ export const useRollEditor = ({ follow: following = false }: { follow?: boolean 
   // the bars of the roll while a drag holds them (null: none does): they follow the notes once it is let go, so the
   // view doesn't move under the pointer
   const [held, setHeld] = React.useState<number | null>(null);
+  // the lane under the notes, the tabs of the lines opened (those of no points too: the lines of the clip have theirs),
+  // the selected points of the line on it, the panel the keys act on
+  const [lane, chooseLane] = React.useState<RollLane>('vel');
+  const [opened, setOpened] = React.useState<readonly MacroId[]>([]);
+  const [pointsSelected, selectPoints] = React.useState<number[]>([]);
+  const setPointsSelected = React.useCallback(
+    (next: number[]) => selectPoints((current) => keepEqual(current, next)),
+    []
+  );
+  const [panel, setPanel] = React.useState<RollPanel>('notes');
   const notes = clip.notes;
   const step = gridTicks(grid);
   const live = workspaceLength(notes, clip.length);
   // the bars the roll shows and edits within: 5 at least, 2 more once a note is in the last but one
   const workspace = held ?? live;
 
+  // the tabs of the lanes: VEL, then the lines opened and those of the clip (its points), in the order of the macros
+  const tabs = React.useMemo(
+    () => MACROS.filter((id) => opened.includes(id) || (clip.auto?.[id]?.points.length ?? 0) > 0),
+    [opened, clip.auto]
+  );
+  const lineId = lane === 'vel' || !tabs.includes(lane) ? null : lane;
+  const line = lineId ? clip.auto?.[lineId] : undefined;
+  const linePoints = line?.points ?? NO_POINTS;
+
   // the selection within the notes (an undo may leave fewer of them)
   React.useEffect(() => {
     select((current) => (current.every((index) => index < notes.length) ? current : []));
   }, [notes.length]);
+  // the selected points within those of the line (another line: none)
+  React.useEffect(() => {
+    selectPoints((current) => (current.every((index) => index < linePoints.length) ? current : []));
+  }, [linePoints.length]);
+  React.useEffect(() => selectPoints([]), [lineId]);
+  // a tab gone (an undo took its line away, the lines of another clip): VEL
+  React.useEffect(() => {
+    if (lane !== 'vel' && !tabs.includes(lane)) chooseLane('vel');
+  }, [lane, tabs]);
   // REC on: the view follows the playhead (off again by its key, it stays off until REC goes on again)
   React.useEffect(() => {
     const subscription = $recording.pipe(skip(1), filter(Boolean)).subscribe(() => setFollow(true));
@@ -102,6 +150,19 @@ export const useRollEditor = ({ follow: following = false }: { follow?: boolean 
     [actions, setSelected]
   );
   const all = () => notes.map((_, index) => index);
+  // the points of the line on the lane after an edit (none: the line goes, its tab stays), those selected then
+  const applyLine = React.useCallback(
+    (points: readonly AutoPoint[] | null, chosen: number[] = []) => {
+      if (!lineId || !points) return;
+      actions.setLine(
+        lineId,
+        points.length ? { points: [...points], ...(line?.off && { off: true }) } : null
+      );
+      setPointsSelected(chosen);
+    },
+    [actions, lineId, line?.off, setPointsSelected]
+  );
+  const lineFocused = panel === 'line' && lineId !== null;
 
   // the note heard last while it sounds, and the timer that releases it
   const heard = React.useRef<{ pitch: number; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -128,6 +189,41 @@ export const useRollEditor = ({ follow: following = false }: { follow?: boolean 
   return {
     clip,
     notes,
+    lane: lineId ?? 'vel',
+    // a lane chosen by its tab: the panel of the keys with it (a line opened by its tab is kept by it)
+    setLane: (next: RollLane) => {
+      chooseLane(next);
+      setPanel(next === 'vel' ? 'notes' : 'line');
+      if (next !== 'vel' && !opened.includes(next)) setOpened([...opened, next]);
+    },
+    tabs,
+    // the tab of a line closed: its line goes (one step of the undo)
+    closeTab: (id: MacroId) => {
+      setOpened(opened.filter((open) => open !== id));
+      if (clip.auto?.[id]) actions.setLine(id, null);
+    },
+    // a line copied whole, put in place of another (the menu of its tab), taken away keeping its tab
+    copyLine: (id: MacroId) => {
+      const points = clip.auto?.[id]?.points;
+      if (points?.length) lineClipboard = points;
+    },
+    canPasteLine: () => lineClipboard !== null,
+    pasteLine: (id: MacroId) => {
+      if (!lineClipboard) return;
+      const off = clip.auto?.[id]?.off;
+      actions.setLine(id, { points: lineClipboard, ...(off && { off: true }) });
+    },
+    clearLine: (id: MacroId) => clip.auto?.[id] && actions.setLine(id, null),
+    lineId,
+    line,
+    linePoints,
+    pointsSelected,
+    setPointsSelected,
+    applyLine,
+    panel,
+    setPanel,
+    // the keys act on the points of the line on the lane
+    lineFocused,
     selected,
     // the selected notes as a set
     chosen,
@@ -195,10 +291,39 @@ export const useRollEditor = ({ follow: following = false }: { follow?: boolean 
     undo: () => {
       actions.undo();
       setSelected([]);
+      setPointsSelected([]);
     },
     redo: () => {
       actions.redo();
       setSelected([]);
+      setPointsSelected([]);
+    },
+    // the edits of the keys on the selected points of the line
+    selectAllPoints: () => setPointsSelected(linePoints.map((_, index) => index)),
+    removePoints: () => applyLine(removePoints(linePoints, pointsSelected)),
+    // the selected points along the grid (steps) and up or down (percents)
+    nudgePoints: (steps: number, values: number) =>
+      applyLine(
+        movePoints(linePoints, pointsSelected, steps * step, values * POINT_STEP, workspace),
+        pointsSelected
+      ),
+    copyPoints: () => {
+      pointsClipboard = copyPoints(linePoints, pointsSelected) ?? pointsClipboard;
+    },
+    cutPoints: () => {
+      const copied = copyPoints(linePoints, pointsSelected);
+      if (!copied) return;
+      pointsClipboard = copied;
+      applyLine(removePoints(linePoints, pointsSelected));
+    },
+    // the points copied from `at` (ticks)
+    pastePoints: (at: number) => {
+      const pasted = pointsClipboard && pastePoints(linePoints, pointsClipboard, at, workspace);
+      if (pasted) applyLine(pasted.points, pasted.selected);
+    },
+    duplicatePoints: () => {
+      const duplicated = duplicatePoints(linePoints, pointsSelected, step, workspace);
+      if (duplicated) applyLine(duplicated.points, duplicated.selected);
     },
   };
 };

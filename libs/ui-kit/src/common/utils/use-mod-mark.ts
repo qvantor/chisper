@@ -84,3 +84,33 @@ export const usePickupMark = ({ paint, width, height }: MarkCanvas, share: numbe
   }, [share, paint, begin]);
   return { pickupMark: canvas, pickupShown: share !== null };
 };
+
+// the mark of the value a control has as it sounds where something else than the control moves it (a line of the
+// track moves a macro): every frame `live()` (null: none, the mark cleared) at `toShare` of it, painted again only when
+// it moved, on a canvas of its own as the mark of the routes (the control renders the canvas while `live` is given)
+export const useLiveMark = (
+  { paint, width, height }: MarkCanvas,
+  live: (() => number | null) | undefined,
+  toShare: (value: number) => number
+) => {
+  const { canvas, begin } = useCanvas(width, height);
+  React.useEffect(() => {
+    if (!live) return undefined;
+    let drawn: number | null = NaN;
+    const draw = () => {
+      const value = live();
+      const next = value === null ? null : toShare(value);
+      if (next === drawn) return;
+      drawn = next;
+      const context = begin();
+      if (context && next !== null) paint(context, next);
+    };
+    draw();
+    const stop = onFrame(draw);
+    return () => {
+      stop();
+      begin();
+    };
+  }, [live, toShare, paint, begin]);
+  return { liveMark: canvas, liveShown: live !== undefined };
+};

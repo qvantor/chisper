@@ -649,7 +649,14 @@ shape?]…], off?: true } }`, a tick 0..length, a value 0..1000, the shape of th
   a flat part; a line takes its macro with a step to its level where it starts (Play, a locate, a line changed, a node
   made again, `resumeLine`), lets it go at Stop and when it is gone or off (the level of the preset); a hand or a CC
   takes a macro from its line until Stop (`$takenOver`). No tempo starts before the end of the last piece sent
-  (`scheduleUntil`). A tail of the WAV holds the level of the end (no seam).
+  (`scheduleUntil`). A tail of the WAV holds the level of the end (no seam). The lane under the roll (desktop; a
+  phone plays the lines, no editor): its tabs VEL and the lines (`lane-tabs.tsx`: a tab of no points is the UI's, not
+  the clip's; the free part of the row the separator, its height in localStorage `rollLaneHeight`), a line on a canvas
+  (`line-lane.tsx`, `lane-view.ts` the px of the points, `lane-draw.ts`; the knob of its macro in the corner,
+  `MacroKnob`), its edits pure (`auto-edit.ts`: a range replaced or erased keeps the shapes of its neighbors, a curve
+  split as `curveShape` splits; a pencil's stroke steps or thinned lines), through `setLine`/`moveLineGesture`/
+  `switchLine` of the track (`withLine`: an explicit `auto`, `edit` merges the body). The keys act on the panel pressed
+  last (`panel` of `use-roll-editor.ts`, lit): of the line its points, Legato and Quantize nothing.
 
 ### Rust cores (`dsp/`)
 
@@ -765,4 +772,5 @@ pages as built.
   FFT into bundles).
 - `ui-kit`: styled-components widgets (charts, `Handle` knobs, `Fader`, `DragValue`, `SwitchKey(s)`, piano, pitch
   wheel, analysers, ADSR, velocity curve), the control menu (`useControlMenu`), modulation visuals (`AmountDot`,
-  `useModMark`, `useLiveDraw` on canvases), `theme`/`GlobalStyle`. antd 6 is themed in `app/index.tsx`.
+  `useModMark`, `useLiveDraw` on canvases; `liveValue` of a `Handle`: a mark of what sounds, `lineMacro` of a macro
+  a line holds), `theme`/`GlobalStyle`. antd 6 is themed in `app/index.tsx`.

@@ -53,6 +53,19 @@ export const ROLL_SHORTCUTS: { group: string; items: [string, string][] }[] = [
     ],
   },
   {
+    group: 'Lines of the macros',
+    items: [
+      ['+ under the notes', 'A line of a macro (right click its tab: copy, paste, clear, remove)'],
+      ['Double-click', 'Select mode: add a point, or take one away'],
+      ['Drag a point, a segment', 'Move it (Alt: off the grid)'],
+      ['Drag the middle of a segment', 'Curve it (right click: Line, Curve, Hold)'],
+      ['Draw', 'Steps on the grid (Shift: a line, Alt: off the grid)'],
+      ['Right click', 'Draw mode: take the points away'],
+      ['↑ ↓  ← →', 'The selected points: a percent (Shift: ten), a step of the grid'],
+      ['Drag the separator', 'The height of the lane (double-click: back)'],
+    ],
+  },
+  {
     group: 'Play and view',
     items: [
       [KEYS.play, 'Play, stop'],
@@ -70,7 +83,7 @@ export const ROLL_SHORTCUTS: { group: string; items: [string, string][] }[] = [
 
 const List = styled.div`
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(2, auto);
   gap: 14px 20px;
   max-width: 760px;
   color: ${theme.colors.primaryDark};

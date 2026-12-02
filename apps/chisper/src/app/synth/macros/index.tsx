@@ -260,10 +260,19 @@ const MacroPlate = ({ id, index, count }: { id: MacroId; index: number; count: n
   );
 };
 
-// the knob of a macro, its level 0..1 in %: it renders on its own level
-const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
-  const [{ $macros }, { setMacro }] = useModulation();
+interface MacroKnobProps {
+  id: MacroId;
+  index: number;
+  // pressed and let go (Handle)
+  onActiveChange?: (active: boolean) => void;
+}
+
+// the knob of a macro, its level 0..1 in % (of the preset), a mark of its level as it sounds while a line of the track
+// holds it: it renders on its own level (the section and the lane of the line in the piano roll)
+export const MacroKnob = ({ id, index, onActiveChange }: MacroKnobProps) => {
+  const [{ $macros, lineMacro }, { setMacro }] = useModulation();
   const level = useBehaviorSubjectField($macros, index);
+  const liveValue = React.useCallback(() => lineMacro(index), [lineMacro, index]);
   return (
     <Knob>
       <Handle
@@ -275,7 +284,9 @@ const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
         formatValue={formatLevel}
         defaultValue={0}
         onChange={(value) => setMacro(id, value)}
+        onActiveChange={onActiveChange}
         midiTarget={id}
+        liveValue={liveValue}
       />
     </Knob>
   );

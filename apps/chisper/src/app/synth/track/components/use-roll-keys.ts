@@ -19,10 +19,12 @@ const letterOf = (e: KeyboardEvent) => {
 // the list or clears the selection (Space: the track's, as anywhere). The letters by their place in a layout of
 // other letters. None of them is a note of the computer keyboard but those it takes with Shift (+, ?, R, Q, which it
 // stops): the others play on. Listened on the body: after the controls (they take a key first), before the notes of
-// the computer keyboard and Space (the document's and the window's)
+// the computer keyboard and Space (the document's and the window's). On the line of a lane pressed last (lineFocused)
+// Delete, Escape, the arrows (a step of the grid across, a percent up or down, ten with Shift) and A, C, X, V, D act on
+// its points; the edits of the notes alone (Quantize, Legato) do nothing there; the undo, the view, REC are the same
 export const useRollKeys = (editor: RollEditor) => {
   const [, { toggleRecording }] = useTrack();
-  const { selected, step, snap } = editor;
+  const { selected, step, snap, lineFocused, pointsSelected } = editor;
   const onKeyDown = (e: KeyboardEvent) => {
     if (focusTakesKeys(e)) return undefined;
     const command = e.metaKey || e.ctrlKey;
@@ -32,32 +34,51 @@ export const useRollKeys = (editor: RollEditor) => {
       e.stopPropagation();
       action();
     };
+    const at = () => snapTick(clamp(editor.pointerTick.current, 0, editor.workspace - 1), step, snap);
+    if (command && lineFocused) {
+      if (letter === 'z') return run(e.shiftKey ? editor.redo : editor.undo);
+      if (letter === 'a') return run(editor.selectAllPoints);
+      if (letter === 'c' && pointsSelected.length) return run(editor.copyPoints);
+      if (letter === 'x' && pointsSelected.length) return run(editor.cutPoints);
+      if (letter === 'v') return run(() => editor.pastePoints(at()));
+      if (letter === 'd') return run(editor.duplicatePoints);
+      if (letter === 'l') return run(() => undefined);
+      if (letter === 'b') return run(editor.toggleDraw);
+      return undefined;
+    }
     if (command) {
       if (letter === 'z') return run(e.shiftKey ? editor.redo : editor.undo);
       if (letter === 'a') return run(editor.selectAll);
       // (nothing selected: the copy of the page)
       if (letter === 'c' && selected.length) return run(editor.copy);
       if (letter === 'x' && selected.length) return run(editor.cut);
-      if (letter === 'v')
-        return run(() =>
-          editor.paste(snapTick(clamp(editor.pointerTick.current, 0, editor.workspace - 1), step, snap))
-        );
+      if (letter === 'v') return run(() => editor.paste(at()));
       if (letter === 'd') return run(editor.duplicate);
       if (letter === 'l') return run(editor.legato);
       if (letter === 'b') return run(editor.toggleDraw);
       return undefined;
     }
     if (e.altKey) return undefined;
-    if (e.key === 'Delete' || e.key === 'Backspace') return run(editor.remove);
+    if (e.key === 'Delete' || e.key === 'Backspace')
+      return run(lineFocused ? editor.removePoints : editor.remove);
     if (e.key === 'Escape' && editor.shortcutsOpen) return run(() => editor.setShortcutsOpen(false));
-    if (e.key === 'Escape' && selected.length) return run(editor.clearSelection);
+    if (e.key === 'Escape' && lineFocused && pointsSelected.length)
+      return run(() => editor.setPointsSelected([]));
+    if (e.key === 'Escape' && !lineFocused && selected.length) return run(editor.clearSelection);
     if (e.key === '?' || (e.shiftKey && e.code === 'Slash'))
       return run(() => editor.setShortcutsOpen(!editor.shortcutsOpen));
     if (e.key === '+') return run(editor.zoomIn);
     if (e.key === '-' || e.key === '_') return run(editor.zoomOut);
     if (e.shiftKey && letter === 'r') return run(toggleRecording);
-    if (e.shiftKey && letter === 'q') return run(editor.quantize);
+    if (e.shiftKey && letter === 'q') return run(lineFocused ? () => undefined : editor.quantize);
     if (letter === 'f') return run(e.shiftKey ? editor.fit : () => editor.setFollow(!editor.follow));
+    if (lineFocused && e.key.startsWith('Arrow')) {
+      const values = e.shiftKey ? 10 : 1;
+      if (e.key === 'ArrowUp') return run(() => editor.nudgePoints(0, values));
+      if (e.key === 'ArrowDown') return run(() => editor.nudgePoints(0, -values));
+      if (e.key === 'ArrowRight') return run(() => editor.nudgePoints(1, 0));
+      if (e.key === 'ArrowLeft') return run(() => editor.nudgePoints(-1, 0));
+    }
     // the roll takes the arrows (the octave of the computer keyboard stays), they move what is selected
     if (e.key.startsWith('Arrow') && !selected.length) return run(() => undefined);
     if (e.key === 'ArrowUp') return run(() => editor.transpose(e.shiftKey ? 12 : 1));

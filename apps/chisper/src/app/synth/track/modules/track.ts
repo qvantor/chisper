@@ -24,8 +24,10 @@ import {
   CLIP_LENGTH_DEFAULT,
   CLIP_LENGTH_MAX,
   CLIP_NOTES_MAX,
+  CLIP_POINTS_MAX,
   CLIP_PPQ,
   Clip,
+  ClipAuto,
   ClipNote,
   ClipResponse,
   clipHash,
@@ -34,6 +36,7 @@ import {
   hasContent,
   MacroId,
   MACROS,
+  normalizeAuto,
   normalizeClip,
   normalizedClipHash,
   PresetClip,
@@ -142,6 +145,25 @@ const savedOf = ({ id, clip }: PresetClip) => {
 export type AuditionBlock = 'rec' | 'midi';
 
 const bodyOf = ({ length, notes, auto }: ClipBody): ClipBody => ({ length, notes, ...(auto && { auto }) });
+
+// the points of the lines of a clip in all
+const pointCount = (auto?: ClipAuto) =>
+  MACROS.reduce((count, id) => count + (auto?.[id]?.points.length ?? 0), 0);
+
+// a body with the line of macro `id` in its place (null: none), the loop after it as `before` had it (loopLength: a
+// point past it takes it to the end of its bar), the lines as the clip keeps them (normalizeAuto; none: auto
+// undefined, so an edit takes them away); null past CLIP_POINTS_MAX points in all (a toast says so)
+const withLine = (body: ClipBody, id: MacroId, line: AutoLine | null, before = body): ClipBody | null => {
+  const lines: ClipAuto = { ...body.auto };
+  if (line) lines[id] = line;
+  else delete lines[id];
+  if (pointCount(lines) > CLIP_POINTS_MAX) {
+    toast(`The clip is full: ${CLIP_POINTS_MAX} points of lines`, { id: 'clip-points-full' });
+    return null;
+  }
+  const length = loopLength(before, body.notes, lines);
+  return { length, notes: body.notes, auto: normalizeAuto(lines, length) };
+};
 
 // a line as the player plays it: the tick of the transport its pieces were sent up to, whether it starts there with a
 // step to its level (Play, a locate, a line changed: what was sent before is no more from there)
@@ -589,6 +611,39 @@ export const track = ({
           applyBody({ ...bodyOf($clip.value), length, notes });
         },
         endGesture,
+        // an edit of the line of a macro (one step of the undo; null: none); the loop follows it as it follows the
+        // notes
+        setLine: (id: MacroId, line: AutoLine | null) => {
+          const next = withLine(bodyOf($clip.value), id, line);
+          if (!next) return;
+          featureUsed('track', 'line');
+          edit(next);
+        },
+        // a move of a drag of the line of a macro (its moves one step of the undo, as moveGesture)
+        moveLineGesture: (id: MacroId, line: AutoLine | null) => {
+          const current = bodyOf($clip.value);
+          const edited = withLine(current, id, line, gesture.before ?? current);
+          if (!edited) return;
+          const next = bodyOf(edited);
+          if (gesture.before && !gesture.recorded) {
+            if (isEqual(next, gesture.before)) return;
+            $history.next(record($history.value, gesture.before));
+            gesture.recorded = true;
+          }
+          if (isEqual(next, current)) return;
+          featureUsed('track', 'line');
+          applyBody(next);
+        },
+        // the line of a macro on or off (kept in the clip, one step of the undo: off it plays nothing, the macro
+        // keeps the level of the preset)
+        switchLine: (id: MacroId, on: boolean) => {
+          const line = $clip.value.auto?.[id];
+          if (!line || !line.off === on) return;
+          const next = withLine(bodyOf($clip.value), id, on ? omit(line, 'off') : { ...line, off: true });
+          if (!next) return;
+          featureUsed('track', 'line_switch');
+          edit(next);
+        },
         // a drag given up (Escape): the clip and the undo as they were before it
         cancelGesture: () => {
           const { before, history, recorded } = gesture;

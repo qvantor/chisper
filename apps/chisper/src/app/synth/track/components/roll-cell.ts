@@ -1,5 +1,6 @@
 import type React from 'react';
 import { styled } from 'styled-components';
+import hexToRgba from 'hex-to-rgba';
 import { text10, theme } from '@chisper/ui-kit';
 
 // a cell of the grid of a roll: its canvases over all of it, the pointer its own (no scroll of the page)
@@ -15,6 +16,15 @@ export const RollCell = styled.div`
     inset: 0;
     width: 100%;
     height: 100%;
+  }
+
+  /* the panel the keys act on, while the lane has a line (use-roll-editor: panel) */
+  &.focused::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px ${hexToRgba(theme.colors.accent, 0.55)};
   }
 `;
 

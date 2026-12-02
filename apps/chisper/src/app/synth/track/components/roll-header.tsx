@@ -194,7 +194,7 @@ export const RollHeader = ({ editor, onSave, saving, onClose, compact = false }:
         {!compact && (
           <TipKey
             aria-label='Export MIDI'
-            tip='Download the notes of the clip as a .mid'
+            tip='Download the notes of the clip as a .mid (the lines of the macros are not in it)'
             onClick={() => exportMidi(clip)}
           >
             <DownloadIcon />

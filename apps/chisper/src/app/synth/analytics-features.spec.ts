@@ -82,6 +82,9 @@ describe('feature_used', () => {
     track[1].stop();
     track[1].record();
     track[1].setNotes([[0, CLIP_PPQ, 60, 100]]);
+    // a line drawn, switched off
+    track[1].setLine('macro1', { points: [[0, 500]] });
+    track[1].switchLine('macro1', false);
     transport[1].setSource('midi');
     filter[1].setType('highpass');
     expect(features()).toEqual([
@@ -106,6 +109,8 @@ describe('feature_used', () => {
       'track:play',
       'track:rec',
       'track:edit',
+      'track:line',
+      'track:line_switch',
       'midi_clock',
     ]);
   });
@@ -138,12 +143,16 @@ describe('feature_used', () => {
     expect(features()).toEqual([]);
   });
 
-  it('an undo, a redo of the track and its clip restored from the tab are no use', async () => {
+  it('an undo, a redo of the track and its clip restored from the tab (its lines too) are no use', async () => {
     const first = await setup();
     first.track[1].setNotes([[0, CLIP_PPQ, 60, 100]]);
     first.track[1].setNotes([[0, CLIP_PPQ, 62, 100]]);
+    first.track[1].setLine('macro1', { points: [[0, 500]] });
+    first.track[1].switchLine('macro1', false);
     const { features } = recordAnalytics();
     first.track[1].undo();
+    first.track[1].undo();
+    first.track[1].redo();
     first.track[1].redo();
     expect(features()).toEqual([]);
     // (kept in the tab: the next setup reloads it)
@@ -152,6 +161,7 @@ describe('feature_used', () => {
     const { track } = await setup();
     await flush();
     expect(track[0].$clip.value.notes).toEqual([[0, CLIP_PPQ, 62, 100]]);
+    expect(track[0].$clip.value.auto).toEqual({ macro1: { points: [[0, 500]], off: true } });
     expect(features()).toEqual([]);
   });
 

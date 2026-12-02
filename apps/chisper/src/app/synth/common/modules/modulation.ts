@@ -124,6 +124,9 @@ export const modulation = () =>
       automation,
       liveMacro,
       liveMacros: () => MACROS.map((_, k) => liveMacro(k)),
+      // the level of the line of the track that holds macro `index` where the output plays (null: none holds it; the
+      // mark of the level as it sounds on its knobs)
+      lineMacro: (index: number) => automation.current?.level(index) ?? null,
     };
   })
     .actions(({ $routes, $macros, $macroNames, $macroMoves, automation }) => {
