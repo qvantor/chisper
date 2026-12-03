@@ -224,10 +224,11 @@ describe('useKnobModulation of the macros', () => {
     expect(cutoff.current.modulations?.[0].label).toBe('MACRO 1');
   });
 
-  it('a route of a macro on a centered knob is bipolar', () => {
+  it('a route of a macro on a centered knob is uni', () => {
     const { modulation, wrapper } = setup();
     act(() => modulation[1].addRoute('macro1', 'filter.gain'));
     const { result } = renderHook(() => useKnobModulation('filter.gain'), { wrapper });
-    expect(result.current.modulations?.[0]).toMatchObject({ id: 'macro1', bipolar: true });
+    const macro = result.current.modulations?.[0];
+    expect([macro?.id, macro?.bipolar]).toEqual(['macro1', undefined]);
   });
 });

@@ -1,7 +1,8 @@
+import { FilterType, isLfo, MOD_SOURCES } from '@chisper/preset-schema';
 import { FxRoute, movedBy, routeTerm } from '../../fx/effects/fx-modulation';
 import type { ModRoute } from '../modules/modulation';
 import { ROUTE_IDS } from '../wavetable/voice-modules';
-import { centered, lfoKnobRoutes, MOD_TARGETS, routeAmount } from './modulation-targets';
+import { bipolarByDefault, centered, lfoKnobRoutes, MOD_TARGETS, routeAmount } from './modulation-targets';
 
 // the knob a route moves from `base` at the level 1 of its source (unclamped: the bounds clamp it after)
 const movedAtOne = (base: number, route: FxRoute) => movedBy(base, routeTerm(route, 1), route);
@@ -66,5 +67,35 @@ describe('centered', () => {
     expect(centered('filter.var', 'lowpass')).toBe(false);
     expect(centered('filter.var')).toBe(false);
     expect(centered('filter.resonance', 'loweq12')).toBe(false);
+  });
+});
+
+describe('bipolarByDefault', () => {
+  // the knobs centered on 0: the pitches and the pans of the sources, the gain of the filter, Var of an EQ type, a
+  // knob of an effect of -max..max
+  const CENTERED: [string, FilterType?][] = [
+    ['osc1.pitch'],
+    ['osc2.fine'],
+    ['noise.pitch'],
+    ['noise.fine'],
+    ['noise.pan'],
+    ['sub.crs'],
+    ['sub.pan'],
+    ['filter.gain'],
+    ['filter.var', 'loweq12'],
+    ['delay.pan'],
+  ];
+
+  it('is an LFO on a knob centered on 0 (it swings around the value)', () => {
+    CENTERED.forEach(([id, type]) => expect([id, bipolarByDefault('lfo2', id, type)]).toEqual([id, true]));
+    expect(bipolarByDefault('lfo1', 'filter.cutoff')).toBe(false);
+    expect(bipolarByDefault('lfo1', 'filter.var', 'ladder12')).toBe(false);
+  });
+
+  it('is never a macro (at 0 it leaves the knob at its value), an envelope nor VELO', () => {
+    const others = MOD_SOURCES.filter((source) => !isLfo(source));
+    CENTERED.forEach(([id, type]) =>
+      expect([id, others.filter((source) => bipolarByDefault(source, id, type))]).toEqual([id, []])
+    );
   });
 });

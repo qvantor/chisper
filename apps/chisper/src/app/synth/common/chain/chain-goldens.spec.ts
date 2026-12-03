@@ -106,11 +106,22 @@ const ROUTES: ChainRoute[] = [
   { target: target('eq', 'f1'), source: LFO_SOURCE + 2, amount: 1.5, min: 20, max: 20000, scale: 'log' },
   { target: target('eq', 'g2'), source: 1, amount: -12, min: -24, max: 24 },
   { target: target('eq', 'level'), source: LFO_SOURCE, amount: 0.1, min: 0, max: 1, bipolar: true },
+  {
+    target: target('fxfilter', 'cutoff'),
+    source: LFO_SOURCE + 3,
+    amount: 2,
+    min: 8.176,
+    max: 22050,
+    scale: 'log',
+  },
+  { target: target('fxfilter', 'level'), source: 2, amount: 0.3, min: 0, max: 1 },
+  { target: target('fxfilter', 'mix'), source: LFO_SOURCE + 1, amount: 0.3, min: 0, max: 1, bipolar: true },
   // the note to the rate and the phase of LFO 1
   { target: LFO_TARGET, source: 0, amount: 1, min: 0.01, max: 100, scale: 'log' },
   { target: LFO_TARGET + 4, source: 3, amount: 0.25, min: 0, max: 1 },
 ];
-const ALL: FxKind[] = ['distortion', 'chorus', 'delay', 'compressor', 'reverb', 'eq'];
+// (the default order of the app, FX_ORDER of the schema)
+const ALL: FxKind[] = ['distortion', 'fxfilter', 'chorus', 'delay', 'compressor', 'reverb', 'eq'];
 const MIXES = {
   distortion: { mix: 0.7 },
   chorus: { mix: 0.5 },
@@ -119,6 +130,8 @@ const MIXES = {
   reverb: { mix: 0.3 },
   // (a peak and a lowpass: the bands render)
   eq: { mix: 1, params: { t1: 1, f1: 400, g1: 6, t2: 2, f2: 9000 } },
+  // (Low 24 saturating, two filters in the lanes, its level on the filtered signal alone under a mix)
+  fxfilter: { mix: 0.6, params: { type: 7, cutoff: 2000, res: 60, drive: 20, var: 30, pan: 30, level: 0.3 } },
 };
 
 const GOLDEN: [string, Scenario][] = [
@@ -168,6 +181,26 @@ const GOLDEN: [string, Scenario][] = [
         if (block === blockOf(0.7)) chain.mute(0.02);
         if (block === blockOf(0.8)) chain.clear();
         if (block === blockOf(0.85)) chain.unmute();
+      },
+    },
+  ],
+  [
+    'the FX Filter switched, mixed, moved and of another type as it plays',
+    {
+      rate: RATE,
+      state: chainState(['distortion', 'fxfilter'], 1, MIXES),
+      blocks: quanta(1),
+      input: notes,
+      before: (chain, block) => {
+        const slot = FX_KINDS.indexOf('fxfilter');
+        if (block === blockOf(0.1)) chain.setActive(slot, false);
+        if (block === blockOf(0.2)) chain.setActive(slot, true);
+        if (block === blockOf(0.3)) chain.setMix(slot, 0.2);
+        if (block === blockOf(0.4)) chain.setParams(slot, { level: 0.8, cutoff: 600 });
+        if (block === blockOf(0.5)) chain.setOrder([slot, 0]);
+        if (block === blockOf(0.6)) chain.setParams(slot, { type: 12, pan: 50 });
+        if (block === blockOf(0.7)) chain.setMix(slot, 1);
+        if (block === blockOf(0.8)) chain.setActive(slot, false);
       },
     },
   ],

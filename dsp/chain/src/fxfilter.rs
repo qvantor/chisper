@@ -8,7 +8,8 @@
 //! kHz); Pan (50: none) the cutoff of the left channel up and of the right one down by 32 x³ semitones, x = (50 -
 //! Pan) / 50 (the other way past 50); the droop of fx_droop over that of the type; the level a gain of 4 v² (0 dB at
 //! a half); the mix inside, as that of the chorus: wet sin²(π mix / 2), dry 1 - wet², no latency. The defaults of a
-//! fresh one: MG Low 6 at 425 Hz (the knob at a half), Res, Drive and Var 0, Pan 50, all wet.
+//! fresh one: MG Low 6 at 425 Hz (the knob at a half), Res, Drive and Var 0, Pan 50, all wet. Deliberate: the level
+//! is of the filtered signal alone, as that of the chorus (the reference's is of the dry signal too).
 //!
 //! At Pan 50 both channels go through the filter of the knobs in the lanes 0 and 1 (2 and 3 the same again, as a
 //! voice alone has them): the operations of a voice alone. Past it the lanes are mixed (model_spans: the coefficients
@@ -28,12 +29,12 @@ use alloc::{vec, vec::Vec};
 
 use dsp_core::blocks::{louder, loudest, Smoothed};
 use dsp_core::filter_model::{self, LaneCoefs, LaneState, Layout, ModelType};
-use dsp_core::finite;
 use dsp_core::model_spans::{
     before, crossfade, gated, lanes_of_coefs, model_span, piece_end, run_span, span_end, spans, Designs,
     ModelSlot, RESONANT,
 };
-use jsmath::{log2, max, min, pow, round, sin, PI};
+use dsp_core::{finite, squared_mix};
+use jsmath::{log2, max, min, pow, round};
 
 use crate::eq::level_gain;
 use crate::units::Moves;
@@ -120,13 +121,6 @@ pub fn pan_octaves(pan: f64) -> f64 {
 
 fn octaves(hz: f64) -> f64 {
     log2(min(max(hz, MIN_FREQ), MAX_FREQ))
-}
-
-// the dry and the wet gain of a mix (wet sin²(π mix / 2), dry 1 - wet²)
-fn mix_gains(mix: f64) -> (f64, f64) {
-    let share = sin(0.5 * PI * min(1.0, max(0.0, mix)));
-    let wet = share * share;
-    (1.0 - wet * wet, wet)
 }
 
 // the filter before a change of type while it fades out: its sections, its coefficients and lanes (its knobs
@@ -488,11 +482,11 @@ impl FxFilter {
             }
         }
 
-        // the level and the mix: out = level (dry · in + wet · filtered)
+        // the level and the mix: out = dry · in + level · wet · filtered
         if leveled || mixed || self.level.value != 1.0 || self.mix.value != 1.0 {
             let gains = |level: f64, mix: f64| {
-                let (dry, wet) = mix_gains(mix);
-                (level * dry, level * wet)
+                let (dry, wet) = squared_mix(mix);
+                (dry, level * wet)
             };
             let to = gains(self.level.value, self.mix.value);
             let from = if (self.level.from, self.mix.from) == (self.level.value, self.mix.value) {

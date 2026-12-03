@@ -108,8 +108,8 @@ export const useRouteCount = (id: ModSource) => {
 
 // what a tab of a source does whatever it looks like (a tab of a header, the plate of a macro), its handlers: a click
 // selects it, a press drags it onto a knob (under its label: the name of a macro given one), which assigns its
-// source to it at +50% (an LFO or a macro bipolar on a knob centered on 0: Var of an EQ type by the type of the
-// filter) and selects it, the knobs show the new route at once
+// source to it at +50% (an LFO bipolar on a knob centered on 0: Var of an EQ type by the type of the filter; a
+// macro uni) and selects it, the knobs show the new route at once
 export const useSourceTab = <S extends ModSource>(
   id: S,
   onSelect: (id: S) => void,

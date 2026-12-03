@@ -274,7 +274,7 @@ export const FX_PARAMS = {
     // % (50: none): the cutoff of the left channel up and of the right one down by 32 x³ semitones, x =
     // (50 - pan) / 50
     pan: { min: 0, max: 100, default: 50 },
-    // the output knob: × 4 knob² (0 dB at the middle, +12 dB at the top), of the dry and the wet signal
+    // the output knob: × 4 knob² (0 dB at the middle, +12 dB at the top), of the filtered signal alone
     level: { min: 0, max: 1, default: 0.5 },
   },
 };

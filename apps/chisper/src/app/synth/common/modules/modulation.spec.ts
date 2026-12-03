@@ -295,14 +295,27 @@ describe('the macros', () => {
     expect(analytics.features()).toEqual(['macro:macro3']);
   });
 
-  it('drops a macro bipolar on a knob centered on 0, uni elsewhere, at +50%', () => {
+  it('drops a macro uni on every knob, one centered on 0 too (at 0 it moves nothing), at +50%', () => {
     const [{ $routes }, { addRoute }] = createModulation();
     addRoute('macro1', 'filter.gain');
+    addRoute('macro1', 'osc1.fine');
+    addRoute('macro2', 'osc2.pitch');
+    addRoute('macro3', 'delay.pan');
     addRoute('macro2', 'filter.cutoff');
     expect($routes.value).toEqual([
-      { source: 'macro1', target: 'filter.gain', amount: 0.5, bipolar: true },
+      { source: 'macro1', target: 'filter.gain', amount: 0.5 },
+      { source: 'macro1', target: 'osc1.fine', amount: 0.5 },
+      { source: 'macro2', target: 'osc2.pitch', amount: 0.5 },
+      { source: 'macro3', target: 'delay.pan', amount: 0.5 },
       { source: 'macro2', target: 'filter.cutoff', amount: 0.5 },
     ]);
+  });
+
+  it('keeps a bipolar route of a macro of a snapshot bipolar (a preset saved with one plays as it did)', () => {
+    const [{ $routes }] = createModulation();
+    applySnapshot({ mod: { 'macro1:osc1.fine': { a: 0.5, bi: true } } });
+    expect($routes.value).toEqual([{ source: 'macro1', target: 'osc1.fine', amount: 0.5, bipolar: true }]);
+    expect(getSnapshot()['mod']).toEqual({ 'macro1:osc1.fine': { a: 0.5, bi: true } });
   });
 
   it('round trips through the snapshot without the levels of 0, a level of 1 too; a missing key is 0', () => {

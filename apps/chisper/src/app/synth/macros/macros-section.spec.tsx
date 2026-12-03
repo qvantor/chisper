@@ -174,14 +174,14 @@ describe('MacrosSection', () => {
     expect(screen.getByRole('textbox', { name: 'MACRO 1 name' })).toHaveValue('Air');
   });
 
-  it('a plate dragged onto a knob assigns its macro at +50% and selects it: bipolar on one centered on 0, the knobs of the LFOs too', () => {
+  it('a plate dragged onto a knob assigns its macro at +50% and selects it: uni on one centered on 0, the knobs of the LFOs too', () => {
     const { modulation, envelopes } = setup();
     dragTab('MACRO 1', screen.getByTestId('wave'));
     dragTab('MACRO 1', screen.getByTestId('gain'));
     dragTab('MACRO 3', screen.getByTestId('rate'));
     expect(modulation[0].$routes.value).toEqual([
       { source: 'macro1', target: 'osc1.wave', amount: 0.5 },
-      { source: 'macro1', target: 'filter.gain', amount: 0.5, bipolar: true },
+      { source: 'macro1', target: 'filter.gain', amount: 0.5 },
       { source: 'macro3', target: 'lfo2.rate', amount: 0.5 },
     ]);
     expect(envelopes[0].$selected.value).toBe('macro3');
