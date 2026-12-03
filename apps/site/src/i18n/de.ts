@@ -144,7 +144,7 @@ export const de: Messages = {
   },
   figures: {
     wavetables:
-      'Beide Oszillatoren von Chisper: Osc 1 auf Frame 33 der Wavetable Spectral Gyro, Osc 2 eine Oktave tiefer auf Frame 17 von Growl Outer Space, jeder mit Gain, Wave, Detune und Blend',
+      'Beide Oszillatoren von Chisper: Osc 1 auf Frame 33 der Wavetable Spectral Gyro, Osc 2 eine Oktave tiefer auf Frame 17 von Growl Outer Space, jeder mit Gain, Pan, Wave, Warp, Detune und Blend',
     unison:
       'Detune gehalten auf Osc 1: die 8 Stimmen des Unisonos über einer Sägezahnwelle, die mittleren in Grün',
     filter:

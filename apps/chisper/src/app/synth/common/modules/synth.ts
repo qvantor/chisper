@@ -135,13 +135,14 @@ const setParam = (param: ParamAutomation, value: number, now: number) => {
 
 type VoiceOscillator = Pick<
   OscillatorModel,
-  'id' | '$active' | '$osc' | '$unisonShape' | '$params' | '$warpMode' | '$warp'
+  'id' | '$active' | '$osc' | '$unisonShape' | '$params' | '$warpMode' | '$warp' | '$pan'
 >;
 
 // the options of an oscillator its processor reads at the note on (null: off): the phases and the shape of the
 // unison are options, not params (an AudioParam costs every block, ~2% of a held note); its Warp unless it is Off
 // at 0 (a playing note follows it: a `knobs` event of the warp; a note Off keeps the knob, unread by the core, so a
-// mode switched on later warps from it, not from 0)
+// mode switched on later warps from it, not from 0); its pan off the centre (a playing note follows it: a `knobs`
+// event of oscPan)
 const oscOptions = ({
   id,
   $active,
@@ -149,6 +150,7 @@ const oscOptions = ({
   $unisonShape,
   $warpMode,
   $warp,
+  $pan,
 }: VoiceOscillator): VoiceOscOptions | null => {
   if (!$active.value) return null;
   const { unison, phase, phaseRand } = $osc.value;
@@ -159,13 +161,14 @@ const oscOptions = ({
     phaseRand,
     unisonShape: $unisonShape.value,
     ...(($warpMode.value !== 0 || $warp.value !== 0) && { warpMode: $warpMode.value, warp: $warp.value }),
+    ...($pan.value !== 0 && { pan: $pan.value }),
   };
 };
 
-// the options of an oscillator but the phases and the warp: the phases only start a voice (taken over, it goes on
-// with them), it follows the warp
+// the options of an oscillator but the phases, the warp and the pan: the phases only start a voice (taken over, it
+// goes on with them), it follows the warp and the pan
 const withoutPhases = (options: VoiceOscOptions | null) =>
-  options && { ...options, phase: 0, phaseRand: 0, warpMode: 0, warp: 0 };
+  options && { ...options, phase: 0, phaseRand: 0, warpMode: 0, warp: 0, pan: 0 };
 
 // the noise of the notes (the noise model): its options at a note on (null: off), its knobs (Pitch and Fine bound
 // its routes), the sample new notes play (another one is another sound: mono starts a new voice)
@@ -614,9 +617,11 @@ class Voice {
     return isEqual(this.keys, sourceKeys(this.config));
   }
 
-  // the source `kind` is on for it (it takes the knobs of that module; the warp: an oscillator)
+  // the source `kind` is on for it (it takes the knobs of that module; the warp and the pan: an oscillator)
   plays(kind: KnobsModule) {
-    return kind === 'warp' ? this.sources.osc.some(Boolean) : this.sources[kind] !== null;
+    return kind === 'warp' || kind === 'oscPan'
+      ? this.sources.osc.some(Boolean)
+      : this.sources[kind] !== null;
   }
 
   // a note takes the voice over: it plays `note` (held under `key`) instead from `time` (seconds of the context), its
@@ -1436,6 +1441,14 @@ export const synth = ({
             skip(1)
           )
           .subscribe((knobs) => voicing.setKnobs('warp', knobs)),
+        // the playing notes follow the pan of both oscillators (it glides)
+        combineLatest(oscillators.map(([{ $pan }]) => $pan))
+          .pipe(
+            map(([pan1, pan2]) => ({ pan1, pan2 })),
+            distinctUntilChanged(isEqual),
+            skip(1)
+          )
+          .subscribe((knobs) => voicing.setKnobs('oscPan', knobs)),
         // the routes of the Warp of each oscillator while its mode is on: the notes with such routes take them when
         // it turns on, leave them when it turns Off
         ...oscillators.map(([{ $warpMode }], osc) =>

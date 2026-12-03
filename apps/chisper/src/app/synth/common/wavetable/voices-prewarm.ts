@@ -4,6 +4,7 @@ import type {
   VoiceFilterOptions,
   VoiceOptions,
   VoiceOscOptions,
+  VoiceOscPanKnobs,
   VoiceRoute,
   VoiceWarpKnobs,
 } from './voice-options';
@@ -38,7 +39,8 @@ export type WarmVoicesFactory = (store: TableStoreWasm, shared: VoiceSharedWasm)
 // is freed with them (the first block of the first note 0.014 ms instead of 0.93 in Node, the module 2 ms longer:
 // before the first note); then the same through the warp of both oscillators (`WARM_WARPED`: a bend and PWM, their
 // knobs still: the pass of the phases of each, the loops that read them, of one level and of two, the fades of the
-// frames, the mix); then PWM alone under a knob that moves as its pitch sweeps (`WARM_CUT`: its levels cut); then
+// frames, the mix; the second panned: its centre voice apart, then to the sides); then PWM alone under a knob that
+// moves as its pitch sweeps (`WARM_CUT`: its levels cut), its pan moved by ENV 2 (the mix of a pan that moves); then
 // the same voice in a scope of voices, its params from events (a step, a target and
 // ramps: the curves of the timelines), its velocity gliding to another one, bent (the pitch bend of the node,
 // gliding), stolen at its end. Its noise: a stereo loop of silence of two levels and the pair under Pitch Track, its
@@ -48,7 +50,7 @@ export type WarmVoicesFactory = (store: TableStoreWasm, shared: VoiceSharedWasm)
 // and of two), then in the scope in the centre (its steady loop), Contiguous, its knobs changed (the level glides).
 // In the scope its oscillators warped (the bend, PWM on the sine), the knob of the bend moved by ENV 2 (a route),
 // then their knobs changed (both glide: the passes of a moving knob; PWM into Bend -: a new mode on a note
-// crossfades).
+// crossfades), the sine panned, then the pans of both changed (they glide).
 // After it in the scope, voices of a sine whose filters take each path of a node (`WARM_FILTERS`), the cutoff of some
 // swept by a pluck (`WARM_SWEPT`), the resonance of others moved by ENV 2 (`WARM_BENT`)
 const WARM_ENVELOPE = { attack: 0.001, hold: 0, decay: 0.01, sustain: 0.5, release: 0.01 };
@@ -101,13 +103,16 @@ const WARP_OF = [
   { warpMode: PWM, warp: 0.5 },
 ];
 const WARM_WARP_KNOBS: VoiceWarpKnobs = { mode1: BEND_UP, warp1: 0.75, mode2: BEND_DOWN, warp2: 0.25 };
+// the pans of the oscillators of the warm-up (in the scope): the sine panned, then both change (they glide)
+const WARM_PAN = 0.25;
+const WARM_PAN_KNOBS: VoiceOscPanKnobs = { pan1: -0.3, pan2: 0.4 };
 // a voice of both oscillators of the table of 2 frames, nothing else: Bend + and Bend - at a still knob (the levels
 // of Bend - sample by sample, as its frames fade too; once still, block 8, its warped mix built and read)
 const WARM_WARPED: VoiceOptions = {
   ...WARM_VOICE,
   osc: [
     { warpMode: BEND_UP, warp: 0.5 },
-    { warpMode: BEND_DOWN, warp: 0.6 },
+    { warpMode: BEND_DOWN, warp: 0.6, pan: -WARM_PAN },
   ].map((warp) => ({ table: 'warm', unison: 1, phase: 0, phaseRand: 0, ...warp })),
   noise: null,
   sub: null,
@@ -120,7 +125,10 @@ const WARM_WARPED: VoiceOptions = {
 const WARM_CUT: VoiceOptions = {
   ...WARM_WARPED,
   osc: [{ table: 'warm', unison: 1, phase: 0, phaseRand: 0, warpMode: PWM, warp: 0.5 }, null],
-  routes: [{ source: 1, param: 'warp1', amount: 0.4, min: 0, max: 1 }],
+  routes: [
+    { source: 1, param: 'warp1', amount: 0.4, min: 0, max: 1 },
+    { source: 1, param: 'pan1', amount: 0.5, min: -1, max: 1 },
+  ],
 };
 // LFO 1 a square of 50 ms in its Delay for a block (a flat block), its Rise and Smooth; then another Phase (it
 // glides: the bases of its knobs per sample) and another shape (a crossfade)
@@ -252,7 +260,10 @@ export const prewarmVoices = (
         voice: 0,
         options: {
           ...WARM_VOICE,
-          osc: [WARM_OSC, WARM_SINE].map((osc, index) => ({ ...osc, ...WARP_OF[index] })),
+          osc: [WARM_OSC, { ...WARM_SINE, pan: WARM_PAN }].map((osc, index) => ({
+            ...osc,
+            ...WARP_OF[index],
+          })),
           noise: { ...WARM_NOISE, sample: 'warm-mono', loop: false, keytrack: false, cents: -1200 },
           sub: { ...WARM_SUB, pan: 0, contiguous: true },
           routes: [...WARM_VOICE.routes, { source: 1, param: 'warp1', amount: 0.25, min: 0, max: 1 }],
@@ -289,12 +300,14 @@ export const prewarmVoices = (
     for (let block = 0; block < 6; block++) {
       if (block === 1)
         voices.apply([{ kind: 'filter', voices: WARM_LADDERS, filter: { ...WARM_LADDER, cutoff: 1400 } }]);
-      // (its noise from the pair into the bank; its warp: both knobs glide, PWM into Bend -, crossfading)
+      // (its noise from the pair into the bank; its warp: both knobs glide, PWM into Bend -, crossfading; the pans of
+      // its oscillators glide)
       if (block === 2)
         voices.apply([
           { kind: 'knobs', voices: [0], module: 'noise', values: { level: 0.7, pan: -0.2, cents: 300 } },
           { kind: 'knobs', voices: [0], module: 'sub', values: { level: 0.7, pan: 0, cents: 0 } },
           { kind: 'knobs', voices: [0], module: 'warp', values: WARM_WARP_KNOBS },
+          { kind: 'knobs', voices: [0], module: 'oscPan', values: WARM_PAN_KNOBS },
           {
             kind: 'filter',
             voices: WARM_LADDERS.slice(-1),

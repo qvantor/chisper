@@ -29,7 +29,7 @@ one at the position of **Wave**.
   (below), and every table made from an audio file is one.
 - **No clicks:** when **Wave** moves, a voice fades into the new frame over one cycle of its note (5 ms at most).
 
-<Figure name='oscillator' alt='Osc 1 of Chisper on the table Spectral Gyro at frame 33 of 256: the table name with its arrows, Oct, Semi and Fine over the wave of that frame, Wave 33/256, Phase, Phase rand and Unison 3 under it, and the Gain, Wave, Warp (grey) knobs with the Off button of the Warp mode right of it, Detune and Blend' narrow>
+<Figure name='oscillator' alt='Osc 1 of Chisper on the table Spectral Gyro at frame 33 of 256: the table name with its arrows, Oct, Semi and Fine over the wave of that frame, Wave 33/256, Phase, Phase rand and Unison 3 under it, and the Gain, Pan, Wave, Warp (grey) knobs with the Off button of the Warp mode right of it, Detune and Blend' narrow>
 
 An oscillator: the table on top, the frame that plays in the middle, **Wave** under it.
 
@@ -57,6 +57,14 @@ every table, and the wave in the middle of the oscillator shows the frame as you
 
 The knob takes envelopes and LFOs like any other: an LFO on **Warp** is a moving, vocal sweep. A note that plays when
 you change the mode crossfades into the new one, so the change is smooth.
+
+## Pan: left or right
+
+**Pan**, right of **Gain**, places the oscillator between the speakers: *C* in the middle, *50 L* and *50 R* at the
+ends. It is a balance, as the **Pan** of **Noise** and **Sub**: turned left, the right channel fades and the left one
+gets louder. The voices of a wide unison don't move: those on the right fade away, and at *50 L* only the ones on the
+left and the middle one are heard. Each oscillator has its own, so Osc 1 on one side and Osc 2 on the other make one
+wide sound out of two. An LFO on **Pan** starts bipolar and swings the oscillator from side to side.
 
 ## The library
 

@@ -246,6 +246,10 @@ const PRESETS: Record<string, unknown> = {
     mac: { m2: 0.25, n1: '  Bright ', n2: 'Wobble  Depth' },
     mod: { 'macro1:filter.cutoff': 0.5, 'macro2:lfo1.rate': 0.75 },
   },
+  // the oscillators in the centre: no pan (the hash of the preset without it)
+  'oscillators in the centre': { osc1: { pn: 0 }, osc2: { pn: -0 } },
+  // panned oscillators, a route on a pan
+  'panned oscillators': { osc1: { pn: -0.5 }, osc2: { pn: 1 }, mod: { 'lfo1:osc2.pan': -0.5 } },
 };
 
 const PRESET_HASHES: Record<string, string> = {
@@ -263,6 +267,8 @@ const PRESET_HASHES: Record<string, string> = {
   'empty macro names': '5f67da7da31e155c0fd485b0c34929b9dfc6720ef7b69b49f688766eb1ecbc6c',
   'a macro name without routes': '5f67da7da31e155c0fd485b0c34929b9dfc6720ef7b69b49f688766eb1ecbc6c',
   'macro names': '446bab0c0b9e68f70dcefb6ec3d02d83a04d02c77d986e5e5181a7d782266a3e',
+  'oscillators in the centre': '5f67da7da31e155c0fd485b0c34929b9dfc6720ef7b69b49f688766eb1ecbc6c',
+  'panned oscillators': '714b925803084b8a88d248040d51f43766cf0c580d011ae5189a23c06c8188f8',
 };
 
 // not presets: the schema rejects them
@@ -272,6 +278,7 @@ const INVALID: Record<string, unknown> = {
   'a warp mode past the last': { osc1: { wm: 5 } },
   'a fractional warp mode': { osc1: { wm: 1.5 } },
   'a warp knob past 1': { osc2: { wa: 1.5 } },
+  'an oscillator pan past the left': { osc1: { pn: -1.5 } },
   'an infinite position': { osc1: { w: Infinity } },
   'no wavetable path': { osc1: { p: [] } },
   'a noise pitch past 48 semitones': { noise: { s: 49 } },
@@ -372,6 +379,12 @@ describe('the hashes of presets', () => {
       n1: 'Bright',
       n2: 'Wobble Depth',
     });
+  });
+
+  it('an oscillator in the centre leaves out its pan: the presets of before keep their hashes', () => {
+    expect(PRESET_HASHES['oscillators in the centre']).toBe(PRESET_HASHES['empty']);
+    expect(normalizePreset({ osc1: { pn: 0 } }).osc1).not.toHaveProperty('pn');
+    expect(normalizePreset(PRESETS['panned oscillators']).osc1.pn).toBe(-0.5);
   });
 
   it('a filter type of a newer client is the default one', () => {

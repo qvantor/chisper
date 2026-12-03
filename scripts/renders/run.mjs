@@ -26,6 +26,8 @@
 // - sub.json: the sub oscillator: the harmonics and a cycle of each shape, its level against the oscillator, the laws
 //   of Level and Pan, Octave and Coarse, the bend, portamento, the phase notes start at by Phase and Cont. Phase
 //   (apart, overlapping, mono), the aliasing of saw and square by note
+// - osc-pan.json: the pan of osc A (A Pan): its law on one voice, the voices of a unison of 2 and 3 in each channel
+//   by it, Macro 1 routed to it
 // - compressor.json: the compressor of its effect rack (state.mjs: an effect of the rack in the state) on samples of
 //   ours played by the noise oscillator (sines of both channels in quadrature: their level is hypot(L, R) at every
 //   sample): one band (the law of the threshold, the ratio, the attack and the release, the link of the channels,
@@ -63,7 +65,7 @@
 //   (the cutoff of each channel), the laws of the mix and the level, Drive, FAT, the ring of a resonance, a route of a
 //   macro on the cutoff (`fxfilter-routes`), LFO 1 on the cutoff (`fxfilter-lfo`)
 // Its knobs are 0..1: the times are 32 s · v⁵, the sustain v² (-12 dB at 0.5), the voices 1 + 15v.
-// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo`
+// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo`
 // renders some of them
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1812,6 +1814,106 @@ if (runs('sub')) {
       'dsp/measurements: sub',
       JSON.stringify({ oscillator: result.oscillator, bend: result.bend })
     );
+  } finally {
+    removeTables();
+  }
+}
+
+// --- the pan of an oscillator ---
+// osc A on a sine of ours at C4, the phase 0 of every voice, ENV 1 open, notes held 0.05..1.5 s, measured over
+// 0.3..1.3 s: one voice by A Pan (its law), the voices of a unison of 2 and 3 (Detune 1: 200 · (2j / (n - 1) - 1)
+// cents, the side ones a channel each, the middle one in both) by it, and Macro 1 routed to it (a mod slot of the
+// state: kParamPan, id 2 of `Oscillator` 0) from the knob
+if (runs('osc-pan')) {
+  const C4 = 440 * 2 ** ((60 - 69) / 12);
+  const name = 'osc-pan-sine';
+  const path = `User/chisper-test-${name}.wav`;
+  const PANS = Array.from({ length: 21 }, (_, k) => k / 20);
+  const MACRO = { source: 25, osc: 0, param: 2, name: 'kParamPan' };
+  const ROUTES = [
+    { pan: 0.5, amount: 1, bipolar: false },
+    { pan: 0.5, amount: 1, bipolar: true },
+    { pan: 0.25, amount: 0.5, bipolar: false },
+    { pan: 0.75, amount: -1, bipolar: false },
+  ];
+  const cents = (j, n) => (n === 1 ? 0 : 200 * ((2 * j) / (n - 1) - 1));
+  const play = (job, state, params) =>
+    hostRender(`osc-pan-${job}`, {
+      seconds: 1.6,
+      state,
+      params: { ...FLAT, 'A Uni Detune': 1, ...params },
+      notes: held(60),
+    });
+  // the amplitude of each voice of n in each channel: [cents, left, right]
+  const voices = ([l, r], n) =>
+    Array.from({ length: n }, (_, j) => {
+      const f = C4 * 2 ** (cents(j, n) / 1200);
+      return [cents(j, n), amplitude(l, f), amplitude(r, f)];
+    });
+  // rendered until two in a row agree within 0.01 dB (now and then a render is of another state)
+  const same = (a, b) =>
+    a.every((row, j) =>
+      row.every((v, k) => k === 0 || Math.abs(v - b[j][k]) <= 1e-3 * Math.max(v, b[j][k], 1e-6))
+    );
+  const measured = (job, state, params, n) =>
+    untilAgree(job, async (attempt) => voices(await play(`${job}-${attempt}`, state, params), n), same, true);
+  // dB against `center` (null: not heard, under -120 dB of it)
+  const against = (a, center) => (a > center * 1e-6 ? dB(a / center) : null);
+  // (a voice against its louder channel at the centre)
+  const loudest = ([, l, r]) => Math.max(l, r);
+  try {
+    writeTable(join(tables(), path), [sine()], '00000000');
+    written.push(join(tables(), path));
+    const plain = stateOf(name, [{ path, frames: 1 }]);
+    const pan = PANS.map((v) => measured(`u1-${v}`, plain, { 'A Unison': 0, 'A Pan': v }, 1));
+    const unison = [2, 3].flatMap((n) =>
+      [0, 0.25, 0.5, 0.75, 1].map((v) =>
+        measured(`u${n}-${v}`, plain, { 'A Unison': (n - 1) / 15, 'A Pan': v }, n).then((rows) => ({
+          n,
+          v,
+          rows,
+        }))
+      )
+    );
+    const routes = ROUTES.flatMap((route, i) => {
+      const state = stateOf(
+        `${name}-route${i}`,
+        [{ path, frames: 1 }],
+        [{ ...MACRO, amount: 100 * route.amount, bipolar: route.bipolar }]
+      );
+      return [0, 0.5, 1].map((level) =>
+        measured(
+          `route${i}-${level}`,
+          state,
+          { 'A Unison': 0, 'A Pan': route.pan, 'Macro 1': level },
+          1
+        ).then(([[, l, r]]) => ({ ...route, level, l, r }))
+      );
+    });
+    const pans = await Promise.all(pan);
+    const [[, cl, cr]] = pans[PANS.indexOf(0.5)];
+    const unisons = await Promise.all(unison);
+    const centres = Object.fromEntries(unisons.filter(({ v }) => v === 0.5).map(({ n, rows }) => [n, rows]));
+    const result = {
+      about:
+        'Osc A of the Audio Unit on a sine (a table of ours) at C4, the phase 0 of every voice, ENV 1 open (notes held 0.05..1.5 s, measured over 0.3..1.3 s): `pan` [A Pan, left, right] of one voice against the centre (0.5); `unison` [voices, A Pan, [cents, left, right] of each voice] of a unison at Detune 1 (Width 1: the side voices a channel each, the middle one of 3 in both) in dB against the louder channel of the same voice at the centre (null: not heard); `routes` Macro 1 routed to A Pan (a mod slot of the state: kParamPan) by `amount` of its travel (uni, or `bipolar`) from the knob at `pan`, the macro at `level`: [left, right] of one voice against the centre; scripts/renders/run.mjs --only=osc-pan',
+      pan: pans.map(([[, l, r]], k) => [PANS[k], +(l / cl).toFixed(5), +(r / cr).toFixed(5)]),
+      unison: unisons.map(({ n, v, rows }) => [
+        n,
+        v,
+        rows.map(([c, l, r], j) => [
+          c,
+          against(l, loudest(centres[n][j])),
+          against(r, loudest(centres[n][j])),
+        ]),
+      ]),
+      routes: (await Promise.all(routes)).map(({ l, r, ...route }) => ({
+        ...route,
+        gains: [+(l / cl).toFixed(5), +(r / cr).toFixed(5)],
+      })),
+    };
+    writeRows(join(out, 'osc-pan.json'), result);
+    console.log('dsp/measurements: osc pan', JSON.stringify(result.pan.filter(([v]) => v % 0.25 === 0)));
   } finally {
     removeTables();
   }

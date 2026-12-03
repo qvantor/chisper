@@ -21,6 +21,14 @@ export const hasOscWarp = (tree) => {
   const file = path.join(tree, appDir(tree), 'src/app/synth/common/wavetable/voice-options.ts');
   return fs.existsSync(file) && /warpMode\?: number/.test(fs.readFileSync(file, 'utf8'));
 };
+// whether the options of an oscillator of a tree have its pan (`pan?: number` of its VoiceOscOptions): a tree before
+// it writes one value less of each oscillator (writeOsc) and its core reads one less (read_osc)
+export const hasOscPan = (tree) => {
+  const file = path.join(tree, appDir(tree), 'src/app/synth/common/wavetable/voice-options.ts');
+  if (!fs.existsSync(file)) return false;
+  const options = fs.readFileSync(file, 'utf8').match(/interface VoiceOscOptions \{[^}]*\}/)?.[0] ?? '';
+  return /\bpan\?: number/.test(options);
+};
 export const siteDir = perfBuildDir(root);
 export const here = path.join(root, 'scripts/bench-perf');
 

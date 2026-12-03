@@ -69,8 +69,13 @@ const CORES = [
   // a lane FINE the fine loops call it, 0.3 KB less than a copy in each); 259.4 KB with a queue of the macros of their
   // own for both halves (macros.rs: the pieces of an automation from their frames inside a block, a level of now that
   // forgets the pieces of its macro; Glided::glide_piece); 259.5 KB with what is taken counted for each macro apart
-  // (Shared::macro_epochs: a piece wakes the routes of the voices that read its macro alone)
-  { crate: 'engine', name: 'engine', budget: 259600 },
+  // (Shared::macro_epochs: a piece wakes the routes of the voices that read its macro alone); 262.8 KB with the pan of
+  // the oscillators (a still one in the gains of the voices on their way into the bus, the centre voice a pass of its
+  // own: pan_centre; one that moves, or off that way, in the mixes of the voices: mix_osc_panned, the pan of
+  // mix_blend) and a voice at a gain of 0 (a side of a pan at its end) not rendered, its loops stepping its phase
+  // alone (fixed_end, stepped_end: not inlined), mix_osc_panned in the lanes of doubles (one loop: a copy for each of
+  // a pan that moves and a width cost 0.5 KB more)
+  { crate: 'engine', name: 'engine', budget: 262900 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

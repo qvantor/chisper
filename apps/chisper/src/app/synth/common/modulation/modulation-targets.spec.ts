@@ -49,6 +49,7 @@ describe('the knobs of the voice', () => {
     expect([...routes].sort()).toEqual(Object.keys(ROUTE_IDS).sort());
     expect(MOD_TARGETS['osc2.wave']).toMatchObject({ route: 'position2' });
     expect(MOD_TARGETS['osc1.detune']).toMatchObject({ route: 'spread1' });
+    expect(MOD_TARGETS['osc2.pan']).toMatchObject({ route: 'pan2', label: 'Pan', range: [-1, 1] });
     expect(MOD_TARGETS['filter.gain']).toMatchObject({ route: 'gain' });
     expect(MOD_TARGETS['noise.pitch']).toMatchObject({ route: 'noise.pitch' });
     expect(MOD_TARGETS['lfo3.smooth']).toMatchObject({ route: 'lfo3.smooth' });
@@ -76,6 +77,8 @@ describe('bipolarByDefault', () => {
   const CENTERED: [string, FilterType?][] = [
     ['osc1.pitch'],
     ['osc2.fine'],
+    ['osc1.pan'],
+    ['osc2.pan'],
     ['noise.pitch'],
     ['noise.fine'],
     ['noise.pan'],

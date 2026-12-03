@@ -31,7 +31,7 @@ von einem sauberen Ton zu einem Growl, und der Oszillator spielt den Zyklus an d
 - **Keine Klicks:** Wenn sich **Wave** bewegt, blendet eine Stimme über einen Zyklus ihrer Note (höchstens 5 ms) in
   den neuen Frame über.
 
-<Figure name='oscillator' alt='Osc 1 von Chisper auf der Tabelle Spectral Gyro bei Frame 33 von 256: der Tabellenname mit seinen Pfeilen, Oct, Semi und Fine über der Welle dieses Frames, Wave 33/256, Phase, Phase rand und Unison 3 darunter und die Regler Gain, Wave, Warp (grau) mit der Taste Off des Warp-Modus rechts davon, Detune und Blend' narrow>
+<Figure name='oscillator' alt='Osc 1 von Chisper auf der Tabelle Spectral Gyro bei Frame 33 von 256: der Tabellenname mit seinen Pfeilen, Oct, Semi und Fine über der Welle dieses Frames, Wave 33/256, Phase, Phase rand und Unison 3 darunter und die Regler Gain, Pan, Wave, Warp (grau) mit der Taste Off des Warp-Modus rechts davon, Detune und Blend' narrow>
 
 Ein Oszillator: oben die Tabelle, in der Mitte der Frame, der gerade spielt, darunter **Wave**.
 
@@ -60,6 +60,15 @@ hörst.
 
 Der Regler nimmt Hüllkurven und LFOs wie jeder andere: Ein LFO auf **Warp** ergibt einen lebendigen, fast
 sprechenden Sweep. Wechselst du den Modus, während eine Note klingt, blendet sie in den neuen über, ohne Sprung.
+
+## Pan: nach links oder rechts
+
+**Pan**, rechts von **Gain**, setzt den Oszillator zwischen die Lautsprecher: *C* in der Mitte, *50 L* und *50 R* an
+den Enden. Er wirkt als Balance, wie der **Pan** von **Noise** und **Sub**: Nach links gedreht wird der rechte Kanal
+leiser und der linke lauter. Die Stimmen eines breiten Unisonos wandern nicht: Die rechten werden leiser, und bei
+*50 L* hört man nur die linken und die mittlere. Jeder Oszillator hat seinen eigenen, so ergeben Osc 1 auf der einen
+Seite und Osc 2 auf der anderen aus zwei Klängen einen breiten. Ein LFO auf **Pan** startet bipolar und schwenkt den
+Oszillator von Seite zu Seite.
 
 ## Die Bibliothek
 

@@ -12,7 +12,7 @@ use crate::noise::Noise;
 use crate::shared::Shared;
 use crate::store::Store;
 use crate::sub::Sub;
-use crate::targets::{LEVEL, NOISE, OSC, PAN, SUB, WARP};
+use crate::targets::{LEVEL, NOISE, OSC, OSC_PAN, PAN, SUB, WARP};
 use crate::voice::{Ctx, Osc, Params};
 use alloc::boxed::Box;
 
@@ -142,8 +142,8 @@ impl LevelPan {
     }
 }
 
-// the base of a knob that glides in the block of `n`: its one value while it doesn't
-fn base_of<'a>(glided: &'a Glided, one: &'a [f32; 1], n: usize) -> &'a [f32] {
+/// the base of a knob that glides in the block of `n`: its one value while it doesn't
+pub(crate) fn base_of<'a>(glided: &'a Glided, one: &'a [f32; 1], n: usize) -> &'a [f32] {
     if glided.constant {
         one
     } else {
@@ -186,6 +186,11 @@ impl Slots {
                 .get(instance)
                 .and_then(Option::as_deref)
                 .map_or(ZERO, |osc| osc.warp_base()),
+            OSC_PAN => self
+                .oscs
+                .get(instance)
+                .and_then(Option::as_deref)
+                .map_or(ZERO, |osc| osc.pan_base(n)),
             _ => ZERO,
         }
     }

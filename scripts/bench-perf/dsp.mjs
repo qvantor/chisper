@@ -5,7 +5,7 @@
 // algorithms (a hot loop that boxes doubles), not of the engines
 import fs from 'node:fs';
 import path from 'node:path';
-import { appDir, hasOscWarp, loadApp, median, root } from './util.mjs';
+import { appDir, hasOscPan, hasOscWarp, loadApp, median, root } from './util.mjs';
 
 const BLOCK = 128;
 const RATE = 48000;
@@ -166,7 +166,9 @@ export const loadDsp = async (source = root, name) => {
   const wasm = Object.fromEntries(cores.map(({ core, file }) => [core, instance(file)]));
   // (the warp of the oscillators: a tree whose options of an oscillator have it)
   const warp = hasOscWarp(source);
-  return { ...dsp, wasm, modelFilters: dsp.VOICE_FILTER_TYPES?.includes('ladder24') ?? false, warp };
+  // (the pan of the oscillators: a tree whose options of an oscillator have it)
+  const pan = hasOscPan(source);
+  return { ...dsp, wasm, modelFilters: dsp.VOICE_FILTER_TYPES?.includes('ladder24') ?? false, warp, pan };
 };
 
 // a table of 256 frames of 2048 samples as the store takes it (its layout is not read) and a chunk of it (1 MB)
@@ -311,7 +313,7 @@ const createCases = (dsp) => {
       dsp.createVoiceWasm(oscScope, RATE, options, wasmStore, Math.random, shared),
   };
   // (a unison shape: a tree before it plays the unison plain; a velocity: a tree before it plays at the amp 1)
-  // (`warp`: the warp of the oscillators, { warpMode, warp })
+  // (`warp`: the warp of the oscillators, { warpMode, warp }, or another option of theirs: { pan })
   const voiceOf = (core, unisonShape, velocity, warp) => (oscs, params, table) => () => {
     const options = {
       osc: oscs.map((unison) =>
@@ -965,6 +967,7 @@ const createCases = (dsp) => {
     ...withTs(
       {
         'voice u1 held': [[1, null], held],
+        'voice u7 held': [[7, null], held],
         'voice u8 held': [[8, null], held],
         'voice 2 × u8 held': [[8, 8], held],
         'voice u8 moving position': [[8, null], movingPosition],
@@ -1054,6 +1057,18 @@ const createCases = (dsp) => {
           ),
         }),
       }),
+    // the pan of the oscillators (a balance of their channels; a tree before it: none), still: over `voice u1 held`
+    // and `voice u7 held` the pass of the centre voice into the sides, over `voice u8 held` nothing (the gains of the
+    // voices of each side); at an end the voices of the other side have a gain of 0, not rendered (`hard`: about half
+    // of the voices of `voice u8 held`)
+    ...(oscScope &&
+      dsp.pan && {
+        'voice u1 panned': voiceOf('wasm', undefined, undefined, { pan: 0.4 })([1, null], held),
+        'voice u7 panned': voiceOf('wasm', undefined, undefined, { pan: 0.4 })([7, null], held),
+        'voice u8 panned': voiceOf('wasm', undefined, undefined, { pan: 0.4 })([8, null], held),
+        'voice u7 panned hard': voiceOf('wasm', undefined, undefined, { pan: -1 })([7, null], held),
+        'voice u8 panned hard': voiceOf('wasm', undefined, undefined, { pan: 1 })([8, null], held),
+      }),
     // (a tree before the pitch bend: none)
     ...(oscScope?.exports.osc_scope_bend && { 'scope chord bend': scopeChordBend }),
     // (a tree before the LFOs: none; before the pitch as a target: no vibrato)
@@ -1083,6 +1098,12 @@ const createCases = (dsp) => {
           ),
         }),
         'voice u8 lfo gain': lfoVoiceOf('gain1', -0.5),
+        // (the pan of each sample: the channels of the voices mixed into the sides)
+        ...(dsp.pan && {
+          'voice u8 lfo pan': lfoVoiceOf('pan1', 1, { min: -1, max: 1, bipolar: true }),
+          // (its gain per sample at a pan at an end: the voices of the side it leaves silent not rendered)
+          'voice u8 panned hard, lfo gain': lfoVoiceOf('gain1', -0.5, undefined, 0.5, held, { pan: 1 }),
+        }),
         // (the centre voices apart from the others, each group × its gain per sample: on their mix tables)
         ...(dsp.VOICE_PARAM_ORDER?.includes('blend1') && {
           'voice u8 lfo blend': lfoVoiceOf('blend1', 1, { min: 0, max: 1, bipolar: true }),

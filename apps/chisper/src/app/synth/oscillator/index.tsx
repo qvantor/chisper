@@ -1,5 +1,5 @@
 import React from 'react';
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
 import { Handle, HandleProps, theme } from '@chisper/ui-kit';
 import { useBehaviorSubject, useBehaviorSubjectField } from '@chisper/rxjs-react';
@@ -9,6 +9,7 @@ import { OscillatorActions, OscillatorModel, useOscillator1 } from '../common/mo
 import { OSC_PRECISION } from '../common/modules/oscillator';
 import { RxHandle } from '../../common/components';
 import { useKnobModulation } from '../modulation/use-knob-modulation';
+import { formatPan } from '../noise';
 import { OscillatorContext, useCompact, useHeld, useOscillatorContext } from './hooks';
 import { formatWavePosition, WarpMode, Wave, WaveSelector } from './components';
 
@@ -26,12 +27,6 @@ const Table = styled.div`
   contain: inline-size;
 `;
 
-const Handles = styled.div`
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-`;
-
 const HandlesGroup = styled.div`
   display: flex;
   gap: 10px;
@@ -46,6 +41,27 @@ const WarpGroup = styled.div`
   padding: 2px;
   border: 1px solid ${hexToRgba(theme.colors.primaryDarkMediumContrast, 0.12)};
   border-radius: ${theme.borderRadius.l};
+`;
+
+// its knobs in groups (the level, the wave, the unison); narrow, one row spread evenly, a knob out of the outline of
+// the Warp 3 px into the room of the next (its ring 45 px of its 50): 302 px at least, as before the Pan (an
+// oscillator of a phone in landscape has 317)
+const Handles = styled.div<{ $compact: boolean }>`
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+
+  ${({ $compact }) =>
+    $compact &&
+    css`
+      ${HandlesGroup} {
+        display: contents;
+      }
+
+      ${HandlesGroup} > :not(${WarpGroup}) {
+        margin-inline: -3px;
+      }
+    `}
 `;
 
 // a knob of a value of $osc (the unison detune, its blend): it renders itself on a change, not the oscillator (Oct,
@@ -70,6 +86,7 @@ export const Oscillator = ({
   $position,
   $frames,
   $gain,
+  $pan,
   $warpMode,
   $warp,
   ranges,
@@ -77,6 +94,7 @@ export const Oscillator = ({
   useOscillator,
   setPosition,
   setGain,
+  setPan,
   setWarp,
   target = 'osc1',
 }: Props) => {
@@ -88,6 +106,7 @@ export const Oscillator = ({
   // the frames played (of an expanded table 256)
   const frames = useBehaviorSubject($frames);
   const gainModulation = useKnobModulation(`${target}.gain`);
+  const panModulation = useKnobModulation(`${target}.pan`);
   const waveModulation = useKnobModulation(`${target}.wave`);
   const detuneModulation = useKnobModulation(`${target}.detune`);
   const blendModulation = useKnobModulation(`${target}.blend`);
@@ -117,7 +136,7 @@ export const Oscillator = ({
           onUnisonActiveChange={holdUnison}
           compact={compact}
         />
-        <Handles>
+        <Handles $compact={compact}>
           <HandlesGroup>
             <RxHandle
               min={0}
@@ -130,6 +149,19 @@ export const Oscillator = ({
               precision={OSC_PRECISION.gain}
               defaultValue={OSC_DEFAULTS.g}
               {...gainModulation}
+            />
+            {/* a balance of the channels of its unison, as the pan of the noise and the sub */}
+            <RxHandle
+              min={ranges.pan[0]}
+              max={ranges.pan[1]}
+              $value={$pan}
+              label='Pan'
+              onChange={setPan}
+              formatValue={formatPan}
+              precision={OSC_PRECISION.pan}
+              defaultValue={0}
+              fillFrom={0}
+              {...panModulation}
             />
           </HandlesGroup>
           <HandlesGroup>

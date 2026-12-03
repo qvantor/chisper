@@ -40,7 +40,7 @@ export type ModScale = 'linear' | 'log' | 'pow';
 interface OscTarget {
   kind: 'osc';
   osc: number;
-  param: 'position' | 'spread' | 'gain' | 'pitch' | 'fine' | 'blend' | 'warp';
+  param: 'position' | 'spread' | 'gain' | 'pitch' | 'fine' | 'blend' | 'warp' | 'pan';
   route: string;
   label: string;
   scale: ModScale;
@@ -167,11 +167,18 @@ const oscTargets = (osc: number): Record<string, OscTarget> => {
     },
   };
   return {
-    ...withRoutes(targets, (param) => routeParam('osc', osc, param as Exclude<OscTarget['param'], 'warp'>)),
+    ...withRoutes(targets, (param) =>
+      routeParam('osc', osc, param as Exclude<OscTarget['param'], 'warp' | 'pan'>)
+    ),
     // the Warp knob: a module of its own (appended after the others in the core); its mode Off reads none
     ...withRoutes<Omit<OscTarget, 'route'>>(
       { [id('warp')]: { kind: 'osc', osc, param: 'warp', label: 'Warp', scale: 'linear', range: [0, 1] } },
       () => routeParam('warp', osc, 'warp')
+    ),
+    // the pan: a module of its own too (after the Warp)
+    ...withRoutes<Omit<OscTarget, 'route'>>(
+      { [id('pan')]: { kind: 'osc', osc, param: 'pan', label: 'Pan', scale: 'linear', range: [-1, 1] } },
+      () => routeParam('oscPan', osc, 'pan')
     ),
   };
 };

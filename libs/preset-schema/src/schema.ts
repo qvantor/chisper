@@ -364,10 +364,13 @@ const oscillatorSchema = (active: boolean) =>
           // the Warp: its mode (an index of WARP_MODES, Off first) and its knob
           wm: intRange(0, WARP_MODES.length - 1).default(0),
           wa: range(0, 1).default(0),
+          // the pan (-1 left..1 right): only off the centre, the presets in the centre keep their hashes
+          pn: range(-1, 1).optional(),
         })
         .transform((osc) => {
           const result: Omit<typeof osc, 'r'> & { r?: number } = { ...osc };
           delete result.r;
+          if (result.pn === 0) delete result.pn;
           return result as Omit<typeof osc, 'r'>;
         })
     )

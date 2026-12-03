@@ -2011,6 +2011,68 @@ describe('synth', () => {
     });
   });
 
+  describe('pan of the oscillators', () => {
+    it('gives a note the pan of each oscillator off the centre, none in the centre', async () => {
+      const { onPress, voices, osc1, osc2 } = await setup();
+      osc2[1].toggleActive();
+      osc1[1].setPan(-0.5);
+      onPress([4, 'A']);
+      const [voice] = voices();
+      expect(voice.options.osc[0]).toMatchObject({ pan: -0.5 });
+      expect(voice.options.osc[1]).not.toHaveProperty('pan');
+      osc1[1].setPan(0);
+      onPress([4, 'B']);
+      expect(voices()[1].options.osc[0]).not.toHaveProperty('pan');
+    });
+
+    it('the playing notes follow the pan of both oscillators, released ones too; a note without them none', async () => {
+      const { onPress, onRelease, voices, osc1, osc2, sub } = await setup();
+      onPress([4, 'A']);
+      onRelease([4, 'A']);
+      osc1[1].toggleActive();
+      sub[1].toggleActive();
+      onPress([4, 'B']);
+      osc1[1].setPan(0.25);
+      osc2[1].setPan(-1);
+      // (the same values again send nothing)
+      osc2[1].setPan(-1);
+      const [played, without] = voices();
+      expect(played.messages).toEqual([
+        { oscPan: { pan1: 0.25, pan2: 0 } },
+        { oscPan: { pan1: 0.25, pan2: -1 } },
+      ]);
+      expect(without.options.osc).toEqual([null, null]);
+      expect(without.messages).toEqual([]);
+    });
+
+    it('a mono voice is taken over whatever its pan (the voice follows it)', async () => {
+      const { onPress, voices, osc1, synthActions } = await setup();
+      synthActions.setMaxVoices(1);
+      onPress([4, 'A']);
+      osc1[1].setPan(0.7);
+      onPress([4, 'B']);
+      expect(voices()).toHaveLength(1);
+      expect(voices()[0].messages).toContainEqual({ oscPan: { pan1: 0.7, pan2: 0 } });
+    });
+
+    it('routes the pan of each oscillator (pan1, pan2) within -1..1, an LFO around it; none of one off', async () => {
+      const { onPress, voices, modulation, osc2 } = await setup();
+      const [, { addRoute }] = modulation;
+      addRoute('lfo1', 'osc1.pan', 0.5);
+      addRoute('env3', 'osc2.pan', -0.25);
+      onPress([4, 'A']);
+      expect(voices()[0].options.routes).toEqual([
+        { source: 4, param: 'pan1', amount: 1, min: -1, max: 1, bipolar: true },
+      ]);
+      osc2[1].toggleActive();
+      onPress([4, 'B']);
+      expect(voices()[1].options.routes).toEqual([
+        { source: 4, param: 'pan1', amount: 1, min: -1, max: 1, bipolar: true },
+        { source: 2, param: 'pan2', amount: -0.5, min: -1, max: 1 },
+      ]);
+    });
+  });
+
   describe('playing notes follow the knobs', () => {
     it('gain, detune, blend and wave glide to the knob, the octave is set at once', async () => {
       const { onPress, voices, param, osc1, audioCtx } = await setup();

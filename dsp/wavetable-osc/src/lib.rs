@@ -174,7 +174,7 @@ fn read_sub(reader: &mut Reader) -> Option<SubOptions> {
 }
 
 // an oscillator of a note: present, table, unison, phase, phaseRand and its 8 random shares, its UnisonShape (width,
-// stack, detune, position spread and the 8 random shares of a random detune), its warp (mode, knob)
+// stack, detune, position spread and the 8 random shares of a random detune), its warp (mode, knob), its pan
 fn read_osc(reader: &mut Reader) -> Option<OscOptions> {
     let present = reader.next() != 0.0;
     let table = reader.next() as u32;
@@ -190,6 +190,7 @@ fn read_osc(reader: &mut Reader) -> Option<OscOptions> {
         detune_random: core::array::from_fn(|_| reader.next()),
     };
     let (warp_mode, warp) = (reader.next() as u32, reader.next());
+    let pan = reader.next();
     present.then_some(OscOptions {
         table,
         unison,
@@ -199,6 +200,7 @@ fn read_osc(reader: &mut Reader) -> Option<OscOptions> {
         shape,
         warp_mode,
         warp,
+        pan,
     })
 }
 
@@ -343,7 +345,8 @@ pub unsafe extern "C" fn osc_scope_filter(scope: *mut Scope, id: f64) {
 }
 
 /// new knobs of `module` (targets.rs) for voice `id`, `count` values in the command buffer (the noise, the sub: level,
-/// pan, cents); a voice that doesn't play the module takes nothing
+/// pan, cents; the warp: the mode and the knob of each oscillator; the pan of each oscillator); a voice that doesn't
+/// play the module takes nothing
 ///
 /// # Safety
 /// `scope` comes from osc_scope_new and was not freed
@@ -913,7 +916,8 @@ pub unsafe extern "C" fn osc_voice_set_filter(voice: *mut Voice) {
     (*voice).set_filter(filter);
 }
 
-/// new knobs of `module` (targets.rs), `count` values in the command buffer (the noise, the sub: level, pan, cents)
+/// new knobs of `module` (targets.rs), `count` values in the command buffer (the noise, the sub: level, pan, cents; the
+/// warp: the mode and the knob of each oscillator; the pan of each oscillator)
 ///
 /// # Safety
 /// `voice` comes from osc_voice_new and was not freed

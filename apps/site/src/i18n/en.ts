@@ -155,7 +155,7 @@ export const en = {
   // the alternative texts of the parts of the synth beside the features
   figures: {
     wavetables:
-      'Both oscillators of Chisper: Osc 1 on frame 33 of the Spectral Gyro wavetable, Osc 2 an octave down on frame 17 of Growl Outer Space, each with Gain, Wave, Detune and Blend',
+      'Both oscillators of Chisper: Osc 1 on frame 33 of the Spectral Gyro wavetable, Osc 2 an octave down on frame 17 of Growl Outer Space, each with Gain, Pan, Wave, Warp, Detune and Blend',
     unison:
       'Detune held on Osc 1: the 8 voices of its unison drawn over a saw wave, the centre ones in green',
     filter: 'The filter of Chisper: the response of a resonant lowpass, with its Cutoff, Res and Gain knobs',

@@ -21,6 +21,9 @@ export interface VoiceOscOptions {
   // note on; a playing note follows them (a `knobs` event of the warp); none: Off
   warpMode?: number;
   warp?: number;
+  // its pan (-1 left..1 right) at the note on: a balance of the channels of its unison (pan_gains of noise.rs); a
+  // playing note follows it (a `knobs` event of oscPan, it glides 10 ms); none: the centre
+  pan?: number;
 }
 
 // the stacks of a unison (12 (1x, 2x, 3x), 12+7 (1x, 2x, 3x), Center-12, Center-24; the measurements in
@@ -150,12 +153,19 @@ export interface VoiceWarpKnobs {
   warp2: number;
 }
 
+// the pan of both oscillators of a note (an oscillator off for the note takes none): it glides 10 ms
+export interface VoiceOscPanKnobs {
+  pan1: number;
+  pan2: number;
+}
+
 // the knobs of the modules of a voice no param of it carries, which playing voices follow (one `knobs` event for
 // every module: KNOB_ORDER of voice-modules.ts on the wire)
 export interface VoiceModuleKnobs {
   noise: VoiceNoiseKnobs;
   sub: VoiceSubKnobs;
   warp: VoiceWarpKnobs;
+  oscPan: VoiceOscPanKnobs;
 }
 export type KnobsModule = keyof VoiceModuleKnobs;
 
