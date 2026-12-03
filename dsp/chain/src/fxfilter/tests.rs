@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use dsp_core::filter_model::{design_gain2, model_design, more_droop};
 use dsp_core::model_spans::SEGMENT;
 use dsp_core::simd::F32x4;
-use jsmath::cos;
+use jsmath::{cos, sin, PI};
 
 const RATE: f64 = 48000.0;
 
@@ -686,7 +686,7 @@ fn a_drive_or_a_fat_gone_in_the_first_span_makes_no_click() {
     }
 }
 
-// the level is a gain of 4 v², the mix wet sin²(π mix / 2) and dry 1 - wet², the level of both
+// the level is a gain of 4 v², the mix wet sin²(π mix / 2) and dry 1 - wet², the level of the wet signal alone
 #[test]
 fn the_level_and_the_mix_are_its_laws() {
     let frames = 20 * 128;
@@ -713,7 +713,7 @@ fn the_level_and_the_mix_are_its_laws() {
         let gain = 4.0 * level * level;
         for channel in 0..2 {
             for i in 0..frames {
-                let expected = gain * ((1.0 - w * w) * input[channel][i] as f64 + w * wet[channel][i] as f64);
+                let expected = (1.0 - w * w) * input[channel][i] as f64 + gain * w * wet[channel][i] as f64;
                 assert!(
                     (out[channel][i] as f64 - expected).abs() < 1e-6,
                     "level {level} mix {mix} at {i}"

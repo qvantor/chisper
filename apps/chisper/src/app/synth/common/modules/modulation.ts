@@ -121,9 +121,9 @@ export const modulation = () =>
         update(source, target, ({ [flag]: _, ...rest }) => (value ? { ...rest, [flag]: value } : rest));
       };
       return {
-        // a source already on the knob keeps its amount, none is added past the limits; an LFO and a macro bipolar
-        // by default on a knob centered on 0 (around its value), an envelope and VELO uni (up from it: at rest the
-        // knob is its value)
+        // a source already on the knob keeps its amount, none is added past the limits; an LFO bipolar by default
+        // on a knob centered on 0 (around its value), a macro, an envelope and VELO uni (up from it: at rest the knob
+        // is its value)
         addRoute: (
           source: ModSource,
           target: string,

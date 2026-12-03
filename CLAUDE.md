@@ -362,7 +362,7 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   and 2, the right one's in 1 and 3; `spans::<true>`). Its laws: the cutoff in Hz (the knob of the reference the note
   136.8 v, 8.176 Hz..22.05 kHz; a route in octaves of that travel, as the reference's of 136.8 semitones), Pan the
   cutoff of the left channel up and of the right one down by 32 x³ semitones (x = (50 - Pan) / 50), the level 4 v² of
-  the dry and the wet signal, the mix inside (`Law::Inside`: wet sin²(π mix / 2), dry 1 - wet², no latency), a fresh
+  the filtered signal alone (the reference's of the dry signal too: deliberate, as the chorus), the mix inside (`Law::Inside`: wet sin²(π mix / 2), dry 1 - wet², no latency), a fresh
   one MG Low 6 at 425 Hz all wet. The knobs glide 3.3 ms (the voice's), the cutoff in octaves; the cutoff, Res, Drive,
   Var and Pan are lines of the routes read at the end of each span (32 samples, the points of the lines), the level and
   the mix once a block; a change of type crossfades 10 ms (one during a fade waits). Its screen (`fxfilter-screen.tsx`:

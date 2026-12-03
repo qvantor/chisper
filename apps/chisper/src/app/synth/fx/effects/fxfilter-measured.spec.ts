@@ -255,7 +255,7 @@ describe('fxfilter against the Audio Unit', () => {
     });
   });
 
-  it('has the level of the reference: × 4 knob², of the dry signal too', () => {
+  it('has the level of the reference: × 4 knob², of the filtered signal alone', () => {
     const frequency = 3 * F0;
     MEASURED.level
       .filter(([knob]) => knob > 0)
@@ -273,11 +273,14 @@ describe('fxfilter against the Audio Unit', () => {
         RATE / 2,
         RATE
       ).amplitude;
-    // (the reference at Wet 0, Level 0.25: its dry signal 12 dB down)
-    expect(MEASURED.routes.dryLevel - MEASURED.routes.wet).toBeCloseTo(-12.04, 1);
     const unity = through(0.5, 1);
     expect(dB(through(0.25, 1) / unity)).toBeCloseTo(-12.04, 1);
-    expect(dB(through(0.25, 0) / unity)).toBeCloseTo(-12.04, 1);
+    // deliberate, as the chorus: the dry signal as it is (the reference at Wet 0, Level 0.25: its dry signal 12 dB
+    // down)
+    expect(MEASURED.routes.dryLevel - MEASURED.routes.wet).toBeCloseTo(-12.04, 1);
+    const dry = through(0.25, 0);
+    expect(dB(dry / through(0.5, 0))).toBeCloseTo(0, 3);
+    expect(dB(dry / unity)).toBeCloseTo(0, 1);
   });
 
   // Drive: the gain of a quiet sine by the knob ((1 + d)⁴), the saturation of louder ones (the curve of the filter

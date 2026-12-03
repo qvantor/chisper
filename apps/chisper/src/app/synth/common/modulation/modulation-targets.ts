@@ -5,7 +5,6 @@ import {
   FX_TYPES,
   FxType,
   isLfo,
-  isMacro,
   LFO_RATE_MAX,
   LFO_RATE_MIN,
   LFO_SMOOTH_MAX,
@@ -300,10 +299,10 @@ export const centered = (id: string, filterType?: FilterType) => {
   return definition.range[0] === -definition.range[1];
 };
 
-// a route of `source` added to knob `id` moves it around its value (bipolar) by default: an LFO or a macro on a knob
-// centered on 0 (`filterType`: of Var), the others up from it
+// a route of `source` added to knob `id` moves it around its value (bipolar) by default: an LFO on a knob centered
+// on 0 (`filterType`: of Var), the others up from it: a macro too on every knob (at 0 it leaves the knob at its value)
 export const bipolarByDefault = (source: ModSource, id: string, filterType?: FilterType) =>
-  (isLfo(source) || isMacro(source)) && centered(id, filterType);
+  isLfo(source) && centered(id, filterType);
 
 // the amount of a route in the units of the param (octaves for a log one, a share of the travel of a pow one)
 export const amountInUnits = (amount: number, scale: ModScale, [min, max]: [number, number]) =>
