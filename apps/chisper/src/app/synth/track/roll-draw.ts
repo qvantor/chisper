@@ -55,7 +55,7 @@ export const ROLL_COLORS = {
   pressed: hexToRgba(colors.accent, 0.8),
 };
 
-const FONT = '"Inter Tight", sans-serif';
+export const ROLL_FONT = '"Inter Tight", sans-serif';
 
 // a hex color between `from` (0) and `to` (1)
 const mix = (from: string, to: string, share: number) => {
@@ -117,8 +117,58 @@ const outline = (
   context.stroke();
 };
 
-// the background: the rows of the white keys lighter, a line under each C, the lines of the grid (where they are 6 px
-// apart at least; else of the beats, else of the bars), the part past the end of the loop shaded, its end a line
+// the ticks of the lines of the grid of `step` where they are 6 px apart at least; else of the beats, else of the bars
+const gridStep = (view: RollView, step: number) =>
+  [step, CLIP_PPQ, CLIP_BAR].find((ticks) => ticks * view.scale >= 6) ?? CLIP_BAR;
+
+// the lines of the grid of `step` (gridStep) down the view from `top` (px): of the bars, the beats and the others in
+// these colors
+export const drawGridLines = (
+  context: CanvasRenderingContext2D,
+  view: RollView,
+  step: number,
+  [bar, beat, line]: readonly [string, string, string],
+  top = 0
+) => {
+  const grid = gridStep(view, step);
+  const to = xTick(view, view.width);
+  for (let tick = Math.max(0, Math.floor(xTick(view, 0) / grid) * grid); tick <= to; tick += grid) {
+    context.fillStyle = tick % CLIP_BAR === 0 ? bar : tick % CLIP_PPQ === 0 ? beat : line;
+    context.fillRect(Math.round(tickX(view, tick)), top, 1, view.height - top);
+  }
+};
+// (the grid of the roll)
+const ROLL_GRID = [ROLL_COLORS.bar, ROLL_COLORS.beat, ROLL_COLORS.line] as const;
+
+// the part of the view past the end of the loop shaded, its end a line
+export const drawLoopEnd = (context: CanvasRenderingContext2D, view: RollView, length: number) => {
+  const { width, height } = view;
+  const end = tickX(view, length);
+  if (end < width) {
+    context.fillStyle = ROLL_COLORS.past;
+    context.fillRect(Math.max(0, end), 0, width - Math.max(0, end), height);
+  }
+  context.fillStyle = ROLL_COLORS.loop;
+  context.fillRect(Math.round(end) - 1, 0, 2, height);
+};
+
+// the rectangle of a rubber band from (x0, y0) to (x1, y1), px
+export const drawRubber = (
+  context: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+) => {
+  context.fillStyle = hexToRgba(ROLL_COLORS.rubber, 0.14);
+  context.fillRect(x0, y0, x1 - x0, y1 - y0);
+  context.strokeStyle = hexToRgba(ROLL_COLORS.rubber, 0.8);
+  context.lineWidth = 1;
+  context.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(x1 - x0), Math.round(y1 - y0));
+};
+
+// the background: the rows of the white keys lighter, a line under each C, the lines of the grid (gridStep), the part
+// past the end of the loop shaded, its end a line
 export const drawGrid = (context: CanvasRenderingContext2D, view: RollView, grid: number, length: number) => {
   const { width, height, row } = view;
   context.fillStyle = ROLL_COLORS.background;
@@ -137,20 +187,8 @@ export const drawGrid = (context: CanvasRenderingContext2D, view: RollView, grid
       context.fillRect(0, y + row - 1, width, 1);
     }
   }
-  const step = [grid, CLIP_PPQ, CLIP_BAR].find((ticks) => ticks * view.scale >= 6) ?? CLIP_BAR;
-  const to = xTick(view, width);
-  for (let tick = Math.max(0, Math.floor(xTick(view, 0) / step) * step); tick <= to; tick += step) {
-    context.fillStyle =
-      tick % CLIP_BAR === 0 ? ROLL_COLORS.bar : tick % CLIP_PPQ === 0 ? ROLL_COLORS.beat : ROLL_COLORS.line;
-    context.fillRect(Math.round(tickX(view, tick)), 0, 1, height);
-  }
-  const end = tickX(view, length);
-  if (end < width) {
-    context.fillStyle = ROLL_COLORS.past;
-    context.fillRect(Math.max(0, end), 0, width - Math.max(0, end), height);
-  }
-  context.fillStyle = ROLL_COLORS.loop;
-  context.fillRect(Math.round(end) - 1, 0, 2, height);
+  drawGridLines(context, view, grid, ROLL_GRID);
+  drawLoopEnd(context, view, length);
   underPitches(context, view, width);
 };
 
@@ -171,7 +209,7 @@ export const drawNotes = (
   selected: ReadonlySet<number>
 ) => {
   const label = view.row >= LABEL_ROW;
-  context.font = `600 ${Math.min(10, view.row - 4)}px ${FONT}`;
+  context.font = `600 ${Math.min(10, view.row - 4)}px ${ROLL_FONT}`;
   context.textBaseline = 'middle';
   const draw = (note: ClipNote, chosen: boolean) => {
     const rect = noteBox(view, note);
@@ -234,11 +272,7 @@ export const drawHover = (
     const x1 = tickX(view, Math.max(rubber.t0, rubber.t1));
     const y0 = pitchY(view, Math.max(rubber.p0, rubber.p1));
     const y1 = pitchY(view, Math.min(rubber.p0, rubber.p1)) + view.row;
-    context.fillStyle = hexToRgba(ROLL_COLORS.rubber, 0.14);
-    context.fillRect(x0, y0, x1 - x0, y1 - y0);
-    context.strokeStyle = hexToRgba(ROLL_COLORS.rubber, 0.8);
-    context.lineWidth = 1;
-    context.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(x1 - x0), Math.round(y1 - y0));
+    drawRubber(context, x0, y0, x1, y1);
   }
 };
 
@@ -311,7 +345,7 @@ export const drawRuler = (
     Math.max(0, end - Math.max(0, tickX(view, 0))),
     3
   );
-  context.font = `600 10px ${FONT}`;
+  context.font = `600 10px ${ROLL_FONT}`;
   context.textBaseline = 'middle';
   const barWidth = CLIP_BAR * view.scale;
   const every = [1, 2, 4, 8, 16].find((n) => barWidth * n >= 28) ?? 32;
@@ -346,7 +380,7 @@ export const drawKeys = (context: CanvasRenderingContext2D, view: RollView, widt
   const { row } = view;
   context.fillStyle = ROLL_COLORS.keyWhite;
   context.fillRect(0, 0, width, view.height);
-  context.font = `600 ${Math.min(10, Math.max(8, row - 4))}px ${FONT}`;
+  context.font = `600 ${Math.min(10, Math.max(8, row - 4))}px ${ROLL_FONT}`;
   context.textBaseline = 'middle';
   context.textAlign = 'right';
   const first = yPitch(view, 0);

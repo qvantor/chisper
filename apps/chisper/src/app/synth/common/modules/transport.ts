@@ -68,9 +68,9 @@ export const transport = ({ synthCore: [{ clock }], bpm }: Deps) =>
     const $playing = new PrimitiveBS<boolean>(false);
     const $segments = new BehaviorSubject<TempoSegment[]>([firstSegment($bpm.value)]);
     const $changes = new Subject<TempoChange>();
-    // the time of the context the track has sent its notes up to, at the times of their beats on the segments as
-    // they are (0: none)
-    const scheduled = { until: 0 };
+    // the time of the context the track has sent its notes up to, and the pieces of its lines (their ends: past the
+    // notes), at the times of their beats on the segments as they are (0: none)
+    const scheduled = { until: 0, lines: 0 };
     return {
       $bpm,
       $source,
@@ -81,8 +81,11 @@ export const transport = ({ synthCore: [{ clock }], bpm }: Deps) =>
       scheduled,
       // the time a segment can start at: its states reach the audio threads before it, and the notes the track has
       // sent stay at their times (one before them would move their beats: a note off of a faster tempo would come
-      // before the note on sent at the tempo before)
-      soonest: () => Math.max(clock.currentTime + LFO_LEAD, scheduled.until),
+      // before the note on sent at the tempo before); so do the pieces of its lines for a new tempo. Not for a locate
+      // (`located`): the lines start again there with a step, the pieces sent are no more from it (one after them
+      // came up to a piece after its time, its beat past the one asked for: the note on it left out)
+      soonest: (located = false) =>
+        Math.max(clock.currentTime + LFO_LEAD, scheduled.until, located ? 0 : scheduled.lines),
       // the beat the transport is at at `t` (seconds of the context)
       beatAt: (t: number) => beatAt($segments.value, t),
       // the tempo at `t`
@@ -107,7 +110,7 @@ export const transport = ({ synthCore: [{ clock }], bpm }: Deps) =>
         // the transport at `beat` at `at` (at `bpm`, by default the tempo in effect); at the soonest (now +
         // LFO_LEAD, after the notes of the track sent), on the line of the beats from there
         locate: (beat: number, at: number, bpm = $tempo.value) => {
-          const time = Math.max(at, soonest());
+          const time = Math.max(at, soonest(true));
           apply({ time, beat: beat + ((time - at) * bpm) / 60, bpm }, true);
         },
         // a segment of a MIDI Clock: its tempo from `time` on, at `beat` there (no step of the beat when it is on
@@ -125,9 +128,11 @@ export const transport = ({ synthCore: [{ clock }], bpm }: Deps) =>
         setPlaying: (playing: boolean) => {
           if (playing !== $playing.value) $playing.next(playing);
         },
-        // the track has sent its notes up to `time` (seconds of the context): no segment starts before it
-        scheduleUntil: (time: number) => {
+        // the track has sent its notes up to `time` (seconds of the context), the pieces of its lines up to `lines`:
+        // no segment starts before the notes, no new tempo before the pieces
+        scheduleUntil: (time: number, lines = time) => {
           scheduled.until = time;
+          scheduled.lines = lines;
         },
       };
     })

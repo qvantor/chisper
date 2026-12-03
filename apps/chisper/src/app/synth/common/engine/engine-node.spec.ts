@@ -621,16 +621,27 @@ describe('createEngineNode', () => {
     it('tells the node the levels of the macros as they are sent; a node made later starts with them at once', async () => {
       const { engine, node, nodes } = await ready();
       expect(node.options.processorOptions).not.toHaveProperty('macros');
-      engine.macros.set({ levels: [0.5, null, null, null], at: 2 });
-      expect(posts(node)).toEqual([{ macros: { levels: [0.5, null, null, null], at: 2 } }]);
+      engine.macros.set([{ levels: [0.5, null, null, null], at: 2 }]);
+      expect(posts(node)).toEqual([{ macros: [{ levels: [0.5, null, null, null], at: 2 }] }]);
+      // the pieces of an automation in one message; a node made later does not start at their levels
+      engine.macros.set([
+        { levels: [1, null, null, null], at: 3, until: 3.5 },
+        { levels: [null, 1, null, null], at: 3, until: 3.5 },
+      ]);
+      expect(posts(node).at(-1)).toEqual({
+        macros: [
+          { levels: [1, null, null, null], at: 3, until: 3.5 },
+          { levels: [null, 1, null, null], at: 3, until: 3.5 },
+        ],
+      });
       throws(node);
       // (told while there is no node)
-      engine.macros.set({ levels: [null, 0.25, null, 1] });
+      engine.macros.set([{ levels: [null, 0.25, null, 1] }]);
       engine.retry();
       await flush();
       expect(nodes()[1].options.processorOptions.macros).toEqual([0.5, 0.25, 0, 1]);
       // every macro at 0 again: none in the options of a node
-      engine.macros.set({ levels: [0, 0, 0, 0] });
+      engine.macros.set([{ levels: [0, 0, 0, 0] }]);
       throws(nodes()[1]);
       engine.retry();
       await flush();

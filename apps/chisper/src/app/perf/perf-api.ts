@@ -294,9 +294,7 @@ export const createPerfApi = (models: PerfModels) => {
       clip.bpm,
       core.$masterGain.value
     );
-    const buffer = await (
-      await render(sound, { notes: clip.notes, length: clip.length }, options)
-    ).arrayBuffer();
+    const buffer = await (await render(sound, clip, options)).arrayBuffer();
     const ms = performance.now() - started;
     const sha256 = bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', buffer)));
     let base64: string | undefined;

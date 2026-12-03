@@ -8,10 +8,12 @@ import {
   CLIP_PPQ,
   CLIP_VELOCITY_MAX,
   CLIP_VELOCITY_MIN,
+  ClipAuto,
   ClipNote,
   compareNotes,
   sameNote,
 } from '@chisper/preset-schema';
+import { autoEnd } from './track-auto';
 import { loopTick } from './track-events';
 
 // the edits of the piano roll: pure functions of the notes of a clip (sorted by compareNotes) and the indexes of the
@@ -366,26 +368,29 @@ export const withLength = (notes: readonly ClipNote[], length: number) =>
       return start + duration > length ? [start, length - start, pitch, velocity] : note;
     });
 
-// the tick the last of the notes ends at (0: none)
-const lastEnd = (notes: readonly ClipNote[]) =>
-  notes.reduce((end, [start, duration]) => Math.max(end, start + duration), 0);
+// the tick the last of the notes ends at, or the last point of the lines (0: none)
+const lastEnd = (notes: readonly ClipNote[], auto?: ClipAuto) =>
+  notes.reduce((end, [start, duration]) => Math.max(end, start + duration), autoEnd(auto));
 
-// the loop of the notes: up to the end of the bar the last of them ends in, a bar at least
-export const notesEnd = (notes: readonly ClipNote[]) =>
-  Math.min(CLIP_LENGTH_MAX, Math.max(1, Math.ceil(lastEnd(notes) / CLIP_BAR)) * CLIP_BAR);
+// the loop of the notes (and of the lines): up to the end of the bar the last of them ends in, a bar at least
+export const notesEnd = (notes: readonly ClipNote[], auto?: ClipAuto) =>
+  Math.min(CLIP_LENGTH_MAX, Math.max(1, Math.ceil(lastEnd(notes, auto) / CLIP_BAR)) * CLIP_BAR);
 
-// the loop the notes make by themselves: 4 bars (a new clip's), longer up to the end of the bar the last of them ends in
-export const autoLength = (notes: readonly ClipNote[]) => Math.max(CLIP_LENGTH_DEFAULT, notesEnd(notes));
+// the loop the notes and the lines make by themselves: 4 bars (a new clip's), longer up to the end of the bar the last
+// of them ends in
+export const autoLength = (notes: readonly ClipNote[], auto?: ClipAuto) =>
+  Math.max(CLIP_LENGTH_DEFAULT, notesEnd(notes, auto));
 
-// the loop after an edit of its notes: by the notes (autoLength), unless its end was set apart from them by its flag
-// (shorter, a beat of a loop; or longer, silence after them): then it stays while they end within it, a note past it
-// takes it to the end of its bar
+// the loop after an edit of its notes or its lines: by them (autoLength), unless its end was set apart from them by
+// its flag (shorter, a beat of a loop; or longer, silence after them): then it stays while they end within it, a note
+// or a point past it takes it to the end of its bar. The notes taken away keep the loop of the lines
 export const loopLength = (
-  before: { length: number; notes: readonly ClipNote[] },
-  notes: readonly ClipNote[]
+  before: { length: number; notes: readonly ClipNote[]; auto?: ClipAuto },
+  notes: readonly ClipNote[],
+  auto = before.auto
 ) => {
-  if (before.length === autoLength(before.notes)) return autoLength(notes);
-  return lastEnd(notes) <= before.length ? before.length : notesEnd(notes);
+  if (before.length === autoLength(before.notes, before.auto)) return autoLength(notes, auto);
+  return lastEnd(notes, auto) <= before.length ? before.length : notesEnd(notes, auto);
 };
 
 // the bars the roll shows: 5 at least, 2 empty ones at least after the bar the notes end in (a bar after the end of the

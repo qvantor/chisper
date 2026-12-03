@@ -156,6 +156,7 @@ export const createTrack = (
       transport: modules.transport,
       inputController: modules.inputController,
       synth: modules.synth,
+      modulation: modules.modulation,
       createClock: create,
       loadClip,
     }),

@@ -121,11 +121,12 @@ export const useKnobModulation = (target: string, knob?: KnobScale): KnobModulat
     [$macroNames, macrosOn]
   );
   const macroLabels = useObservable($macroLabels, labelsOf(macrosOn, $macroNames.value));
-  const $macros = module?.[0].$macros;
+  const liveMacro = module?.[0].liveMacro;
   const level = React.useCallback(
     (source: ModSource) => () => {
-      // (the level of a macro is the model's: with a note or without, without the synth too)
-      if (isMacro(source)) return $macros?.value[MACROS.indexOf(source)] ?? null;
+      // (the level of a macro is the model's, as it sounds, a line of the track too: with a note or without, without
+      // the synth too)
+      if (isMacro(source)) return liveMacro?.(MACROS.indexOf(source)) ?? null;
       if (!synth || !core) return null;
       const { audioCtx } = core[0];
       const index = MOD_SOURCES.indexOf(source);
@@ -136,7 +137,7 @@ export const useKnobModulation = (target: string, knob?: KnobScale): KnobModulat
       if (!note) return null;
       return noteLevel(note, index, audioCtx.currentTime - note.start);
     },
-    [synth, core, $macros]
+    [synth, core, liveMacro]
   );
   const scale = knob?.scale;
   const [min, max] = knob?.range ?? [];

@@ -74,6 +74,8 @@ export interface OscExports extends CoreExports {
   osc_shared_lfo_table: (shared: number, lfo: number) => void;
   osc_shared_lfos: (shared: number, at: number, instantly: number) => void;
   osc_shared_macros: (shared: number, at: number, instantly: number) => void;
+  // (none in a core of before the pieces of an automation)
+  osc_shared_macros_until?: (shared: number, at: number, until: number) => void;
   osc_io: (shared: number, frames: number) => number;
   osc_io_stride: (shared: number) => number;
   osc_io_lengths: (shared: number) => number;
@@ -384,14 +386,17 @@ export const createVoiceSharedWasm = (scope: OscScope) => {
       scope.exports.osc_shared_lfos(handle, at, instantly ? 1 : 0);
     },
     // the levels of the macros of its voices from frame `at` on (0: the next block; null: that macro as it is;
-    // `instantly`: there at once, those that wait forgotten). Levels of 0 while none was ever set are what the core
-    // has: not sent (a core of before the macros, the null test, takes the nodes of this tree)
-    setMacros: (levels: readonly (number | null)[], at = 0, instantly = false) => {
-      if (!macrosSet && levels.every((level) => level === null || level === 0)) return;
+    // `instantly`: there at once, those that wait forgotten), or with `until` a piece from frame `at` to them, there
+    // at frame `until` (a core of before the pieces takes it as a level at `at`). Levels of 0 while none was ever set
+    // are what the core has: not sent (a core of before the macros, the null test, takes the nodes of this tree)
+    setMacros: (levels: readonly (number | null)[], at = 0, instantly = false, until?: number) => {
+      if (!macrosSet && until === undefined && levels.every((level) => level === null || level === 0)) return;
       macrosSet = true;
       const command = scope.command();
       for (let k = 0; k < MACROS; k++) command[k] = levels[k] ?? NaN;
-      scope.exports.osc_shared_macros(handle, at, instantly ? 1 : 0);
+      const piece = scope.exports.osc_shared_macros_until;
+      if (until !== undefined && piece) piece(handle, at, until);
+      else scope.exports.osc_shared_macros(handle, at, instantly ? 1 : 0);
     },
     // (once no voice of it is left)
     free: () => scope.exports.osc_shared_free(handle),

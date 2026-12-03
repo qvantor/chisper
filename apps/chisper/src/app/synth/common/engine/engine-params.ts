@@ -1,4 +1,4 @@
-import type { ChainMessage, ChainReport, ChainState } from '../chain/chain-params';
+import type { ChainMessage, ChainReport, ChainState, MacrosState } from '../chain/chain-params';
 import type { LfosState } from '../lfo/lfo-curve';
 import type { BuilderPortMessage } from '../wavetable/wavetable-builder';
 import type {
@@ -39,6 +39,8 @@ export interface EngineOptions {
   lfos?: LfosState;
   // the levels of the macros as they are (MACROS, both halves have them at once; none: all 0)
   macros?: readonly number[];
+  // the pieces of an automation of the macros of a scene, before its first block (the parity of the browsers)
+  automation?: readonly MacrosState[];
   // the events of a scene, before its first block (a message to an OfflineAudioContext comes in a block no one can
   // tell)
   events?: VoiceEvent[];

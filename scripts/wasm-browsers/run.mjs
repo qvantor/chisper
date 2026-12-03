@@ -78,10 +78,10 @@ const renderInPage = (page, { bundle, processor, options, rate, input }) =>
 // through the chain of that state into the two channels of the output
 const renderOscInPage = (
   page,
-  { bundle, processor, rate, frames, tables, voices, events, lfos, state, macros }
+  { bundle, processor, rate, frames, tables, voices, events, lfos, state, macros, automation }
 ) =>
   page.evaluate(
-    async ({ bundle, processor, rate, frames, tables, voices, events, lfos, state, macros }) => {
+    async ({ bundle, processor, rate, frames, tables, voices, events, lfos, state, macros, automation }) => {
       const decode = (text) => {
         const binary = atob(text);
         const bytes = new Uint8Array(binary.length);
@@ -132,8 +132,9 @@ const renderOscInPage = (
         processorOptions: {
           events,
           ...(state ? { state } : { tap: true }),
-          // the levels of the macros at once
+          // the levels of the macros at once, the pieces of their automation
           ...(macros && { macros }),
+          ...(automation && { automation }),
           // the LFOs at once, their tables Float32Arrays
           ...(lfos && {
             lfos: {
@@ -153,7 +154,7 @@ const renderOscInPage = (
         encode(rendered.getChannelData(channel))
       );
     },
-    { bundle, processor, rate, frames, tables, voices, events, lfos, state, macros }
+    { bundle, processor, rate, frames, tables, voices, events, lfos, state, macros, automation }
   );
 
 const differences = (a, b) => {
@@ -206,6 +207,7 @@ try {
                 voices: scene.voices,
                 state: scene.whole ? scene.state : null,
                 macros: scene.macros ?? null,
+                automation: scene.automation ?? null,
                 tables,
                 events: sceneEvents(scene),
                 lfos: await sceneLfos(scene),

@@ -1,4 +1,5 @@
 import { FX_TYPES, LFO_DEFAULTS } from '@chisper/preset-schema';
+import { recordAnalytics } from '../../../../test-utils/analytics';
 import { createMidiLearn } from '../../../../test-utils/models';
 import { MOD_TARGETS } from '../modulation/modulation-targets';
 import { FX_REGISTRY } from '../../fx/effects';
@@ -207,9 +208,12 @@ describe('midi targets', () => {
   it('moves a macro as a CC of a MIDI input', () => {
     const { target, modulation } = setup();
     const moves: unknown[] = [];
-    modulation[0].$macroMoves.subscribe((move) => moves.push(move));
+    modulation[0].$macroMoves.subscribe((batch) => moves.push(...batch));
+    const { features } = recordAnalytics();
     target<KnobTarget>('macro3').set(0.4);
     expect(modulation[0].$macros.value[2]).toBe(0.4);
-    expect(moves).toEqual([expect.objectContaining({ source: 'midi' })]);
+    expect(moves).toEqual([{ levels: [null, null, 0.4, null] }]);
+    // (not a hand)
+    expect(features()).toEqual([]);
   });
 });

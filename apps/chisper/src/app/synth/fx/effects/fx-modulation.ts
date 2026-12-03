@@ -67,9 +67,11 @@ const LFO_COUNT = 4;
 // `source` reads an envelope (else the velocity, VELO, the same all along the note, an LFO or a macro)
 export const isEnvelope = (note: FxNote, source: number) => source < note.envelopes.length;
 
-// the levels of the macros as they are now (MACRO 1–4, within 0..1: the modulation model has them)
+// the levels of the macros as they are now (MACRO 1–4, within 0..1: the modulation model has them; the array may be
+// written again by the next call: read at once, never kept)
 export type MacroLevels = () => readonly number[];
-const NO_MACROS: MacroLevels = () => [];
+const NO_LEVELS: readonly number[] = [];
+const NO_MACROS: MacroLevels = () => NO_LEVELS;
 // the level of macro source `source` among `levels`
 const macroLevel = (levels: readonly number[], source: number) => levels[source - MACRO_SOURCE] ?? 0;
 
@@ -189,7 +191,8 @@ export const createNoteLfos = (
   const modsOf = globals.map((global, lfo) => (t: number): LfoMods => {
     const mods = moved[lfo];
     const routes = knobs[lfo];
-    const levels = macros();
+    // (the levels of the lines of the track worked out only for routes of the macros)
+    const levels = macroed[lfo] ? macros() : NO_LEVELS;
     for (let k = 0; k < routes.length; k++) {
       const [knob, list, macro] = routes[k];
       // (without a note a knob no macro moves is its own)

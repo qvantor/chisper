@@ -31,7 +31,8 @@ use crate::units::{law, Law, Moves, Unit, DELAY, EQ, FXFILTER, LIMITER, MAX_METE
 /// the events: the params of a slot (a: the slot, b: the bits of the keys, the values by key), its mix (a, b),
 /// whether it plays (a, b: not 0), the order (a: how many slots, the values: which), the master gain (a), the
 /// mute (a: the seconds of the fade), its end, everything forgotten (a preset switch), the levels of the macros (the
-/// values: MACROS, one that is not a number leaves its macro; a: not 0, there at once). Only appended to (the ABI)
+/// values: MACROS, one that is not a number leaves its macro; a: not 0, there at once; b: not 0, a piece from its
+/// frame to them, there at frame b). Only appended to (the ABI)
 pub const SET_PARAMS: u32 = 0;
 pub const SET_MIX: u32 = 1;
 pub const SET_ACTIVE: u32 = 2;
@@ -365,8 +366,16 @@ impl Chain {
 
     /// an event from frame `at` on (allocates when the queue grows: not while a block renders). One without a
     /// time (`at` 0) is of now, and now is not before a time that came before it: an unmute sent after a mute
-    /// with a time is taken after it, even when no block was rendered between them
+    /// with a time is taken after it, even when no block was rendered between them. The levels of the macros wait
+    /// in a queue of their own (macros.rs, as those of the voices: `a` not 0 there at once, `b` not 0 the frame a
+    /// piece is at its levels): they hold back no event, none holds them back
     pub fn push(&mut self, event: Event) {
+        if event.kind == SET_MACROS {
+            let until = if event.b > 0.0 { event.b } else { f64::NAN };
+            self.modulation
+                .push_macros(event.at, until, &event.values, event.a != 0.0);
+            return;
+        }
         let due = if event.at > 0.0 {
             self.stamped = max(self.stamped, event.at);
             event.at
@@ -591,7 +600,6 @@ impl Chain {
                     self.end();
                 }
             }
-            SET_MACROS => self.modulation.set_macros(&event.values, event.a != 0.0),
             _ => {}
         }
     }
@@ -1057,6 +1065,11 @@ impl Chain {
             .get(kind)
             .and_then(|slot| slot.unit.as_ref())
             .is_none_or(|unit| unit.idle())
+    }
+
+    /// the levels of the macros as the chain has them (its modulation's)
+    pub fn macros(&self) -> &dsp_core::macros::Macros {
+        self.modulation.macros()
     }
 
     /// the samples the limiter delays the sound by (0: none)

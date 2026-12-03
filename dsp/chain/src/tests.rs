@@ -572,6 +572,51 @@ fn an_event_without_a_time_follows_the_ones_before_it() {
     assert_eq!(bits(&out[0][8 * BLOCK..]), bits(&input[0][8 * BLOCK..]));
 }
 
+// the levels of the macros wait in a queue of their own: the pieces of an automation sent ahead (and levels with a
+// frame) hold back no knob of an effect, no master gain, no mute; a mute with a time holds back no level of now
+#[test]
+fn the_levels_of_the_macros_hold_back_no_event_and_no_event_holds_them_back() {
+    let rate = 48000.0;
+    let frames = 16 * BLOCK;
+    let input = [vec![0.5f32; frames], vec![0.5f32; frames]];
+    let nan = f64::NAN;
+    let mut chain = Chain::new(rate, &params(), false);
+    let mut moved = 0.0;
+    let out = render(&mut chain, &input, |chain, at| {
+        if at == 5 * BLOCK {
+            moved = chain.macros().level(2, BLOCK - 1);
+        }
+        if at == 2 * BLOCK {
+            let mut piece = event(SET_MACROS, 0.0, 9.0 * BLOCK as f64, &[1.0, nan, nan, nan]);
+            piece.at = 8.0 * BLOCK as f64;
+            chain.push(piece);
+            let mut level = event(SET_MACROS, 0.0, 0.0, &[nan, 1.0, nan, nan]);
+            level.at = 3.0 * BLOCK as f64;
+            chain.push(level);
+            chain.push(event(MASTER_GAIN, 0.5, 0.0, &[]));
+        }
+        if at == 4 * BLOCK {
+            chain.push(Event {
+                at: 6.0 * BLOCK as f64,
+                ..event(MUTE, 0.0, 0.0, &[])
+            });
+            chain.push(event(SET_MACROS, 0.0, 0.0, &[nan, nan, 0.5, nan]));
+        }
+    });
+    // (the gain from the next block, not from the frames of the macros)
+    assert!(out[0][..2 * BLOCK].iter().all(|value| *value == 0.5));
+    assert!(out[0][2 * BLOCK..6 * BLOCK].iter().all(|value| *value == 0.25));
+    assert!(out[0][6 * BLOCK..].iter().all(|value| *value == 0.0));
+    // the level of MACRO 3 from the block of 4 · 128 (the frame of the level of MACRO 2 has passed), not after the
+    // mute's frame
+    assert!(moved > 0.0);
+    let macros = chain.macros();
+    assert_eq!(
+        (macros.level(0, 0), macros.level(1, 0), macros.level(2, 0)),
+        (1.0, 1.0, 0.5)
+    );
+}
+
 // the LFO of a chorus goes on in a slot that renders nothing (off, out of the order) as in one at rest: where a
 // unit left to rest that long has it
 #[test]

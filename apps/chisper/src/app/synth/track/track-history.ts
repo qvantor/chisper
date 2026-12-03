@@ -1,10 +1,12 @@
-import type { ClipNote } from '@chisper/preset-schema';
+import type { ClipAuto, ClipNote } from '@chisper/preset-schema';
 
-// the undo of the clip: its notes and length before each edit, in memory (not kept by the tab), HISTORY_MAX steps
+// the undo of the clip: its notes, lines and length before each edit, in memory (not kept by the tab), HISTORY_MAX
+// steps
 
 export interface ClipBody {
   length: number;
   notes: ClipNote[];
+  auto?: ClipAuto;
 }
 
 export const HISTORY_MAX = 100;

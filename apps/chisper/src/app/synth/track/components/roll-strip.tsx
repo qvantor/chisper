@@ -15,8 +15,10 @@ import {
 import {
   ActionKey,
   DragValue,
+  ExtendIcon,
   FollowIcon,
   LegatoIcon,
+  OverdubIcon,
   QuantizeIcon,
   SelectIcon,
   SnapIcon,
@@ -92,15 +94,17 @@ interface Props {
   compact?: boolean;
 }
 
-// over the roll, in groups: the transport (Play, REC: the notes of the inputs into the loop, where the output plays,
-// the tempo of the synth: the display of the settings, shown only while a MIDI Clock leads it), the grid and its snap, the tools (select or draw, the sound of the edits), the edits of all or the
-// selected notes, undo and redo; on the right the view (following the playhead, the zoom). The loop follows the
-// notes: no length here, its flag on the ruler
+// over the roll, in groups: the transport (Play, REC: the notes of the inputs and the macros turned into the loop,
+// where the output plays; its mode, Extend or Overdub; the tempo of the synth: the display of the settings, shown only
+// while a MIDI Clock leads it), the grid and its snap, the tools (select or draw, the sound of the edits), the edits of
+// all or the selected notes, undo and redo; on the right the view (following the playhead, the zoom). The loop follows
+// the notes: no length here, its flag on the ruler
 export const RollStrip = ({ editor, compact = false }: Props) => {
-  const [{ $history, $armed, $recording }, actions] = useTrack();
+  const [{ $history, $armed, $recording, $recordMode }, actions] = useTrack();
   const history = useBehaviorSubject($history);
   const armed = useBehaviorSubject($armed);
   const recording = useBehaviorSubject($recording);
+  const mode = useBehaviorSubject($recordMode);
   return (
     <Root className={cls({ compact })} data-testid='roll-strip'>
       {/* the transport: Play, where the output plays, the tempo */}
@@ -120,7 +124,24 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
             onChange={(on) => (on ? actions.record() : actions.stopRecording())}
             name={recording ? 'Stop recording' : 'Record'}
             icon={<MdFiberManualRecord />}
-            hint={`The notes of the computer keyboard, the piano and MIDI into the clip, over its notes; the loop runs on a bar at a time (up to 32); from a stop it plays · ${KEYS.record}`}
+            hint={`The notes of the computer keyboard, the piano and MIDI into the clip, and the macros you turn into their lines (a knob while you hold it, a CC until it rests); from a stop it plays · ${KEYS.record}`}
+          />
+        </SwitchKeys>
+        {/* the mode of REC: by the clip (Overdub over notes or lines), chosen by hand until another clip */}
+        <SwitchKeys aria-label='Mode of the recording'>
+          <SwitchKey
+            on={mode === 'extend'}
+            onChange={() => actions.setRecordMode('extend')}
+            name='Extend'
+            icon={<ExtendIcon />}
+            hint='REC runs the loop on a bar at a time as it comes to its end (up to 32 bars)'
+          />
+          <SwitchKey
+            on={mode === 'overdub'}
+            onChange={() => actions.setRecordMode('overdub')}
+            name='Overdub'
+            icon={<OverdubIcon />}
+            hint='REC goes round the loop at its length, over what it has'
           />
         </SwitchKeys>
         <PositionDisplay />

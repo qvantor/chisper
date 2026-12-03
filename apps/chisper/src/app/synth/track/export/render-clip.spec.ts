@@ -1,4 +1,4 @@
-import { CLIP_BAR, CLIP_PPQ, ClipNote } from '@chisper/preset-schema';
+import { CLIP_BAR, CLIP_PPQ, ClipAuto, ClipNote } from '@chisper/preset-schema';
 import { getSnapshot } from '../../../app';
 import { inProcessBuilder } from '../../../../test-utils/in-process-builder';
 import { dB } from '../../../../test-utils/measures';
@@ -512,5 +512,68 @@ describe('renderClip', () => {
     abort.abort(new Error('cancelled'));
     await expect(rendering).rejects.toThrow('cancelled');
     expect(removed.mock.calls.map(([type]) => type)).toContain('abort');
+  });
+
+  describe('the lines of the macros', () => {
+    // MACRO 1 takes the gain of OSC 1 down to silence at its top
+    const routed = async () => {
+      const modules = await pageSynth();
+      modules.modulation[1].addRoute('macro1', 'osc1.gain', -1);
+      modules.envelopes[1].setEnvelopeValue('env1', 'release', 0.5);
+      return modules;
+    };
+    const NOTE: ClipNote[] = [[0, CLIP_BAR, 48, 100]];
+    const peakOf = (samples: Float32Array, from = 0, to = samples.length) =>
+      samples.subarray(from, to).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+
+    it.each(['clip', 'tail', 'loop'] as const)('plays its lines in a file %s', async (span) => {
+      const modules = await routed();
+      // (silent from the second beat on)
+      const auto: ClipAuto = {
+        macro1: {
+          points: [
+            [0, 0, 'hold'],
+            [CLIP_PPQ, 1000],
+          ],
+        },
+      };
+      const { left } = await render(modules, NOTE, { span, clip: { notes: NOTE, length: CLIP_BAR, auto } });
+      // (up to the end of a loop crossfaded into the end of the pass before it, its step to the start of the line)
+      expect(peakOf(left, 0, BEAT_FRAMES - 500)).toBeGreaterThan(0.1);
+      expect(peakOf(left, BEAT_FRAMES + 500, BAR_FRAMES - Math.round(SEAM * RATE) - 500)).toBeLessThan(
+        SILENCE
+      );
+    });
+
+    it('a tail holds the level of the end of its lines: no step back to their start', async () => {
+      const modules = await routed();
+      const auto: ClipAuto = {
+        macro1: {
+          points: [
+            [0, 0],
+            [CLIP_BAR, 1000],
+          ],
+        },
+      };
+      // (the release of the note at the end of the bar silent: the file is the bar)
+      const lined = await render(modules, NOTE, {
+        span: 'tail',
+        clip: { notes: NOTE, length: CLIP_BAR, auto },
+      });
+      expect(lined.frames).toBe(BAR_FRAMES);
+      const without = await render(modules, NOTE, { span: 'tail' });
+      expect(without.frames).toBeGreaterThan(BAR_FRAMES);
+    });
+
+    it('a line switched off plays nothing', async () => {
+      const modules = await routed();
+      const off: ClipAuto = { macro1: { points: [[0, 1000]], off: true } };
+      const lined = await render(modules, NOTE, {
+        span: 'clip',
+        clip: { notes: NOTE, length: CLIP_BAR, auto: off },
+      });
+      const without = await render(modules, NOTE, { span: 'clip' });
+      expect(Array.from(lined.left)).toEqual(Array.from(without.left));
+    });
   });
 });

@@ -2,10 +2,19 @@ import { z } from 'zod';
 import { TEMPO_MAX, TEMPO_MIN, tempoOf } from './tempo';
 import { sha256Hex } from './hash';
 import { isProfane } from './profanity';
-import { editTokenSchema, normalizeName, turnstileTokenSchema } from './schema';
+import {
+  editTokenSchema,
+  ENVELOPE_CURVE_MAX,
+  envelopeCurve,
+  MacroId,
+  MACROS,
+  normalizeName,
+  turnstileTokenSchema,
+} from './schema';
 
-// a clip of the track: notes in a loop at its tempo, kept apart from the presets (a link `?clip=`). Times are whole
-// ticks, CLIP_PPQ a quarter note (a beat), never rounded as the numbers of a preset are
+// a clip of the track: notes in a loop at its tempo, and the lines of the macros it moves (auto), kept apart from the
+// presets (a link `?clip=`). Times are whole ticks, CLIP_PPQ a quarter note (a beat), never rounded as the numbers of
+// a preset are
 
 // ticks a quarter note (a beat)
 export const CLIP_PPQ = 960;
@@ -22,11 +31,56 @@ export const CLIP_PITCH_MIN = 12;
 export const CLIP_PITCH_MAX = 127;
 export const CLIP_VELOCITY_MIN = 1;
 export const CLIP_VELOCITY_MAX = 127;
+// the points of the lines of a clip, all of them
+export const CLIP_POINTS_MAX = 2048;
+// the level of a point: 0..CLIP_AUTO_MAX, a step of 0.1 % (a 14-bit pair of CCs takes it whole)
+export const CLIP_AUTO_MAX = 1000;
 
 // a note: its start and duration (ticks), its pitch (MIDI 12..127: C0 up, 60 = C4 of MIDI) and velocity (1..127)
 export type ClipNote = [start: number, duration: number, pitch: number, velocity: number];
 
 const tick = z.number().int().min(0);
+
+// the shape of the segment from a point to the next one: none, a line; a number, the k of curveShape (as the points
+// of an LFO: ±ENVELOPE_CURVE_MAX on a grid of 0.01, 0 never written); 'hold', its level up to the next point, a step
+// there
+export type AutoShape = number | 'hold';
+// a point of a line: its tick (0..the length of the loop, both: a point at the end takes a ramp to the seam), its
+// level (0..CLIP_AUTO_MAX) and the shape of the segment after it. Two points on a tick: a jump (the first one ends
+// the segment before, the last one starts the next)
+export type AutoPoint = [tick: number, value: number, shape?: AutoShape];
+// a line of a macro: its points by tick, off: true switched off (it plays nothing, kept as it is)
+export interface AutoLine {
+  points: AutoPoint[];
+  off?: true;
+}
+// the lines of a clip by the id of what they move (the macros; the bend later)
+export type ClipAuto = Partial<Record<MacroId, AutoLine>>;
+
+const autoShapeSchema = z.union([
+  z.number().min(-ENVELOPE_CURVE_MAX).max(ENVELOPE_CURVE_MAX),
+  z.literal('hold'),
+]);
+const autoPointSchema = z.tuple([
+  tick.max(CLIP_LENGTH_MAX),
+  z.number().int().min(0).max(CLIP_AUTO_MAX),
+  autoShapeSchema.optional(),
+]);
+const autoLineSchema = z.object({ points: z.array(autoPointSchema), off: z.boolean().optional() });
+// the points of the lines in all
+export const autoPointCount = (auto: Partial<Record<MacroId, { points: readonly unknown[] }>> | undefined) =>
+  MACROS.reduce((count, id) => count + (auto?.[id]?.points.length ?? 0), 0);
+// the lines: an unknown key (a target of a newer clip) left out; CLIP_POINTS_MAX points in all
+export const clipAutoSchema = z
+  .object(
+    Object.fromEntries(MACROS.map((id) => [id, autoLineSchema.optional()])) as Record<
+      MacroId,
+      z.ZodOptional<typeof autoLineSchema>
+    >
+  )
+  .refine((auto) => autoPointCount(auto) <= CLIP_POINTS_MAX, {
+    message: `At most ${CLIP_POINTS_MAX} points`,
+  });
 
 export const clipNoteSchema = z.tuple([
   tick.max(CLIP_LENGTH_MAX - 1),
@@ -49,6 +103,7 @@ export const clipSchema = z.object({
   bpm: z.number().min(TEMPO_MIN).max(TEMPO_MAX).transform(tempoOf),
   length: z.number().int().min(CLIP_PPQ).max(CLIP_LENGTH_MAX),
   notes: z.array(clipNoteSchema).max(CLIP_NOTES_MAX),
+  auto: clipAutoSchema.optional(),
   name: clipNameSchema.optional(),
 });
 
@@ -56,6 +111,7 @@ export interface Clip {
   bpm: number;
   length: number;
   notes: ClipNote[];
+  auto?: ClipAuto;
   name?: string;
 }
 
@@ -67,22 +123,63 @@ export const compareNotes = (a: ClipNote, b: ClipNote) =>
 export const sameNote = (a: ClipNote, b: ClipNote) =>
   a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 
+// a point of a segment of this shape after it (none of k 0: a line)
+export const autoPoint = (tick: number, value: number, shape?: AutoShape): AutoPoint =>
+  shape === undefined || shape === 0 ? [tick, value] : [tick, value, shape];
+
+// a point as normalizeClip writes it: a curve on its grid, none of k 0
+const normalPoint = ([tick, value, shape]: readonly [number, number, AutoShape?]): AutoPoint =>
+  autoPoint(tick, value, typeof shape === 'number' ? envelopeCurve(shape) : shape);
+
+// the points of a line within the loop (up to its end, which they may be at), by tick in the order they were given
+// (a stable sort), of the points on a tick only the first and the last one
+const normalPoints = (points: readonly (readonly [number, number, AutoShape?])[], length: number) => {
+  const sorted = points.filter(([tick]) => tick <= length).sort((a, b) => a[0] - b[0]);
+  return sorted
+    .filter(
+      (point, i) =>
+        i === 0 || i === sorted.length - 1 || point[0] !== sorted[i - 1][0] || point[0] !== sorted[i + 1][0]
+    )
+    .map(normalPoint);
+};
+
+// the lines in the order of MACROS, a line without points none, off only when it is; no line: none
+export const normalizeAuto = (
+  auto: Partial<
+    Record<MacroId, { points: readonly (readonly [number, number, AutoShape?])[]; off?: boolean }>
+  >,
+  length: number
+): ClipAuto | undefined => {
+  const lines = MACROS.flatMap((id): [MacroId, AutoLine][] => {
+    const line = auto[id];
+    const points = line ? normalPoints(line.points, length) : [];
+    return points.length ? [[id, { points, ...(line?.off && { off: true as const }) }]] : [];
+  });
+  return lines.length ? (Object.fromEntries(lines) as ClipAuto) : undefined;
+};
+
 // validates (throws ZodError), sorts the notes (compareNotes), drops exact duplicates and those that start at the
-// end of the loop or after it; an empty name is none. The keys in a fixed order: bpm, length, notes, name
+// end of the loop or after it, the lines as normalizeAuto gives them; an empty name is none. The keys in a fixed
+// order: bpm, length, notes, auto, name
 export const normalizeClip = (data: unknown): Clip => {
-  const { bpm, length, notes, name } = clipSchema.parse(data);
+  const { bpm, length, notes, auto, name } = clipSchema.parse(data);
   const sorted = notes
     .filter(([start]) => start < length)
     .map((note) => [...note] as ClipNote)
     .sort(compareNotes)
     .filter((note, index, all) => index === 0 || !sameNote(note, all[index - 1]));
-  return { bpm, length, notes: sorted, ...(name && { name }) };
+  const lines = auto && normalizeAuto(auto, length);
+  return { bpm, length, notes: sorted, ...(lines && { auto: lines }), ...(name && { name }) };
 };
 
-// sha256 of a clip normalizeClip gave, without its name: the same notes at the same tempo under another name are the
-// same clip
-export const normalizedClipHash = ({ bpm, length, notes }: Omit<Clip, 'name'>) =>
-  sha256Hex(JSON.stringify({ bpm, length, notes }));
+// sha256 of a clip normalizeClip gave, without its name: the same notes and lines at the same tempo under another
+// name are the same clip (a clip without lines hashes as before they were)
+export const normalizedClipHash = ({ bpm, length, notes, auto }: Omit<Clip, 'name'>) =>
+  sha256Hex(JSON.stringify({ bpm, length, notes, ...(auto && { auto }) }));
+
+// the clip has something to play: notes, or points of a line
+export const hasContent = ({ notes, auto }: Pick<Clip, 'notes' | 'auto'>) =>
+  notes.length > 0 || autoPointCount(auto) > 0;
 
 // the hash of any clip (validated and normalized first)
 export const clipHash = (data: unknown) => normalizedClipHash(normalizeClip(data));

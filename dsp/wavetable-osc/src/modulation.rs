@@ -1076,7 +1076,7 @@ mod tests {
         let velocity = Glided::new(0.0);
         let mut macros = Macros::default();
         macros.set(&[0.25, 0.5, 0.75, 1.0], true, 1.0);
-        macros.render(0.0, 128);
+        macros.render(0.0, 128, 1.0);
         let one = [1.0f32];
         let moved = |routes: &[VoiceRoute], param: usize, lfos: bool| {
             let mut modulation = Modulation::new(RATE_48, 3, lfos, routes, only(param));
@@ -1151,7 +1151,7 @@ mod tests {
                 macros.set(&[f64::NAN, f64::NAN, 1.0, f64::NAN], false, glide);
                 modulation.wake();
             }
-            macros.render(block as f64 * 128.0, 128);
+            macros.render(block as f64 * 128.0, 128, glide);
             let sources = Sources {
                 envelopes: &envelopes,
                 velocity: &velocity,

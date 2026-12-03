@@ -545,16 +545,19 @@ impl Modulation {
         }
     }
 
-    /// the levels of the macros (MACROS values: one that is not a number leaves its macro) from the next block,
-    /// gliding there; `instantly`: there at once (a node made again)
-    pub fn set_macros(&mut self, values: &[f64], instantly: bool) {
-        self.macros.set(&levels_of(values), instantly, self.glide);
+    /// the levels of the macros (MACROS values: one that is not a number leaves its macro) as the queue of macros.rs
+    /// takes them: from the first block at frame `at` or after it (0: now), gliding there, or a piece from `at` to
+    /// them, there at frame `until` (a number); `instantly`: there at once, all that waits forgotten (a node made
+    /// again). The voices have the same queue: the halves take them in the same samples
+    pub fn push_macros(&mut self, at: f64, until: f64, values: &[f64], instantly: bool) {
+        self.macros
+            .push(at, until, &levels_of(values), instantly, self.glide);
     }
 
     /// the levels of the macros in the block of `frames` at `frame`: at every block, whether the routes are worked
     /// out or not (a glide takes its time)
     pub fn render_macros(&mut self, frame: f64, frames: usize) {
-        self.macros.render(frame, frames);
+        self.macros.render(frame, frames, self.glide);
     }
 
     // the level of `source` at `t` (seconds): an envelope or VELO of the note (none: 0), a macro; not an LFO
@@ -578,6 +581,11 @@ impl Modulation {
         for knob in self.moved.iter_mut().filter(|knob| knob.slot == slot) {
             knob.last = f64::NAN;
         }
+    }
+
+    /// the levels of the macros (rendered once a block, what waits)
+    pub fn macros(&self) -> &Macros {
+        &self.macros
     }
 
     /// nothing to work out: no route, no knob to put back, no line that still glides

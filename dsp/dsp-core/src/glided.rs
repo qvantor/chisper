@@ -21,6 +21,12 @@ pub struct Glided {
     target: f64,
     step: f64,
     left: f64,
+    // a piece (glide_piece): where it started, its samples and those done since its start (whole numbers: a value
+    // is the start and the step times the samples since then, the same however the blocks are cut)
+    piece: bool,
+    from: f64,
+    length: f64,
+    done: f64,
     pub values: Vec<f32>,
     pub constant: bool,
 }
@@ -32,6 +38,10 @@ impl Glided {
             target: value,
             step: 0.0,
             left: 0.0,
+            piece: false,
+            from: value,
+            length: 0.0,
+            done: 0.0,
             values: vec![value as f32; BLOCK],
             constant: true,
         }
@@ -48,6 +58,7 @@ impl Glided {
         self.target = value;
         self.step = 0.0;
         self.left = 0.0;
+        self.piece = false;
     }
 
     /// it glides to `target` in `length` samples from where it is
@@ -55,6 +66,18 @@ impl Glided {
         self.target = target;
         self.step = (target - self.current) / length;
         self.left = length;
+        self.piece = false;
+    }
+
+    /// a piece of a line: from where it is, linearly to `target`, there `length` samples on (a value of it is where
+    /// it started and the step times the samples since then: not added up a block after the other)
+    pub fn glide_piece(&mut self, target: f64, length: f64) {
+        self.from = self.current;
+        self.target = target;
+        self.step = (target - self.current) / length;
+        self.length = length;
+        self.done = 0.0;
+        self.piece = true;
     }
 
     /// it moves: it glides now (another value next block)
@@ -62,18 +85,62 @@ impl Glided {
         self.step != 0.0
     }
 
-    /// values[a..b) of a block (values[a] even when b is a), one value (constant) unless it glides
-    pub fn render(&mut self, a: usize, b: usize) {
+    // room for values[a..b) (values[a] even when b is a); grown, it keeps the values before (a block cut where a
+    // piece starts: the spans before it)
+    fn room(&mut self, a: usize, b: usize) {
         let length = max(b as f64, a as f64 + 1.0) as usize;
         if self.values.len() < length {
-            self.values = vec![0.0; length];
+            self.values.resize(length, 0.0);
         }
+    }
+
+    /// values[a..b) of a block (values[a] even when b is a), one value (constant) unless it glides
+    pub fn render(&mut self, a: usize, b: usize) {
+        self.room(a, b);
         if self.step == 0.0 {
             self.constant = true;
             self.values[a] = self.current as f32;
             return;
         }
         self.constant = false;
+        self.advance(a, b);
+    }
+
+    /// values[a..b) of a block cut where a piece starts, every one of them written whether it glides or not
+    /// (`constant` is the caller's: the block moves)
+    pub fn render_span(&mut self, a: usize, b: usize) {
+        if b <= a {
+            return;
+        }
+        self.room(a, b);
+        if self.step == 0.0 {
+            self.values[a..b].fill(self.current as f32);
+            return;
+        }
+        self.advance(a, b);
+    }
+
+    // the values of a glide over [a, b) and where it is after them
+    fn advance(&mut self, a: usize, b: usize) {
+        if self.piece {
+            for i in a..b {
+                let k = self.done + (i - a) as f64;
+                self.values[i] = if k >= self.length {
+                    self.target
+                } else {
+                    self.from + self.step * k
+                } as f32;
+            }
+            self.done += (b - a) as f64;
+            if self.done >= self.length {
+                self.current = self.target;
+                self.step = 0.0;
+                self.piece = false;
+            } else {
+                self.current = self.from + self.step * self.done;
+            }
+            return;
+        }
         for i in a..b {
             let k = (i - a) as f64;
             self.values[i] = if k >= self.left {
@@ -153,6 +220,20 @@ mod tests {
         value.render(0, 128);
         assert!(value.constant && !value.gliding());
         assert_eq!(value.value(), -0.5);
+    }
+
+    #[test]
+    fn a_span_that_grows_the_values_keeps_those_of_the_spans_before_it() {
+        // a block longer than BLOCK cut where a piece starts: the samples before the cut stay
+        let mut value = Glided::new(0.0);
+        value.glide_piece(1.0, 400.0);
+        value.render_span(0, 100);
+        let before = value.values[..100].to_vec();
+        value.render_span(100, 300);
+        assert_eq!(value.values.len(), 300);
+        assert_eq!(value.values[..100], before[..]);
+        assert_eq!(value.values[99], (99.0 / 400.0) as f32);
+        assert_eq!(value.values[299], (299.0 / 400.0) as f32);
     }
 
     #[test]

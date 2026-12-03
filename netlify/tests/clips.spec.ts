@@ -3,8 +3,11 @@ import {
   CLIP_LENGTH_MAX,
   CLIP_NAME_MAX_LENGTH,
   CLIP_NOTES_MAX,
+  CLIP_POINTS_MAX,
+  Clip,
   clipHash,
   ClipNote,
+  MACROS,
 } from '../../libs/preset-schema/src';
 import { sha256 } from '../utils/http';
 import { verifyTurnstile } from '../utils/turnstile';
@@ -247,7 +250,7 @@ describe('POST /api/clips', () => {
     expect(mockSql.queries).toHaveLength(0);
   });
 
-  it('takes the largest clip', async () => {
+  it('takes the largest clip: its notes and its points at their longest numbers', async () => {
     mockSql.respond(Q.insert, [{ id: ID }]);
     const notes = Array.from({ length: CLIP_NOTES_MAX }, (_, i) => [
       CLIP_LENGTH_MAX - 1 - i,
@@ -255,19 +258,43 @@ describe('POST /api/clips', () => {
       127,
       127,
     ]);
+    const line = (start: number) =>
+      Array.from({ length: CLIP_POINTS_MAX / 4 }, (_, i) => [CLIP_LENGTH_MAX - start - i, 999, -9.99]);
+    const auto = Object.fromEntries(MACROS.map((id, k) => [id, { points: line(k * 1000), off: true }]));
     const body = {
-      clip: { bpm: 123.45, length: CLIP_LENGTH_MAX, notes, name: 'x'.repeat(CLIP_NAME_MAX_LENGTH) },
+      clip: { bpm: 123.45, length: CLIP_LENGTH_MAX, notes, auto, name: 'x'.repeat(CLIP_NAME_MAX_LENGTH) },
       turnstileToken: 't'.repeat(4096),
     };
-    expect(JSON.stringify(body).length).toBeLessThan(64 * 1024);
+    expect(JSON.stringify(body).length).toBeGreaterThan(64 * 1024);
+    expect(JSON.stringify(body).length).toBeLessThan(128 * 1024);
     expect((await save(body)).status).toBe(201);
-    expect(
-      ((mockSql.find(Q.insert)[0].values[2] as JsonValue).json as { notes: unknown[] }).notes
-    ).toHaveLength(CLIP_NOTES_MAX);
+    const stored = (mockSql.find(Q.insert)[0].values[2] as JsonValue).json as Clip;
+    expect(stored.notes).toHaveLength(CLIP_NOTES_MAX);
+    expect(MACROS.map((id) => stored.auto?.[id]?.points.length)).toEqual(
+      MACROS.map(() => CLIP_POINTS_MAX / 4)
+    );
   });
 
-  it('rejects bodies over 64 KB with 413', async () => {
-    const { status } = await save({ clip, turnstileToken: 't', junk: 'x'.repeat(64 * 1024) });
+  it('stores the lines of a clip in its data and its hash', async () => {
+    mockSql.respond(Q.insert, [{ id: ID }]);
+    const auto = {
+      macro2: {
+        points: [
+          [0, 0, 'hold'],
+          [960, 1000, 2],
+        ],
+        off: true,
+      },
+    };
+    expect((await save({ clip: { ...clip, auto }, turnstileToken: 't' })).status).toBe(201);
+    const [hash, , stored] = mockSql.find(Q.insert)[0].values;
+    expect((stored as JsonValue).json).toEqual({ ...normalized, auto });
+    expect(hash).toBe(clipHash({ ...clip, auto }));
+    expect(hash).not.toBe(clipHash(clip));
+  });
+
+  it('rejects bodies over 128 KB with 413', async () => {
+    const { status } = await save({ clip, turnstileToken: 't', junk: 'x'.repeat(128 * 1024) });
     expect(status).toBe(413);
     expect(mockSql.queries).toHaveLength(0);
   });
@@ -300,6 +327,19 @@ describe('PUT /api/clips/:id', () => {
     // the CDN answers the presets that open with it with the new notes
     expect(purgeCacheMock).toHaveBeenCalledTimes(1);
     expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`clip-${ID}`] });
+  });
+
+  it('overwrites the lines too, and takes them away', async () => {
+    const auto = { macro1: { points: [[0, 500]] } };
+    editable({});
+    expect((await update({ clip: { ...clip, auto }, editToken: EDIT_TOKEN })).status).toBe(200);
+    const [hash, , stored] = mockSql.find(Q.update)[0].values;
+    expect((stored as JsonValue).json).toEqual({ ...normalized, auto });
+    expect(hash).toBe(clipHash({ ...clip, auto }));
+    mockSql.reset();
+    editable({});
+    expect((await update({ clip, editToken: EDIT_TOKEN })).status).toBe(200);
+    expect('auto' in ((mockSql.find(Q.update)[0].values[2] as JsonValue).json as Clip)).toBe(false);
   });
 
   it('purges the tag of the id in lower case, as the DB gives it, whatever the case of the URL', async () => {

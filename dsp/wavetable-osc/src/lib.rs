@@ -774,6 +774,16 @@ pub unsafe extern "C" fn osc_shared_macros(shared: *mut Shared, at: f64, instant
     (*shared).set_macros(at, instantly != 0, &command()[..macros::MACROS]);
 }
 
+/// a piece of the automation of the macros of the voices: from frame `at` (inside a block too) linearly to the
+/// levels in the command buffer (as osc_shared_macros has them), there at frame `until`
+///
+/// # Safety
+/// `shared` comes from osc_shared_new and was not freed
+#[no_mangle]
+pub unsafe extern "C" fn osc_shared_macros_until(shared: *mut Shared, at: f64, until: f64) {
+    (*shared).set_macros_until(at, until, &command()[..macros::MACROS]);
+}
+
 /// VoiceStats into the command buffer (the peak cost starts again)
 ///
 /// # Safety

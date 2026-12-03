@@ -8,6 +8,7 @@ import { cssColor, drawn, switchKeyTip, withElementSize } from '@chisper/ui-kit/
 import { songFile } from '../../../../test-utils/midi-file';
 import { createSynth, createTrack, stopModels } from '../../../../test-utils/models';
 import { InputControllerContext, NoteOff, NoteOn } from '../../common/modules/input-controller';
+import { ModulationContext } from '../../common/modules/modulation';
 import { TransportContext } from '../../common/modules/transport';
 import { noteToString, stringToNote } from '../../services';
 import { TRACK_LEAD, TrackContext } from '../modules/track';
@@ -102,10 +103,12 @@ const setup = async (
   render(
     <InputControllerContext.Provider value={modules.inputController}>
       <TransportContext.Provider value={modules.transport}>
-        <TrackContext.Provider value={track}>
-          <RollWindow bottom={101} presetId={presetId} />
-          <ClipPreview />
-        </TrackContext.Provider>
+        <ModulationContext.Provider value={modules.modulation}>
+          <TrackContext.Provider value={track}>
+            <RollWindow bottom={101} presetId={presetId} />
+            <ClipPreview />
+          </TrackContext.Provider>
+        </ModulationContext.Provider>
       </TransportContext.Provider>
     </InputControllerContext.Provider>
   );
@@ -1187,9 +1190,11 @@ describe('the toolbar of the roll', () => {
     render(
       <InputControllerContext.Provider value={modules.inputController}>
         <TransportContext.Provider value={modules.transport}>
-          <TrackContext.Provider value={track}>
-            <RollWindow bottom={101} presetId={() => null} />
-          </TrackContext.Provider>
+          <ModulationContext.Provider value={modules.modulation}>
+            <TrackContext.Provider value={track}>
+              <RollWindow bottom={101} presetId={() => null} />
+            </TrackContext.Provider>
+          </ModulationContext.Provider>
         </TransportContext.Provider>
       </InputControllerContext.Provider>
     );
