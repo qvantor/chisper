@@ -107,6 +107,7 @@ export const VelocityLane = ({ view, editor }: Props) => {
       <RollCell
         ref={ref}
         onPointerDown={(e) => {
+          editor.setPanel('notes');
           if (!view || e.button !== 0) return;
           const { x, y, tick, velocity } = pointAt(e);
           e.currentTarget.setPointerCapture?.(e.pointerId);

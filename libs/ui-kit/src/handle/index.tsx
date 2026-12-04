@@ -9,7 +9,7 @@ import { ScaleMode, valueScale } from '../common/utils';
 import { Tooltip } from '../tooltip';
 import { ValueTooltip } from '../tooltip/value-tooltip';
 import { Label } from '../label';
-import { MarkCanvas, useModulations, usePickupMark } from '../common/utils/use-mod-mark';
+import { MarkCanvas, useLiveMark, useModulations, usePickupMark } from '../common/utils/use-mod-mark';
 import { ModTravel, OFF_OPACITY } from '../common/utils/mod-routes';
 import { AMOUNT_DOT_SIZE, RoutesDot } from '../amount-dot';
 import { MOD_TARGET_ATTR } from '../mod-drag';
@@ -86,6 +86,9 @@ export interface HandleProps {
   onActiveChange?: (active: boolean) => void;
   // its id of MIDI Learn (a CC moves it): its menu has the items of MIDI Learn, in Pickup the mark of the controller
   midiTarget?: string;
+  // the value it has as it sounds where something else than the knob moves it (a line of the track moves a macro;
+  // null: none does), a mark there every frame (a canvas of its own); a stable function
+  liveValue?: () => number | null;
 }
 
 interface StyledProps {
@@ -307,6 +310,7 @@ export const Handle = ({
   onClearModulations,
   onActiveChange,
   midiTarget,
+  liveValue,
 }: HandleProps) => {
   const { svg, arc: travelRadii } = sizes[size];
   const { ring, track, travel, dot } = shapes[size];
@@ -375,6 +379,8 @@ export const Handle = ({
     midiTarget,
   });
   const { pickupMark, pickupShown } = usePickupMark(markCanvases[size], menu.midi?.pickup ?? null);
+  const liveShare = React.useCallback((live: number) => toShare(toAngle(live)), [toAngle]);
+  const { liveMark, liveShown } = useLiveMark(markCanvases[size], liveValue, liveShare);
 
   const onPointerDown = (e: React.PointerEvent) => {
     const initialPosition = vector2d.fromMouseEvent(e);
@@ -424,6 +430,7 @@ export const Handle = ({
           <HandleCircleShadow $size={size} />
           {live && <ModMark {...modMark} $size={size} data-testid='mod-mark' />}
           {pickupShown && <ModMark {...pickupMark} $size={size} data-testid='pickup-mark' />}
+          {liveShown && <ModMark {...liveMark} $size={size} data-testid='live-mark' />}
           <Svg $size={size} className={cls({ scale: !routes })}>
             <g transform={`translate(${svg / 2},${svg / 2})`}>
               {routes ? (

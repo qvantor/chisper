@@ -171,6 +171,26 @@ describe('transport', () => {
     expect(model.beatAt(until)).toBeCloseTo(16 + (0.04 * 128) / 60, 12);
   });
 
+  it('starts no new tempo before the end of the pieces of the lines sent, a locate after the notes alone', () => {
+    const { actions, changes, audioCtx, travel } = setup();
+    travel(1);
+    const now = audioCtx.currentTime;
+    const until = now + 0.04;
+    const lines = until + 0.02;
+    actions.scheduleUntil(until, lines);
+    actions.setBpm(240);
+    expect(changes.at(-1)?.segment.time).toBe(lines);
+    actions.setSource('midi');
+    actions.follow({ time: now, beat: 16, bpm: 128 });
+    expect(changes.at(-1)?.segment.time).toBe(lines);
+    // (the lines start again there: the pieces sent are no more from it)
+    actions.locate(8, now);
+    expect(changes.at(-1)).toEqual({
+      segment: { time: until, beat: expect.closeTo(8 + (0.04 * 128) / 60, 12), bpm: 128 },
+      locate: true,
+    });
+  });
+
   it('plays from a MIDI Start to its Stop', () => {
     const { model, actions } = setup();
     actions.setPlaying(true);

@@ -260,10 +260,18 @@ const MacroPlate = ({ id, index, count }: { id: MacroId; index: number; count: n
   );
 };
 
-// the knob of a macro, its level 0..1 in %: it renders on its own level
-const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
-  const [{ $macros }, { setMacro }] = useModulation();
-  const level = useBehaviorSubjectField($macros, index);
+// the knob of a macro, its level 0..1 in % (of the preset; while REC writes its line, the level written), a mark of its
+// level as it sounds while a line of the track plays it (a frame loop then only): it renders on its own level (the
+// section and the lane of the line in the piano roll). Pressed and let go it tells the track (REC writes as long as a
+// hand holds it)
+export const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
+  const [{ $macros, $written, $linesPlaying, lineMacro }, { setMacro, touchMacro }] = useModulation();
+  const preset = useBehaviorSubjectField($macros, index);
+  const written = useBehaviorSubjectField($written, index);
+  const linePlays = useBehaviorSubjectField($linesPlaying, index);
+  const level = written ?? preset;
+  const liveValue = React.useCallback(() => lineMacro(index), [lineMacro, index]);
+  const onActive = React.useCallback((active: boolean) => touchMacro(id, active), [touchMacro, id]);
   return (
     <Knob>
       <Handle
@@ -275,7 +283,9 @@ const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
         formatValue={formatLevel}
         defaultValue={0}
         onChange={(value) => setMacro(id, value)}
+        onActiveChange={onActive}
         midiTarget={id}
+        liveValue={linePlays || written !== null ? liveValue : undefined}
       />
     </Knob>
   );

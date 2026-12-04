@@ -5,7 +5,8 @@
 use crate::envelope::{EnvelopeBlock, EnvelopeParams};
 use crate::filter::{self, Designs, FilterOptions, VoiceFilter};
 use crate::lfo::{LfoBlock, LfoGlobal, DELAY, KNOBS, LFOS, RATE, RISE, SMOOTH};
-use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO};
+use crate::macros::MACROS;
+use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO};
 use crate::noise::{Noise, NoiseOptions};
 use crate::shared::{
     Bus, CycleKey, Scratch, Shared, WarpedCycle, DIRECT_SAMPLES, MIX_SAMPLES, PARAMS, UNISON, VOICES,
@@ -2167,8 +2168,8 @@ pub struct Voice {
     lfo_mod: Modulation,
     lfo_one: [f32; LFOS * KNOBS],
     lfo_epoch: u32,
-    // the count of the levels of the macros the shared took that the voice saw
-    macro_epoch: u32,
+    // the count of what the shared took of each macro that the voice saw
+    macro_epochs: [u32; MACROS],
 }
 
 // the base of knob `knob` of an LFO at t: Rate its frequency, Phase as it glides
@@ -2258,7 +2259,7 @@ impl Voice {
             lfo_mod,
             lfo_one: [0.0; LFOS * KNOBS],
             lfo_epoch: shared.lfo_epoch,
-            macro_epoch: shared.macro_epoch,
+            macro_epochs: shared.macro_epochs,
         }
     }
 
@@ -2552,10 +2553,17 @@ impl Voice {
         self.grow(n, shared);
         self.block_frame = frame;
         self.take_velocity(frame);
-        // (a level of a macro taken: the routes that slept on it work it out)
-        if shared.macro_epoch != self.macro_epoch {
-            self.macro_epoch = shared.macro_epoch;
-            self.wake_routes();
+        // (a level or a piece of a macro taken: the routes that slept on it work it out; a voice whose routes read
+        // none of those rests on)
+        if shared.macro_epochs != self.macro_epochs {
+            let read = (0..MACROS).any(|k| {
+                shared.macro_epochs[k] != self.macro_epochs[k]
+                    && (self.modulation.uses(MACRO + k) || self.lfo_mod.uses(MACRO + k))
+            });
+            self.macro_epochs = shared.macro_epochs;
+            if read {
+                self.wake_routes();
+            }
         }
         let a = max(0.0, self.start_frame - frame);
         if a >= nf {

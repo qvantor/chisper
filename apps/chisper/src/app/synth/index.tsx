@@ -325,6 +325,7 @@ const TrackInternal = ({ children }: React.PropsWithChildren) => {
   const transport = useTransport();
   const inputController = useInputController();
   const synth = useSynth();
+  const modulation = useModulation();
   return (
     <TrackProvider
       initial={undefined}
@@ -333,6 +334,7 @@ const TrackInternal = ({ children }: React.PropsWithChildren) => {
       transport={transport}
       inputController={inputController}
       synth={synth}
+      modulation={modulation}
     >
       {children}
     </TrackProvider>

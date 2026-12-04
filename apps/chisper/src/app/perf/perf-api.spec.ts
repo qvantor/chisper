@@ -297,7 +297,7 @@ describe('perf test hook api', () => {
       expect(sound.oscillators[0].frames).toEqual(
         modules.osc1[0].$waveTable.value.map(($frame) => $frame.value)
       );
-      expect(clip).toEqual({ notes: CLIP.notes, length: CLIP.length });
+      expect(clip).toEqual(CLIP);
       expect(given).toEqual(options);
       expect(digest).toHaveBeenCalledWith('SHA-256', file.buffer);
       expect(result.sha256).toBe(

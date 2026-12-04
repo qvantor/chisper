@@ -225,10 +225,17 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   clients are (the chain: its state; the wavetable engine: the worker of the store, the bend), tells them its status,
   what the node posts and when it is gone, and sends the LFOs once for the voices and the chain (the LFO model alone
   tells them, `lfos.take`; a half only says that it reads one, `lfos.use`: sent only while one of them does, a state
-  only to the halves that do: `readers`) and the levels of the macros (`macros.set`, by the synth: a message `macros`
-  of `levels`, `at` and `instantly`, a level `null` leaves its macro; both halves take it in the same block, the first at its
-  frame, `dueFrame`: `Shared::set_macros` of the voices, the event `SET_MACROS` of the chain; a node made again starts
-  with them, `options.macros`). `engine-messages.ts` is a node whoever runs it (the worklet, a render on the
+  only to the halves that do: `readers`) and the levels of the macros (`macros.set`, by the synth and the track: a
+  message `macros`, a list of `levels`, `at`, `until` and `instantly`, a level `null` leaves its macro). Both halves
+  have the same queue of them (`dsp-core/src/macros.rs`, not the events of the chain: they hold back no event, none
+  holds them back; `Shared::set_macros`/`set_macros_until`, `osc_shared_macros_until`; `SET_MACROS` of the chain, its
+  `b` the frame of `until`): levels from the first block at their frame (`dueFrame`), gliding 10 ms, none of now before
+  one with a frame sent before it; with `until` a piece of an automation: from its frame, inside a block too (the
+  block cut there), linearly from where its macro is to its level, there at `until`, its values from its start and
+  the samples since (the same however the blocks are cut: the halves alike to the bit). A level of now takes its
+  macro over (the pieces of it that wait are no more), a piece forgets those of its macros from its frame on (what is
+  sent again is new from there). `QUEUE` entries (`MACRO_QUEUE`, in `chain_layout`); a node made again starts with
+  the levels sent, never with a piece (`options.macros`; a scene's pieces: `options.automation`). `engine-messages.ts` is a node whoever runs it (the worklet, a render on the
   main thread, the parity in Node): the engine of its options (`createNodeEngine`), what a message tells it
   (`takeEngineMessage`; `stop` and `probe` are the node's), its meters (`createEngineMeters`). `engine_process` tells what there is to read after a block (voices that started or ended,
   stages that failed, bytes the store freed): a block with nothing to tell is one call. A trap is of the half it
@@ -398,8 +405,8 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   slots of the trait `Source`, summed in that order), `timeline.rs` (AudioParam semantics),
   `envelope.rs`, `lfo.rs`, `modulation.rs` (routes), `filter.rs`, `velocity.rs`, `noise.rs`, `sub.rs`, `store.rs`,
   `shared.rs` (phrases, LFOs, the phase of the last sub for Contiguous, the macros: rendered once a block, the levels
-  that wait for their frames, `macro_epoch` wakes the routes of the voices), `targets.rs` (knob ids), `warp.rs`.
-  Options/messages: `voice-options.ts`, params: `wavetable-osc-params.ts`.
+  that wait for their frames, `macro_epochs`, one a macro, wake the routes of the voices that read it), `targets.rs`
+  (knob ids), `warp.rs`. Options/messages: `voice-options.ts`, params: `wavetable-osc-params.ts`.
 - The sub (`sub.rs`): one voice, its own loop (the levels read as an oscillator reads them, `render11`/
   `render21_same` of `voice.rs`, kept out of `Voice::process`: `NO_INLINE` of `scripts/wasm.mjs`). Its shapes are
   tables of one frame `sub:<shape>` (`sub-shapes.ts`: measured spectra), the Sine is the sine of the store.
@@ -592,9 +599,16 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 - `envelopes.ts` (ENV 1–3, velocity curve; curves shared via `envelope/envelope-curve.ts`), `lfos.ts` (LFO 1–4,
   shapes as 2048-point tables, `lfo/lfo-curve.ts` shared by main thread, worklets and specs, mirrored in `lfo.rs`),
   `modulation.ts` (routes `<source>:<knob>`, targets in `modulation-targets.ts`, at most 64 routes and 4 per knob;
-  the levels of MACRO 1–4, `$macros`, `setMacro(id, level, at?, source?)`: every move with its time in `$macroMoves`,
-  which the synth tells the node, the routes stay (a hand, or a CC of MIDI Learn as `midi`: a fresh map has the
-  macros on their `MACRO_CC`, its MSB; `at`, the source `track` and the LSB wait for the automation of the track);
+  the levels of MACRO 1–4 of the preset, `$macros` (snapshot, dirty, Save, WAV, what MIDI Learn reads),
+  `setMacro(id, level, at?, source?)`: every move with its time in `$macroMoves`, the moves of a task in one list
+  (one message to the node), which the synth tells the node, the routes stay (a hand, or a CC of MIDI Learn as `midi`:
+  a fresh map has the macros on their `MACRO_CC`, its MSB; the LSB waits for part 2; the pieces of the track's lines
+  move the node alone, `automate`, never `$macros`); the track tells it its lines (`setAutomation`: which macros a line holds, their levels
+  where the output plays; while REC records it takes the moves of a hand or a CC into them, `record`, and the knob
+  pressed and let go, `touchMacro`: the level written in `$written`, which the knob and the MIDI target show, the
+  preset's stays), the level as it sounds is `liveMacro` (the marks of the knobs, `noteLfosOf` and the sums
+  of `fx-modulation.ts`), a preset applied leaves a held macro to its line (its level sent once the track lets it go:
+  `releaseMacros`);
   their names as typed, `$macroNames`, `setMacroName`: the field
   under a macro with routes, the label of its routes on the knobs, `sourceLabel`; snapshot `mac`, a plugin of its own,
   `n1`–`n4` only of a macro with routes, trimmed; the server refuses a profane one, `profaneMacroName`).
@@ -626,7 +640,32 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   (`midi-learn-layer.spec` holds the ids of the sections to the registry and back).
 - Track (`synth/track/`, `modules/track.ts`): one looped clip (`libs/preset-schema/src/clip.ts`, 960 PPQ) played
   into the synth by a worker clock (`track-clock.worker.ts`) 50 ms ahead; piano roll, REC, undo
-  (`track-history.ts`), pure edits in `track-edit.ts`, .mid import/export in `midi-file.ts`.
+  (`track-history.ts`: the notes, the lines and the length), pure edits in `track-edit.ts`, .mid import/export in
+  `midi-file.ts` (no lines). The lines of the macros (`auto` of the clip: `{ macro1: { points: [[tick, value,
+shape?]…], off?: true } }`, a tick 0..length, a value 0..1000, the shape of the segment after it none (a line), k of
+  `curveShape` or `'hold'`; two points on a tick a jump; 2048 points; a clip without them hashes as before; "has
+  content" is notes or points, `hasContent`): `track-auto.ts`, pure, the same for the track and the WAV
+  (`clipMoves` of `render-clip.ts`): a line as the knots of a polyline (`lineKnots`: on a grid of 1/32 of a beat, a
+  curve cut until within 0.1 %, a step `STEP_LEAD` before its tick, the seam of the loop a step, no moving piece
+  shorter than a step), its pieces (`MacrosState.until`) sent as the notes are, those of a tick in one message, none of
+  a flat part; a line takes its macro with a step to its level where it starts (Play, a locate, a line changed, a node
+  made again, `resumeLine`), lets it go at Stop and when it is gone or off (the level of the preset); a hand or a CC
+  takes a macro from its line until Stop (`$takenOver`). No tempo starts before the end of the last piece sent, a
+  locate after the notes alone (`scheduleUntil`: the lines start again there). A tail of the WAV holds the level of the end (no seam). The lane under the roll (desktop; a
+  phone plays the lines, no editor): its tabs VEL and the lines (`lane-tabs.tsx`: a tab of no points is the UI's, not
+  the clip's; the free part of the row the separator, its height in localStorage `rollLaneHeight`), a line on a canvas
+  (`line-lane.tsx`, `lane-view.ts` the px of the points, `lane-draw.ts`; the knob of its macro in the corner,
+  `MacroKnob`), its edits pure (`auto-edit.ts`: a range replaced or erased keeps the shapes of its neighbors, a curve
+  split as `curveShape` splits; a pencil's stroke thinned lines (Shift: steps)), through `setLine`/`moveLineGesture`/
+  `switchLine` of the track (`withLine`: an explicit `auto`, `edit` merges the body). The keys act on the panel pressed
+  last (`panel` of `use-roll-editor.ts`, lit): of the line its points, Legato and Quantize nothing. REC: Extend or
+  Overdub (`$recordMode`: Overdub over a clip with content, a take keeps its mode; chosen by hand until another clip,
+  New or a .mid); a macro moved while it records is a touch (`recordMacro`): from its first move to the release of the
+  knob, or `TOUCH_PAUSE` after its last move (a CC, measured at the ticks of the player), its line paused meanwhile;
+  a part replaces what it went over (`replaceSpan`, thinned within `THIN_ERROR`), the seam puts the pass into the
+  line; a take one step of the undo, a part during a drag waits for its end (`recorder.parts`); REC opens its tab.
+  Until the clip has them the lane draws them growing up to where the output plays (`recordingLine`, on the canvas
+  of its playhead, as the roll the notes REC holds).
 
 ### Rust cores (`dsp/`)
 
@@ -742,4 +781,5 @@ pages as built.
   FFT into bundles).
 - `ui-kit`: styled-components widgets (charts, `Handle` knobs, `Fader`, `DragValue`, `SwitchKey(s)`, piano, pitch
   wheel, analysers, ADSR, velocity curve), the control menu (`useControlMenu`), modulation visuals (`AmountDot`,
-  `useModMark`, `useLiveDraw` on canvases), `theme`/`GlobalStyle`. antd 6 is themed in `app/index.tsx`.
+  `useModMark`, `useLiveDraw` on canvases; `liveValue` of a `Handle`: a mark of what sounds, `lineMacro` of a macro
+  a line holds), `theme`/`GlobalStyle`. antd 6 is themed in `app/index.tsx`.

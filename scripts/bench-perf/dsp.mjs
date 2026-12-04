@@ -520,6 +520,46 @@ const createCases = (dsp) => {
   // (`filter`: another one than the lowpass, a model type of a tree that has them; `moves`: other envelopes, routes
   // and a period of the LFOs than those; `notes`: other notes than the chord; `routes(voice)` false: that voice
   // without the routes, its knobs still)
+  // the chord with MACRO 3 on its cutoff moved as the track moves a line: a piece of 4 blocks sent a block ahead
+  // (a triangle of 16 of them, up and down), the routes of every voice worked out in every block; a tree whose core
+  // has no pieces of an automation: none. `source` another one than MACRO 3 (ENV 2, its envelopes at their sustain
+  // at once): the line moves a macro no route reads, the routes of the voices rest (a piece wakes none of them)
+  const scopeChordMacroOf =
+    (source = 10) =>
+    () => {
+      const shared = createShared.wasm();
+      let voices = null;
+      let block = 0;
+      const flat = { attack: 0, hold: 0, decay: 0, sustain: 0.8, release: 0.3 };
+      const options = {
+        ...scopeOptions,
+        ...(source !== 10 && { envelopes: [0, 1, 2].map(() => flat) }),
+        filter: { type: 'lowpass', cutoff: 1200, resonance: 3, gain: 0 },
+        routes: [{ source, param: 'cutoff', amount: 2, min: 20, max: 20000, scale: 'log' }],
+      };
+      return () => {
+        if (block % ATTACK === 0) {
+          voices?.free();
+          voices = dsp.createVoiceScopeWasm(oscScope, RATE, wasmStore, shared);
+          voices.apply(
+            chord.map((params, voice) => ({
+              kind: 'on',
+              voice,
+              options,
+              params: Object.fromEntries(Object.entries(params).map(([k, [v]]) => [k, v])),
+            }))
+          );
+        }
+        if (block % 4 === 0) {
+          const at = (block + 1) * BLOCK;
+          const level = Math.abs(((block / 4) % 16) - 8) / 8;
+          shared.setMacros([null, null, level, null], at, false, at + 4 * BLOCK);
+        }
+        voices.process(block * BLOCK, outL, outR);
+        voices.reports();
+        block++;
+      };
+    };
   const scopeChordLfoOf =
     (
       filtered,
@@ -1058,6 +1098,10 @@ const createCases = (dsp) => {
           ),
         }),
         'scope chord lfo cutoff': scopeChordLfoOf(true, true),
+        ...(oscScope.exports.osc_shared_macros_until && {
+          'scope chord macro cutoff': scopeChordMacroOf(),
+          'scope chord macro unread': scopeChordMacroOf(1),
+        }),
         'scope chord lfo cutoff, no filter': scopeChordLfoOf(false, true),
         'scope chord filter': scopeChordLfoOf(true, false),
         // the model types of the filter (a tree that has them): Low 12 next to the lowpass it replaces, Low 24, Ladder

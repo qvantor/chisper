@@ -5,9 +5,11 @@ import hexToRgba from 'hex-to-rgba';
 import { MdPlayArrow, MdStop } from 'react-icons/md';
 import { AiOutlineExpandAlt, AiOutlineShrink } from 'react-icons/ai';
 import { text10, text12, theme, useCanvas, useElementSize } from '@chisper/ui-kit';
+import { hasContent } from '@chisper/preset-schema';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { useTrack } from '../modules/track';
 import { drawPreview } from '../roll-draw';
+import { drawPreviewLines } from '../lane-draw';
 import { lengthLabel, notesLabel } from '../track-edit';
 import { PlayPosition } from './play-position';
 import { usePlayhead } from './use-playhead';
@@ -176,8 +178,10 @@ export const ClipPreview = ({ passive = false, className }: { passive?: boolean;
   const { canvas, begin } = useCanvas(width, height);
   React.useEffect(() => {
     const context = begin();
-    if (context) drawPreview(context, width, height, clip.notes, clip.length);
-  }, [begin, clip.notes, clip.length, width, height]);
+    if (!context) return;
+    drawPreview(context, width, height, clip.notes, clip.length);
+    drawPreviewLines(context, width, height, clip.auto, clip.length);
+  }, [begin, clip.notes, clip.auto, clip.length, width, height]);
   const xOf = React.useCallback((tick: number) => (tick / clip.length) * width, [clip.length, width]);
   const playhead = usePlayhead(width, height, xOf);
   return (
@@ -203,7 +207,7 @@ export const ClipPreview = ({ passive = false, className }: { passive?: boolean;
       <Chart ref={ref}>
         <canvas {...canvas} data-testid='clip-preview' />
         <canvas {...playhead} />
-        {clip.notes.length === 0 && <Empty>{passive ? 'NO NOTES' : 'CLICK TO DRAW A CLIP'}</Empty>}
+        {!hasContent(clip) && <Empty>{passive ? 'NO NOTES' : 'CLICK TO DRAW A CLIP'}</Empty>}
       </Chart>
     </Root>
   );

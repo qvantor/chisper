@@ -1,4 +1,5 @@
 import { Subject } from 'rxjs';
+import { isEqual } from 'lodash';
 import { ArrayBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
 import {
   cutName,
@@ -58,16 +59,26 @@ export const MACRO_PRECISION = 100;
 const clampAmount = (amount: number) => Math.min(1, Math.max(-1, amount));
 const clampLevel = (level: number) => Math.min(1, Math.max(0, level));
 
-// who moved a macro: a hand on its knob, a CC of a MIDI input (MIDI Learn), the automation of the track (a recording
-// takes what a player did, not what the track plays itself). 'track' and the time `at` wait for the automation of
-// the track (MACRO_CC of the schema)
-export type MacroSource = 'hand' | 'midi' | 'track';
+// who moved a macro (setMacro): a hand on its knob, a CC of a MIDI input (MIDI Learn); the track moves only the
+// engine (automate)
+export type MacroSource = 'hand' | 'midi';
 // the levels of the macros the engine is told (null: that macro as it is) from `at` (seconds of the context; none:
-// the next block), and who moved them (none: a preset)
+// the next block); with `until` a piece of a line of the track: from `at` linearly from where the macro is to its
+// level there
 export interface MacroMove {
   levels: (number | null)[];
   at?: number;
-  source?: MacroSource;
+  until?: number;
+}
+// the lines of the track (it tells the model as it is made, after it): whether one holds macro `index` now (it plays
+// it: the level of the preset waits), its level where the output plays (null: none known yet); a move of a hand or a
+// CC, which while REC records it writes into the line of its macro (true: taken, the level of the preset stays), else
+// takes the macro from the line that holds it; the knob of a macro pressed and let go (a hand writes while it holds it)
+export interface MacroAutomation {
+  holds: (index: number) => boolean;
+  level: (index: number) => number | null;
+  record?: (index: number, level: number) => boolean;
+  touch?: (index: number, active: boolean) => void;
 }
 // a level of the snapshot: within 0..1, anything else 0 (a missing key too)
 const levelOf = (value: unknown) =>
@@ -93,19 +104,56 @@ const fromValue = (value: unknown): Pick<ModRoute, 'amount' | 'bipolar' | 'off'>
 
 // the routes of the modulation, one per source and knob; saved as { 'env2:osc1.wave': 0.5 }, a bipolar one as
 // { 'lfo1:filter.gain': { a: 0.5, bi: true } }, one switched off as { a: 0.5, off: true } (snapshot mod). The levels
-// of the macros MACRO 1–4 (0..1, in the order of MACROS), saved as { m1: 0.5 } without the levels of 0 (snapshot
-// mac); every move of them goes to the engine with its time ($macroMoves: the synth tells the node, the routes stay).
-// The names of the macros as typed (in the order of MACROS, none: ''), saved as { n1: 'Bright' } only of a macro
-// that has routes (one that lost its last keeps its name in the tab, a route added again shows it)
+// of the macros MACRO 1–4 (0..1, in the order of MACROS) of the preset, saved as { m1: 0.5 } without the levels of 0
+// (snapshot mac); every move of them goes to the engine with its time ($macroMoves, the moves of a task at once: the
+// synth tells the node, the routes stay). A line of the track that holds a macro plays it, its level of the preset
+// waits (sent once the line lets it go: the track releases it); while REC records a hand or a CC writes the line
+// ($written: its knob shows that level, the preset's stays); liveMacro is the level as it sounds. The names of
+// the macros as typed (in the order of MACROS, none: ''), saved as { n1: 'Bright' } only of a macro that has routes
+// (one that lost its last keeps its name in the tab, a route added again shows it)
 export const modulation = () =>
   rxModel(() => {
     const $routes = new ArrayBS<ModRoute[]>([]);
     const $macros = new ArrayBS<number[]>(MACROS.map(() => 0));
     const $macroNames = new ArrayBS<string[]>(MACROS.map(() => ''));
-    const $macroMoves = new Subject<MacroMove>();
-    return { $routes, $macros, $macroNames, $macroMoves };
+    const $macroMoves = new Subject<readonly MacroMove[]>();
+    // the levels a hand or a CC writes the macros at into the lines of the track while REC records (null: none)
+    const $written = new ArrayBS<(number | null)[]>(MACROS.map(() => null));
+    // the macros a line of the track plays now (the track tells them; their knobs mark the level it plays while it does)
+    const $linesPlaying = new ArrayBS<boolean[]>(MACROS.map(() => false));
+    const automation = { current: null as MacroAutomation | null };
+    // the level of the line of the track that holds macro `index` where the output plays, or the one written into it
+    // (null: none)
+    const lineMacro = (index: number) => $written.value[index] ?? automation.current?.level(index) ?? null;
+    // the level of macro `index` as it sounds: of the line of the track that holds it, where the output plays (or
+    // written into it); else the preset's (the marks of the knobs, the LFOs and the sums of the main thread)
+    const liveMacro = (index: number) => lineMacro(index) ?? $macros.value[index];
+    // the levels of all of them as they sound, written into one array at each call (the LFOs of the main thread read
+    // them at every point: no garbage; read at once, never kept)
+    const live = MACROS.map(() => 0);
+    const liveMacros = () => {
+      for (let k = 0; k < live.length; k++) live[k] = liveMacro(k);
+      return live;
+    };
+    return {
+      $routes,
+      $macros,
+      $macroNames,
+      $macroMoves,
+      $written,
+      $linesPlaying,
+      automation,
+      liveMacro,
+      liveMacros,
+      // (the mark of the level as it sounds on its knobs)
+      lineMacro,
+    };
   })
-    .actions(({ $routes, $macros, $macroNames, $macroMoves }) => {
+    .actions(({ $routes, $macros, $macroNames, $macroMoves, $written, $linesPlaying, automation }) => {
+      const setWritten = (index: number, level: number | null) => {
+        if ($written.value[index] !== level)
+          $written.next($written.value.map((other, k) => (k === index ? level : other)));
+      };
       const find = (source: ModSource, target: string) =>
         $routes.value.find((route) => route.source === source && route.target === target);
       const update = (source: ModSource, target: string, change: (route: ModRoute) => ModRoute) =>
@@ -152,15 +200,47 @@ export const modulation = () =>
           $routes.next($routes.value.filter((route) => route.target !== target));
         },
         // the level of a macro (within 0..1; not a number: nothing) from `at` on (seconds of the context; none: the
-        // next block), moved by `source` (the knob of the macro: a hand). The engine glides to it, the routes stay
+        // next block), moved by `source` (the knob of the macro: a hand). The engine glides to it, the routes stay.
+        // It moves the level of the preset (the track takes the macro from its line), or while REC records it is
+        // written into the line ($written)
         setMacro: (id: MacroId, level: number, at?: number, source: MacroSource = 'hand') => {
           const index = MACROS.indexOf(id);
           if (index < 0 || !Number.isFinite(level)) return;
           const value = clampLevel(level);
           if (source === 'hand') featureUsed('macro', id);
-          if ($macros.value[index] !== value)
+          if (automation.current?.record?.(index, value)) setWritten(index, value);
+          else if ($macros.value[index] !== value)
             $macros.next($macros.value.map((other, k) => (k === index ? value : other)));
-          $macroMoves.next({ levels: MACROS.map((_, k) => (k === index ? value : null)), at, source });
+          $macroMoves.next([{ levels: MACROS.map((_, k) => (k === index ? value : null)), at }]);
+        },
+        // the knob of a macro pressed (true) and let go: while REC records a hand writes its line as long as it holds it
+        touchMacro: (id: MacroId, active: boolean) => {
+          const index = MACROS.indexOf(id);
+          if (index >= 0) automation.current?.touch?.(index, active);
+        },
+        // the track writes macro `index` into its line no more: its knob shows the level of the preset again
+        endWritten: (index: number) => setWritten(index, null),
+        // the pieces of the lines of the track (one message to the node)
+        automate: (moves: readonly MacroMove[]) => {
+          if (moves.length) $macroMoves.next(moves);
+        },
+        // the lines of the track let these macros go: their levels of the preset from the next block, gliding
+        releaseMacros: (indexes: readonly number[]) => {
+          if (!indexes.length) return;
+          $macroMoves.next([
+            { levels: MACROS.map((_, k) => (indexes.includes(k) ? $macros.value[k] : null)) },
+          ]);
+        },
+        // the lines of the track (null: none, it is gone: it writes nothing, plays none)
+        setAutomation: (lines: MacroAutomation | null) => {
+          automation.current = lines;
+          if (lines) return;
+          MACROS.forEach((_, k) => setWritten(k, null));
+          if ($linesPlaying.value.some(Boolean)) $linesPlaying.next(MACROS.map(() => false));
+        },
+        // the macros a line of the track plays now
+        setLinesPlaying: (playing: readonly boolean[]) => {
+          if (!isEqual(playing, $linesPlaying.value)) $linesPlaying.next([...playing]);
         },
         // the name of a macro as typed (its field under it; the snapshot keeps it trimmed)
         setMacroName: (id: MacroId, name: string) => {
@@ -210,11 +290,14 @@ export const modulation = () =>
               ];
             })
           ) as Record<string, number | string>,
-        applySnap: (snap, { $macros, $macroNames, $macroMoves }) => {
+        // (a macro a line of the track holds keeps playing it: its level waits for the line to let it go)
+        applySnap: (snap, { $macros, $macroNames, $macroMoves, automation }) => {
           const levels = MACROS.map((id) => levelOf(snap[MACRO_KEYS[id]]));
           $macros.next(levels);
           $macroNames.next(MACROS.map((id) => nameOf(snap[MACRO_NAME_KEYS[id]])));
-          $macroMoves.next({ levels: [...levels] });
+          $macroMoves.next([
+            { levels: levels.map((level, k) => (automation.current?.holds(k) ? null : level)) },
+          ]);
         },
       }),
     ]);

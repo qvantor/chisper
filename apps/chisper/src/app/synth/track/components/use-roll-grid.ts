@@ -3,8 +3,8 @@ import { ClipNote } from '@chisper/preset-schema';
 import { useCanvas } from '@chisper/ui-kit';
 import { useTrack } from '../modules/track';
 import { drawGrid, drawNotes, drawPlaying, drawRecording } from '../roll-draw';
-import { RollView, tickX } from '../roll-view';
-import { usePlayhead } from './use-playhead';
+import { RollView } from '../roll-view';
+import { usePlayhead, useViewX } from './use-playhead';
 
 const NO_SELECTION: ReadonlySet<number> = new Set();
 
@@ -40,12 +40,7 @@ export const useRollGrid = (
   }, [beginNotes, view, notes, chosen]);
   const shown = React.useRef(view);
   shown.current = view;
-  const xOf = React.useCallback(
-    (tick: number) => (view ? tickX(view, tick) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [view?.tick0, view?.scale]
-  );
-  const playhead = usePlayhead(width, height, xOf, (context, tick) => {
+  const playhead = usePlayhead(width, height, useViewX(view), (context, tick) => {
     if (!shown.current) return;
     drawPlaying(context, shown.current, notes, tick);
     drawRecording(context, shown.current, recordingNotes());

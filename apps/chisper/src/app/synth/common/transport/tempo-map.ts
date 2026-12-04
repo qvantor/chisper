@@ -25,10 +25,24 @@ export const beatOn = ({ time, beat, bpm }: TempoSegment, t: number) => beat + (
 // the beat the transport is at at `t`
 export const beatAt = (segments: readonly TempoSegment[], t: number) => beatOn(segmentAt(segments, t), t);
 
-// the time the transport comes to `beat` at, on the newest segment (from now on: a beat to schedule at)
+const timeOn = ({ time, beat: from, bpm }: TempoSegment, beat: number) => time + ((beat - from) * 60) / bpm;
+
+// a segment whose beat is the one the transport was at there (a new tempo): no step
+const SAME_BEAT = 1e-9;
+
+// the time the transport comes to `beat` at, on the newest segment (from now on: a beat to schedule at); a beat
+// before the start of a new tempo on the segment before it (a new tempo starts after the end of the last piece of a
+// line the track sent, which comes after its notes: on the newest one the notes between them came early). Not
+// before a locate: what is scheduled from it is on its line (the step of a line before its beat)
 export const timeAt = (segments: readonly TempoSegment[], beat: number) => {
-  const { time, beat: from, bpm } = segments[segments.length - 1];
-  return time + ((beat - from) * 60) / bpm;
+  let i = segments.length - 1;
+  while (
+    i > 0 &&
+    beat < segments[i].beat &&
+    Math.abs(beatOn(segments[i - 1], segments[i].time) - segments[i].beat) <= SAME_BEAT
+  )
+    i -= 1;
+  return timeOn(segments[i], beat);
 };
 
 // a segment from `t` on at `bpm`: at the beat the transport is at there (no step)

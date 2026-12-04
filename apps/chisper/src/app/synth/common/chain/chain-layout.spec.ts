@@ -11,6 +11,7 @@ import {
   LFO_TABLE,
   LFO_TARGET,
   LIMITER_STAGE,
+  MACRO_QUEUE,
   MACRO_SOURCE,
   MACROS,
   MAX_PARAMS,
@@ -55,6 +56,7 @@ const SIZES = [
   'event.macros',
   'macroSource',
   'macros',
+  'macroQueue',
 ];
 // then of each kind: its kind, how many params it has, the key of its mix (-1: its slot mixes)
 const KIND = 3;
@@ -92,6 +94,7 @@ describe('the layout of the chain core', () => {
       ...Object.fromEntries(LFO_KNOBS.map((knob, index) => [`knob.${knob}`, index])),
       macroSource: MACRO_SOURCE,
       macros: MACROS,
+      macroQueue: MACRO_QUEUE,
     });
     expect(Object.keys(CHAIN_EVENT)).toHaveLength(9);
     expect(LFO_KNOBS).toHaveLength(5);

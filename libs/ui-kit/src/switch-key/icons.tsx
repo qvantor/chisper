@@ -154,6 +154,27 @@ export const FollowIcon = () => (
   </Icon>
 );
 
+// the recording that extends the loop: the loop unrolled, on past its end
+export const ExtendIcon = () => (
+  <Icon>
+    <g {...LINE}>
+      <path d='M10 7A4.4 4.4 0 1 0 5.6 11.4H14' />
+      <path d='M12 9.4l2 2-2 2' />
+    </g>
+  </Icon>
+);
+
+// the recording that overdubs: round and round the loop, adding to it
+export const OverdubIcon = () => (
+  <Icon>
+    <g {...LINE}>
+      <path d='M13.2 6.2A5.6 5.6 0 1 0 13.6 9' />
+      <path d='M13.6 2.8v3.6H10' />
+      <path d='M8 5.6v4.8M5.6 8h4.8' />
+    </g>
+  </Icon>
+);
+
 // a high pass: the response of the filter, the lows down its slope at the left, flat from its cutoff on
 export const HighPassIcon = () => (
   <Icon>

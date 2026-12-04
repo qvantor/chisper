@@ -140,6 +140,10 @@ const createRecorder = (canvas: HTMLCanvasElement) => {
     font: '10px sans-serif',
     textBaseline: 'alphabetic',
     fillText: () => undefined,
+    // (6 px a character)
+    measureText: (text: string) => ({ width: text.length * 6 }),
+    // a dash is no shape either
+    setLineDash: () => undefined,
     createLinearGradient: () => ({ addColorStop: () => undefined }),
     createRadialGradient: () => ({ addColorStop: () => undefined }),
   };

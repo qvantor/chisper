@@ -457,6 +457,25 @@ describe('Handle modulation', () => {
       expect(markAngle()).toBeCloseTo(MAX_ANGLE);
     });
 
+    it('of the value as it sounds (liveValue) follows it every frame, cleared while it is none', () => {
+      jest.useFakeTimers();
+      let value: number | null = 1;
+      const liveValue = () => value;
+      render(<Handle min={0} max={1} value={0.5} liveValue={liveValue} />);
+      const liveMark = () => screen.getByTestId('live-mark');
+      const angle = () => {
+        const [{ x, y }] = drawn(liveMark())[0]?.arcs ?? [{ x: NaN, y: NaN }];
+        return Math.atan2(x - 17, 17 - y);
+      };
+      expect(angle()).toBeCloseTo(MAX_ANGLE);
+      value = 0;
+      tick();
+      expect(angle()).toBeCloseTo(-MAX_ANGLE);
+      value = null;
+      tick();
+      expect(drawn(liveMark())).toEqual([]);
+    });
+
     it('on a knob of steps follows the routes in the scale of modTravel', () => {
       jest.useFakeTimers();
       level = 1;

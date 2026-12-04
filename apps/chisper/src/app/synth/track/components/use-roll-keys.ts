@@ -11,6 +11,9 @@ const letterOf = (e: KeyboardEvent) => {
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
 };
 
+// a key taken that does nothing
+const NOTHING = () => undefined;
+
 // the keys of the roll while it is open, wherever the focus is but on a control that takes them (a text field: its
 // name, the tempo; a select, a dialog; a value that took the arrows): Delete, the arrows (a semitone, an octave with
 // Shift; a step of the grid, longer or shorter with Shift: the roll takes them, the octave of the computer keyboard
@@ -19,10 +22,12 @@ const letterOf = (e: KeyboardEvent) => {
 // the list or clears the selection (Space: the track's, as anywhere). The letters by their place in a layout of
 // other letters. None of them is a note of the computer keyboard but those it takes with Shift (+, ?, R, Q, which it
 // stops): the others play on. Listened on the body: after the controls (they take a key first), before the notes of
-// the computer keyboard and Space (the document's and the window's)
+// the computer keyboard and Space (the document's and the window's). On the line of a lane pressed last (lineFocused)
+// Delete, Escape, the arrows (a step of the grid across, a percent up or down, ten with Shift) and A, C, X, V, D act on
+// its points; the edits of the notes alone (Quantize, Legato) do nothing there; the undo, the view, REC are the same
 export const useRollKeys = (editor: RollEditor) => {
   const [, { toggleRecording }] = useTrack();
-  const { selected, step, snap } = editor;
+  const { selected, step, snap, lineFocused, pointsSelected } = editor;
   const onKeyDown = (e: KeyboardEvent) => {
     if (focusTakesKeys(e)) return undefined;
     const command = e.metaKey || e.ctrlKey;
@@ -32,34 +37,65 @@ export const useRollKeys = (editor: RollEditor) => {
       e.stopPropagation();
       action();
     };
+    const at = () => snapTick(clamp(editor.pointerTick.current, 0, editor.workspace - 1), step, snap);
+    // the edits of the panel the keys act on: of the points of the line (no Legato, no Quantize), else of the notes
+    const edits = lineFocused
+      ? {
+          chosen: pointsSelected.length,
+          all: editor.selectAllPoints,
+          copy: editor.copyPoints,
+          cut: editor.cutPoints,
+          paste: editor.pastePoints,
+          duplicate: editor.duplicatePoints,
+          legato: NOTHING,
+          quantize: NOTHING,
+          remove: editor.removePoints,
+          deselect: () => editor.setPointsSelected([]),
+        }
+      : {
+          chosen: selected.length,
+          all: editor.selectAll,
+          copy: editor.copy,
+          cut: editor.cut,
+          paste: editor.paste,
+          duplicate: editor.duplicate,
+          legato: editor.legato,
+          quantize: editor.quantize,
+          remove: editor.remove,
+          deselect: editor.clearSelection,
+        };
     if (command) {
       if (letter === 'z') return run(e.shiftKey ? editor.redo : editor.undo);
-      if (letter === 'a') return run(editor.selectAll);
+      if (letter === 'a') return run(edits.all);
       // (nothing selected: the copy of the page)
-      if (letter === 'c' && selected.length) return run(editor.copy);
-      if (letter === 'x' && selected.length) return run(editor.cut);
-      if (letter === 'v')
-        return run(() =>
-          editor.paste(snapTick(clamp(editor.pointerTick.current, 0, editor.workspace - 1), step, snap))
-        );
-      if (letter === 'd') return run(editor.duplicate);
-      if (letter === 'l') return run(editor.legato);
+      if (letter === 'c' && edits.chosen) return run(edits.copy);
+      if (letter === 'x' && edits.chosen) return run(edits.cut);
+      if (letter === 'v') return run(() => edits.paste(at()));
+      if (letter === 'd') return run(edits.duplicate);
+      if (letter === 'l') return run(edits.legato);
       if (letter === 'b') return run(editor.toggleDraw);
       return undefined;
     }
     if (e.altKey) return undefined;
-    if (e.key === 'Delete' || e.key === 'Backspace') return run(editor.remove);
+    if (e.key === 'Delete' || e.key === 'Backspace') return run(edits.remove);
     if (e.key === 'Escape' && editor.shortcutsOpen) return run(() => editor.setShortcutsOpen(false));
-    if (e.key === 'Escape' && selected.length) return run(editor.clearSelection);
+    if (e.key === 'Escape' && edits.chosen) return run(edits.deselect);
     if (e.key === '?' || (e.shiftKey && e.code === 'Slash'))
       return run(() => editor.setShortcutsOpen(!editor.shortcutsOpen));
     if (e.key === '+') return run(editor.zoomIn);
     if (e.key === '-' || e.key === '_') return run(editor.zoomOut);
     if (e.shiftKey && letter === 'r') return run(toggleRecording);
-    if (e.shiftKey && letter === 'q') return run(editor.quantize);
+    if (e.shiftKey && letter === 'q') return run(edits.quantize);
     if (letter === 'f') return run(e.shiftKey ? editor.fit : () => editor.setFollow(!editor.follow));
+    if (lineFocused && e.key.startsWith('Arrow')) {
+      const values = e.shiftKey ? 10 : 1;
+      if (e.key === 'ArrowUp') return run(() => editor.nudgePoints(0, values));
+      if (e.key === 'ArrowDown') return run(() => editor.nudgePoints(0, -values));
+      if (e.key === 'ArrowRight') return run(() => editor.nudgePoints(1, 0));
+      if (e.key === 'ArrowLeft') return run(() => editor.nudgePoints(-1, 0));
+    }
     // the roll takes the arrows (the octave of the computer keyboard stays), they move what is selected
-    if (e.key.startsWith('Arrow') && !selected.length) return run(() => undefined);
+    if (e.key.startsWith('Arrow') && !selected.length) return run(NOTHING);
     if (e.key === 'ArrowUp') return run(() => editor.transpose(e.shiftKey ? 12 : 1));
     if (e.key === 'ArrowDown') return run(() => editor.transpose(e.shiftKey ? -12 : -1));
     if (e.key === 'ArrowRight') return run(() => (e.shiftKey ? editor.stretch(1) : editor.nudge(1)));

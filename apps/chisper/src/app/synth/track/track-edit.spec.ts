@@ -1,4 +1,5 @@
 import {
+  AutoPoint,
   CLIP_BAR,
   CLIP_LENGTH_DEFAULT,
   CLIP_LENGTH_MAX,
@@ -262,6 +263,25 @@ describe('track edit', () => {
     expect(loopLength({ length: 2 * CLIP_BAR, notes: inBar(1) }, [])).toBe(2 * CLIP_BAR);
     // longer by its flag (silence after them): kept
     expect(loopLength({ length: 6 * CLIP_BAR, notes: inBar(3) }, inBar(1))).toBe(6 * CLIP_BAR);
+  });
+
+  it('takes the last point of the lines as a note: notes taken away keep the loop of the lines', () => {
+    const inBar = (bar: number): ClipNote[] => [[(bar - 1) * CLIP_BAR, CLIP_PPQ, 60, 100]];
+    const auto = {
+      macro2: {
+        points: [
+          [0, 0],
+          [6 * CLIP_BAR, 1000],
+        ] as AutoPoint[],
+      },
+    };
+    expect(notesEnd([], auto)).toBe(6 * CLIP_BAR);
+    expect(notesEnd([], { macro1: { points: [[CLIP_BAR + 1, 0]] } })).toBe(2 * CLIP_BAR);
+    expect(autoLength(inBar(1), auto)).toBe(6 * CLIP_BAR);
+    // the notes in the 7th bar gone: the loop of the lines
+    expect(loopLength({ length: 7 * CLIP_BAR, notes: inBar(7), auto }, [])).toBe(6 * CLIP_BAR);
+    // a point past the loop set shorter takes it to the end of its bar
+    expect(loopLength({ length: 2 * CLIP_BAR, notes: inBar(1) }, inBar(1), auto)).toBe(6 * CLIP_BAR);
   });
 
   it('shows 5 bars at least, 2 empty ones after the notes, one after the loop, growing by 2', () => {

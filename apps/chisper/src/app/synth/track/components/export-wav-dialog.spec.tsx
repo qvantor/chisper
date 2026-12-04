@@ -2,7 +2,7 @@ import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { CLIP_BAR, CLIP_PPQ } from '@chisper/preset-schema';
+import { CLIP_BAR, CLIP_PPQ, ClipAuto } from '@chisper/preset-schema';
 import { getSnapshot } from '../../../app';
 import { UPDATED } from '../../../common/services';
 import { PresetsContext } from '../../../presets';
@@ -358,6 +358,19 @@ describe('Export WAV', () => {
     expect(key().disabled).toBe(true);
   });
 
+  it('renders the lines of the macros of the clip with its notes', async () => {
+    const { track } = await setup();
+    const auto: ClipAuto = { macro2: { points: [[0, 500]] } };
+    act(() => track[1].restore({ clip: { ...track[0].$clip.value, auto }, id: null, hash: null }));
+    withDownload();
+    pending();
+    fireEvent.click(key());
+    fireEvent.click(exportKey());
+    await flush();
+    const { notes, length } = track[0].$clip.value;
+    expect(exportMock.mock.calls[0][1]).toMatchObject({ notes, length, auto });
+  });
+
   it('renders the clip with the options chosen, the sound of the page; saves the file and closes', async () => {
     const { modules, track, stop } = await setup();
     act(() => track[1].setName('Riff'));
@@ -382,7 +395,7 @@ describe('Export WAV', () => {
     expect(sound.oscillators[0].frames).toEqual(
       modules.osc1[0].$waveTable.value.map(($frame) => $frame.value)
     );
-    expect(clip).toEqual({ notes: [[0, CLIP_PPQ, 60, 100]], length: track[0].$clip.value.length });
+    expect(clip).toMatchObject({ notes: [[0, CLIP_PPQ, 60, 100]], length: track[0].$clip.value.length });
     expect(options).toMatchObject({ format: 'pcm16', sampleRate: 44100, span: 'loop', level: 'headroom' });
     // its progress while it renders, the key of the export off
     act(() => render.options().onProgress?.(0.5));

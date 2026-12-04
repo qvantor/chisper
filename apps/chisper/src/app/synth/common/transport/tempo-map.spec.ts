@@ -28,6 +28,21 @@ describe('tempo map', () => {
     expect(timeAt(segments, 4.62)).toBeCloseTo(3.31, 12);
   });
 
+  it('times a beat before the start of a new tempo on the segment before it, one before a locate on its line', () => {
+    const before = [firstSegment(120)];
+    let segments = withSegment(before, nextSegment(before, 1.31, 60));
+    expect(timeAt(segments, 2.5)).toBe(1.25);
+    expect(timeAt(segments, 2.62)).toBe(1.31);
+    // two new tempos: on the one it falls in
+    segments = withSegment(segments, nextSegment(segments, 2, 240));
+    expect(timeAt(segments, 3)).toBeCloseTo(1.5 + 0.19, 12);
+    expect(timeAt(segments, 1)).toBe(0.5);
+    // a locate: on its line before its beat too (the step of a line from before it)
+    const located = withSegment(before, { time: 1, beat: 0, bpm: 120 });
+    expect(timeAt(located, -0.1)).toBeCloseTo(0.95, 12);
+    expect(timeAt(withSegment(before, { time: 1, beat: 8, bpm: 120 }), 1)).toBe(-2.5);
+  });
+
   it('takes the segment of a time: the last one from before it, else the first', () => {
     const segments = [firstSegment(120), { time: 1, beat: 2, bpm: 60 }, { time: 2, beat: 0, bpm: 90 }];
     expect(segmentAt(segments, 0.5)).toBe(segments[0]);

@@ -15,21 +15,30 @@ import {
   Subscription,
   tap,
 } from 'rxjs';
-import { isEqual, omit } from 'lodash';
+import { isEqual, omit, pick } from 'lodash';
 import toast from 'react-hot-toast';
-import { PrimitiveBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
+import { ArrayBS, PrimitiveBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
 import {
+  AutoLine,
+  AutoPoint,
+  autoPointCount,
   CLIP_BAR,
   CLIP_LENGTH_DEFAULT,
   CLIP_LENGTH_MAX,
   CLIP_NOTES_MAX,
+  CLIP_POINTS_MAX,
   CLIP_PPQ,
   Clip,
+  ClipAuto,
   ClipNote,
   ClipResponse,
   clipHash,
   clipSchema,
   emptyClip,
+  hasContent,
+  MacroId,
+  MACROS,
+  normalizeAuto,
   normalizeClip,
   normalizedClipHash,
   PresetClip,
@@ -42,10 +51,27 @@ import { midiToNote, noteToMidi } from '../../services';
 import { sourceKey } from '../../common/modules/input-controller';
 import { focusTakesKeys } from '../../common/modules/keyboard-controller';
 import type { InputControllerModule, NoteSource } from '../../common/modules/input-controller';
+import type { ModulationModule } from '../../common/modules/modulation';
 import type { SynthCoreModule } from '../../common/modules/synth-core';
 import type { SynthModule } from '../../common/modules/synth';
 import type { TransportModule } from '../../common/modules/transport';
 import { CreateTrackClock, createTrackClock } from '../track-clock';
+import {
+  autoWithLength,
+  AutoPiece,
+  Knot,
+  lineKnots,
+  lineLevel,
+  loopPieces,
+  movesOf,
+  playedLine,
+  playedLines,
+  resumePieces,
+  startPieces,
+  stepTicks,
+  timedPieces,
+  valueOf,
+} from '../track-auto';
 import {
   keysOf,
   loopEvents,
@@ -58,6 +84,7 @@ import {
   withoutEnded,
 } from '../track-events';
 import { ClipBody, ClipHistory, emptyHistory, record, redo, undo } from '../track-history';
+import { LinePart, replaceSpan, THIN_ERROR, thinPoints, tidyPoints } from '../auto-edit';
 import { finishNote, HeldNote, insertNotes, loopLength, withLength } from '../track-edit';
 import { MidiImport, MidiPart, parseMidiFile } from '../midi-file';
 import { fetchClip } from '../services/clips-api';
@@ -76,6 +103,8 @@ const RECORDED: ReadonlySet<NoteSource> = new Set<NoteSource>(['keys', 'midi']);
 
 // no note held (the roll asks every frame)
 const NO_NOTES: readonly ClipNote[] = [];
+// no part of a line written that the clip doesn't have yet (the lane asks every frame)
+const NO_PARTS: readonly LinePart[] = [];
 
 // a .mid of several parts waiting for those to import to be chosen
 export interface PendingMidi {
@@ -102,9 +131,9 @@ const isTabState = (value: unknown): value is TabState => {
   );
 };
 
-// changed since it was saved or loaded (by the hashes); not saved yet: once it has notes
+// changed since it was saved or loaded (by the hashes); not saved yet: once it has notes or points of lines
 export const dirtyOf = (clip: Clip, hash: string | null) =>
-  hash === null ? clip.notes.length > 0 : clipHash(clip) !== hash;
+  hash === null ? hasContent(clip) : clipHash(clip) !== hash;
 
 // a clip of the track as it is put in place: its notes, its link and hash, its undo, its origin (the clip of the
 // track waits so aside while the clip of a preset is heard from the list of presets: it comes back as it was)
@@ -125,7 +154,89 @@ const savedOf = ({ id, clip }: PresetClip) => {
 // why the clip of a preset can't be heard from the list now: REC records, a MIDI Clock leads the tempo
 export type AuditionBlock = 'rec' | 'midi';
 
-const bodyOf = ({ length, notes }: Clip): ClipBody => ({ length, notes });
+const bodyOf = ({ length, notes, auto }: ClipBody): ClipBody => ({ length, notes, ...(auto && { auto }) });
+
+// a body with these points of the line of macro `id` (none or null: no line; switched off as it was, or `off`), the
+// loop after it as `before` had it (loopLength: a point past it takes it to the end of its bar), the line as the clip
+// keeps it (normalizeAuto), the others the same objects (the loop ends after their points; the player tells a line
+// changed by its object); no line: auto undefined, so an edit takes them away. Null past CLIP_POINTS_MAX points in
+// all (a toast says so)
+const withLine = (
+  body: ClipBody,
+  id: MacroId,
+  points: readonly AutoPoint[] | null,
+  before = body,
+  off = !!body.auto?.[id]?.off
+): ClipBody | null => {
+  const lines: ClipAuto = omit(body.auto, id);
+  if (points?.length) lines[id] = { points: [...points], ...(off && { off: true as const }) };
+  if (autoPointCount(lines) > CLIP_POINTS_MAX) {
+    toast(`The clip is full: ${CLIP_POINTS_MAX} points of lines`, { id: 'clip-points-full' });
+    return null;
+  }
+  const length = loopLength(before, body.notes, lines);
+  const line = normalizeAuto(pick(lines, id), length)?.[id];
+  const auto = MACROS.flatMap((other): [MacroId, AutoLine][] => {
+    const kept = other === id ? line : body.auto?.[other];
+    return kept ? [[other, kept]] : [];
+  });
+  return {
+    length,
+    notes: body.notes,
+    auto: auto.length ? (Object.fromEntries(auto) as ClipAuto) : undefined,
+  };
+};
+
+// how REC records: the loop runs on a bar at a time as the player comes to its end (Extend), or it goes round at its
+// length, what is recorded over what it has (Overdub)
+export type RecordMode = 'extend' | 'overdub';
+// the mode of a clip by default: Overdub over notes or lines, Extend over none
+const modeOf = (clip: Clip): RecordMode => (hasContent(clip) ? 'overdub' : 'extend');
+
+// seconds without a move after which a CC stops writing the line of its macro (nor does a move of a hand that doesn't
+// hold its knob, its menu, Default, tell a release): at the next tick of the player
+export const TOUCH_PAUSE = 0.5;
+
+// a macro REC writes into its line (a hand on its knob, a CC): the tick of the transport the pass it is in starts at,
+// the part of the pass written from `from` (ticks of the loop), its points so far, its last position and value, and
+// the time of the context of its last move (TOUCH_PAUSE after it it is over, unless a hand holds the knob)
+interface Touch {
+  pass: number;
+  from: number;
+  points: AutoPoint[];
+  last: number;
+  value: number;
+  moved: number;
+}
+
+// a part of a take of the line of macro `k`: the points written from `from` to `to` (ticks of the loop)
+interface WrittenPart extends LinePart {
+  k: number;
+}
+
+// where the output plays (the tick of the transport its pass starts at) since the last point of a touch (in the pass
+// from `touch`): gone back (a locate), in the same pass, over the seam into the next one, or past a whole pass held
+// (`pass` is the start of a pass, rounded: half a loop of slack)
+const passesSince = (touch: number, pass: number, length: number) =>
+  pass < touch ? 'back' : pass === touch ? 'same' : pass - touch > 1.5 * length ? 'whole' : 'seam';
+
+// a line as the player plays it: the tick of the transport its pieces were sent up to, the ticks of the steps of the
+// knots they were sent along (stepTicks of a tempo: of a new one it goes on along new knots, resumePieces; none: it
+// starts there with a step to its level, Play, a locate, a line changed: what was sent before is no more from there)
+// and the end of the last piece sent since (seconds of the context: no new tempo before it)
+interface LineState {
+  sent: number;
+  lead?: number;
+  until?: number;
+}
+
+// the polyline of a line as it was made: for the line, the loop and the step of a tempo
+interface LineKnots {
+  line: AutoLine;
+  length: number;
+  lead: number;
+  knots: Knot[];
+}
 
 interface Dependencies {
   app: AppModule;
@@ -133,24 +244,37 @@ interface Dependencies {
   transport: TransportModule;
   inputController: InputControllerModule;
   synth: SynthModule;
+  modulation: ModulationModule;
   // the clock of the player (a worker; the specs tick their own)
   createClock?: CreateTrackClock;
   // a clip by its id (the API)
   loadClip?: (id: string) => Promise<ClipResponse>;
 }
 
-// the track: one clip of notes in a loop, played into the synth at the tempo and the position of the transport (a
-// note of the source `track`, TRACK_LEAD ahead of its time); edited by the piano roll with an undo, kept by the tab,
+// the track: one clip of notes and lines of the macros in a loop, played into the synth at the tempo and the position
+// of the transport (a note of the source `track`, TRACK_LEAD ahead of its time; the pieces of a line to the engine as
+// much ahead, its macro held: the level of the preset waits); edited by the piano roll with an undo, kept by the tab,
 // saved apart from the presets and opened by a link (?clip=) or by a preset that names it
 export const track = ({
   app: [{ $windowKeyDown }],
-  synthCore: [{ audioCtx }],
+  synthCore: [{ audioCtx, engine }],
   transport: [
-    { $bpm, $source, $playing: $transportPlaying, $changes, beatAt, timeAt, contextTimeAt },
+    {
+      $bpm,
+      $source,
+      $tempo,
+      $playing: $transportPlaying,
+      $changes,
+      scheduled,
+      beatAt,
+      timeAt,
+      contextTimeAt,
+    },
     { setBpm, locate, setPlaying, scheduleUntil },
   ],
   inputController: [{ $onPress, $onRelease }, { onPress, onRelease }],
   synth: [, { followFx }],
+  modulation: [, { automate, releaseMacros, setAutomation, setLinesPlaying, endWritten }],
   createClock = createTrackClock,
   loadClip = fetchClip,
 }: Dependencies) =>
@@ -175,7 +299,8 @@ export const track = ({
     // play started at (the output before it is not the track), the notes as they play, whether it waits for the
     // transport to be located (a MIDI Start takes it to beat 0 at the next clock), and the tick of the transport the
     // loops count from: the start of the pass it starts in (beat 0 is tick 0 of the loop: a Song Position plays it at
-    // its position modulo the length), of the one REC ran the loop on from
+    // its position modulo the length), of the one REC ran the loop on from its loop; the lines that hold their macros
+    // (null: none holds it)
     const player = {
       next: null as number | null,
       held: new Set<number>(),
@@ -183,7 +308,13 @@ export const track = ({
       played: [] as PlayedNote[],
       waiting: false,
       offset: 0,
+      lines: MACROS.map((): LineState | null => null),
     };
+    // the macros a hand or a CC took from their lines while they played (the level of the preset): until Stop or
+    // resumeLine
+    const $takenOver = new ArrayBS<boolean[]>(MACROS.map(() => false));
+    // the polylines of the lines, by macro
+    const knotsCache = MACROS.map((): LineKnots | null => null);
     // an edit dragged over many moves is one step of the undo: the clip before its first change, and the history
     // then (a cancelled drag puts both back)
     const gesture: { before: ClipBody | null; history: ClipHistory | null; recorded: boolean } = {
@@ -191,20 +322,27 @@ export const track = ({
       history: null,
       recorded: false,
     };
-    // REC is on: the notes of the inputs go into the loop while the track plays, over its notes; the loop runs on
-    // to the bar the player comes to (up to the longest loop), it doesn't go round
+    // REC is on: the notes of the inputs go into the loop while the track plays, over its notes, and the macros a hand
+    // or a CC moves into their lines; Extend runs the loop on to the bar the player comes to (up to the longest loop),
+    // it doesn't go round; Overdub goes round
     const $recording = new PrimitiveBS<boolean>(false);
+    const $recordMode = new PrimitiveBS<RecordMode>('extend');
     // notes recorded into the clip: the notes before and after (the roll keeps its selection on the same notes)
     const $recorded = new Subject<{ before: ClipNote[]; after: ClipNote[] }>();
     // the recording: the notes the inputs hold (by sourceKey; each goes into the loop as it is released), those
     // recorded while a drag edits the notes (they go in once it ends: its moves would take them away), the history
-    // after the last note of the take (one step of the undo while nothing else changed it) and whether it was told
-    // the clip is full
+    // after the last change of the take (one step of the undo while nothing else changed it) and whether it was told
+    // the clip is full; the macros it writes (by index), the knobs a hand holds, the parts of lines written while a
+    // drag edits the clip (as the notes); whether its mode was chosen by hand (else the clip's, modeOf)
     const recorder = {
       held: new Map<string, HeldNote>(),
       pending: [] as ClipNote[],
       history: null as ClipHistory | null,
       full: false,
+      touches: MACROS.map((): Touch | null => null),
+      grabbed: MACROS.map(() => false),
+      parts: [] as WrittenPart[],
+      modeChosen: false,
     };
     // where the clip came from: a preset opened it (the next preset may take its place while it is unchanged), a
     // clip of a link is loading (a preset meanwhile doesn't open its own)
@@ -230,6 +368,58 @@ export const track = ({
     const finish = (note: HeldNote, end: number) => finishNote(note, end, $clip.value.length, player.offset);
     // the position in the loop (ticks) at `tick` of the transport (the loops from the offset of the player)
     const loopAt = (tick: number) => loopTick(tick - player.offset, $clip.value.length);
+    // the position of the loop (ticks) the output plays at `ms` of performance.now() (null: not playing, or before
+    // its start)
+    const positionAt = (ms = performance.now()) => {
+      if (!$playing.value || player.waiting) return null;
+      const t = contextTimeAt(ms);
+      if (t < player.from) return null;
+      return loopAt(beatAt(t) * CLIP_PPQ);
+    };
+    // where REC writes the moves of the macros at `ms` of performance.now(): the tick of the transport the pass the
+    // output plays starts at, and the tick of the loop in it (whole, the end of the loop at most)
+    const playsAt = (ms = performance.now()) => {
+      const tick = tickAt(ms);
+      const position = loopAt(tick);
+      return { pass: Math.round(tick - position), at: Math.min($clip.value.length, Math.round(position)) };
+    };
+    // the polyline of the line of macro `k`, its steps `lead` ticks long
+    const knotsOf = (k: number, line: AutoLine, lead: number) => {
+      const { length } = $clip.value;
+      const cached = knotsCache[k];
+      if (cached?.line === line && cached.length === length && cached.lead === lead) return cached.knots;
+      const knots = lineKnots(line.points, length, lead);
+      knotsCache[k] = { line, length, lead, knots };
+      return knots;
+    };
+    // the macros taken over: `taken` of each as it was (told only when one changes)
+    const setTaken = (taken: (was: boolean, k: number) => boolean) => {
+      const next = $takenOver.value.map(taken);
+      if (next.some((value, k) => value !== $takenOver.value[k])) $takenOver.next(next);
+    };
+    // the end of the last piece sent of the lines that hold their macros (seconds of the context; 0: none)
+    const linesUntil = () => player.lines.reduce((end, line) => Math.max(end, line?.until ?? 0), 0);
+    // no new tempo before the notes sent nor before the pieces of the lines that still hold their macros (those of a
+    // line let go or started again are no more: Stop, a locate, a line changed)
+    const holdLines = () => scheduleUntil(scheduled.until, Math.max(scheduled.until, linesUntil()));
+    // the lines let go of these macros: their levels of the preset, gliding from the next block (the pieces sent are
+    // no more)
+    const releaseLines = (indexes: readonly number[]) => {
+      const released = indexes.filter((k) => player.lines[k] !== null);
+      released.forEach((k) => (player.lines[k] = null));
+      releaseMacros(released);
+      holdLines();
+    };
+    // the lines of these macros that hold them start again where the notes were sent up to, with a step to their
+    // level there (what was sent of them is no more from there, before the end of the notes sent)
+    const restartLines = (indexes: readonly number[] = MACROS.map((_, k) => k)) => {
+      const { next } = player;
+      if (next === null) return;
+      indexes.forEach((k) => {
+        if (player.lines[k]) player.lines[k] = { sent: next };
+      });
+      holdLines();
+    };
     // the notes the player holds in the synth released at `at` (none: now)
     const releaseHeld = (at?: number) => {
       player.held.forEach((pitch) =>
@@ -249,6 +439,7 @@ export const track = ({
       $midiImport,
       $sounding,
       $recording,
+      $recordMode,
       $recorded,
       $auditioning,
       $auditionBlocked,
@@ -259,16 +450,23 @@ export const track = ({
       audition,
       clipState,
       releaseHeld,
+      $takenOver,
       tickAt,
       finish,
       loopAt,
-      // the position of the loop (ticks) the output plays at `ms` of performance.now() (null: not playing, or before
-      // its start)
-      positionAt: (ms = performance.now()) => {
-        if (!$playing.value || player.waiting) return null;
-        const t = contextTimeAt(ms);
-        if (t < player.from) return null;
-        return loopAt(beatAt(t) * CLIP_PPQ);
+      positionAt,
+      playsAt,
+      knotsOf,
+      setTaken,
+      linesUntil,
+      releaseLines,
+      restartLines,
+      // the level of the line that holds macro `k` where the output plays (null: none holds it, or not yet playing;
+      // every frame for the marks of the knobs: no garbage)
+      lineLevelAt: (k: number) => {
+        const line = player.lines[k] && playedLine($clip.value.auto, k);
+        const position = line ? positionAt() : null;
+        return line && position !== null ? lineLevel(line.points, position) : null;
       },
       // the notes the inputs hold while REC records, from where they were pressed to where the output plays at `ms`
       // (the roll draws them growing)
@@ -276,6 +474,23 @@ export const track = ({
         if (!recorder.held.size) return NO_NOTES;
         const end = tickAt(ms);
         return [...recorder.held.values()].map((note) => finish(note, end));
+      },
+      // the parts of the line of macro `k` REC wrote that the clip doesn't have yet (the lane draws them growing):
+      // those that wait for the end of a drag, then its touch from where it started to where the output plays at `ms`,
+      // its last value held up to there (the transport gone back: up to its last move; a seam crossed since its last
+      // move: to the end of the loop, then from its start; a whole pass: all of it), as touchAt puts it into the line
+      recordingLine: (k: number, ms = performance.now()): readonly LinePart[] => {
+        const touch = recorder.touches[k];
+        const waiting = recorder.parts.length ? recorder.parts.filter((part) => part.k === k) : NO_PARTS;
+        if (!touch) return waiting;
+        const { from, points, value, last } = touch;
+        const { length } = $clip.value;
+        const { pass, at } = playsAt(ms);
+        const since = passesSince(touch.pass, pass, length);
+        if (since === 'back' || since === 'same')
+          return [...waiting, { from, to: since === 'back' ? last : at, points }];
+        const again = since === 'whole' ? length : at;
+        return [...waiting, { from, to: length, points }, { from: 0, to: again, points: [[0, value]] }];
       },
     };
   })
@@ -289,22 +504,30 @@ export const track = ({
         $rollOpen,
         $midiImport,
         $recording,
+        $recordMode,
         $recorded,
         $auditioning,
         $auditionBlocked,
+        $playing,
         player,
         gesture,
         recorder,
         origin,
         audition,
         clipState,
+        setTaken,
       } = model;
-      // (the notes as they play before the clip: its subscribers play them)
+      // (the notes as they play before the clip: its subscribers play them; an edit of the lines keeps them)
       const setClip = (clip: Clip) => {
-        player.played = playedNotes(clip.notes, clip.length);
+        const { notes, length } = $clip.value;
+        if (clip.notes !== notes || clip.length !== length)
+          player.played = playedNotes(clip.notes, clip.length);
         $clip.next(clip);
       };
-      const applyBody = ({ length, notes }: ClipBody) => setClip({ ...$clip.value, length, notes });
+      const applyBody = (body: ClipBody) => {
+        const { auto: _, ...clip } = $clip.value;
+        setClip({ ...clip, ...bodyOf(body) });
+      };
       // the tempo of a clip opened or imported is the tempo of the synth; shown only while a MIDI Clock leads it
       const takeTempo = (bpm: number) => {
         if ($source.value !== 'midi') setBpm(bpm);
@@ -316,18 +539,22 @@ export const track = ({
         $id.next(id);
         $savedHash.next(hash);
       };
-      // a clip in place of the one before with its undo and tempo (nor a recording: the notes held go into no clip)
+      // a clip in place of the one before with its undo and tempo (nor a recording: the notes held go into no clip,
+      // the lines written go into the one before)
       const put = ({ clip, id, hash, byPreset, history }: ClipState) => {
+        endTouches(false);
         recorder.held.clear();
         recorder.pending = [];
+        recorder.parts = [];
         recorder.history = null;
         setClip(clip);
         setSavedAs(id, hash, byPreset);
         $history.next(history);
         takeTempo(clip.bpm);
       };
-      // a clip opened: no undo across it, in the url
+      // a clip opened: no undo across it, in the url; REC in its mode by default
       const open = (clip: Clip, id: string | null, hash: string | null, byPreset = false) => {
+        recorder.modeChosen = false;
         put({ clip, id, hash, byPreset, history: emptyHistory() });
         // (the url as it is when it has the clip: a start keeps what else it has)
         if (getUrlClipId() !== id) setUrlClipId(id);
@@ -335,7 +562,7 @@ export const track = ({
       // none (no notes) or the one a preset opened, unchanged: the clip of a preset may take its place
       const isFree = () => {
         const current = $clip.value;
-        return current.notes.length === 0 || (origin.byPreset && !dirtyOf(current, $savedHash.value));
+        return !hasContent(current) || (origin.byPreset && !dirtyOf(current, $savedHash.value));
       };
       // a saved clip (of a link, of a preset) opened as the server gave it
       const openSaved = (saved: PresetClip, byPreset = false) => {
@@ -350,7 +577,7 @@ export const track = ({
       };
       const edit = (body: Partial<ClipBody>) => {
         const before = bodyOf($clip.value);
-        const next = { ...before, ...body };
+        const next = bodyOf({ ...before, ...body });
         if (isEqual(next, before)) return;
         $history.next(record($history.value, before));
         applyBody(next);
@@ -377,7 +604,7 @@ export const track = ({
         }
         if (after.length === before.notes.length) return;
         takeStep(before);
-        applyBody({ notes: after, length: loopLength(before, after) });
+        applyBody({ ...before, notes: after, length: loopLength(before, after) });
         $recorded.next({ before: before.notes, after });
       };
       // the notes the inputs hold go into the loop up to where the output plays now
@@ -393,10 +620,107 @@ export const track = ({
         if (length <= before.length) return;
         if (gesture.before) gesture.before = { ...gesture.before, length };
         else takeStep(before);
-        applyBody({ notes: before.notes, length });
+        applyBody({ ...before, length });
       };
+      // a part of a take of a line: its points thinned within THIN_ERROR (its jumps stay) in place of the line there,
+      // the rest of the line as it was (replaceSpan: points at its edges), a line switched off kept off. A change of
+      // the take; while a drag edits the clip it waits for its end (as the notes); none past the points of a clip (a
+      // toast says so)
+      const addWritten = (part: WrittenPart) => {
+        if (gesture.before) {
+          recorder.parts.push(part);
+          return;
+        }
+        const { k, from, to, points } = part;
+        const before = bodyOf($clip.value);
+        const id = MACROS[k];
+        const inner = thinPoints(tidyPoints(points), THIN_ERROR);
+        const next = withLine(
+          before,
+          id,
+          replaceSpan(before.auto?.[id]?.points ?? [], from, to, inner, before.length)
+        );
+        if (!next || isEqual(bodyOf(next), before)) return;
+        takeStep(before);
+        applyBody(next);
+      };
+      // where touch `k` is now (a tick of the loop): the parts of the passes it went through since its last point put
+      // into its line (the rest of a pass at its value: a seam crossed, a whole pass held); null: the transport went
+      // back (a locate), it is where it was
+      const touchAt = (k: number, touch: Touch) => {
+        const { length } = $clip.value;
+        const { pass, at } = model.playsAt();
+        const since = passesSince(touch.pass, pass, length);
+        if (since === 'back') return null;
+        if (since !== 'same') {
+          const { value } = touch;
+          addWritten({ k, from: touch.from, to: length, points: [...touch.points, [length, value]] });
+          if (since === 'whole')
+            addWritten({
+              k,
+              from: 0,
+              to: length,
+              points: [
+                [0, value],
+                [length, value],
+              ],
+            });
+          Object.assign(touch, { pass, from: 0, points: [[0, value]], last: 0 });
+        }
+        return at;
+      };
+      // touch `k` over (let go, a pause of a CC, REC off; not `now`: where it was last, the transport stopped or
+      // located): its part up to there into the line; the line plays its macro again at the next tick (one a hand
+      // took over too), none (or the track stopped) gives it the level of the preset
+      const endTouch = (k: number, now = true) => {
+        const touch = recorder.touches[k];
+        if (!touch) return;
+        recorder.touches[k] = null;
+        const end = (now ? touchAt(k, touch) : null) ?? touch.last;
+        addWritten({ k, from: touch.from, to: end, points: [...touch.points, [end, touch.value]] });
+        endWritten(k);
+        setTaken((taken, i) => taken && i !== k);
+        // (held by its line again: a Stop lets it go)
+        if ($playing.value && player.next !== null && playedLine($clip.value.auto, k))
+          player.lines[k] = { sent: player.next };
+        else releaseMacros([k]);
+      };
+      const endTouches = (now = true) => MACROS.forEach((_, k) => endTouch(k, now));
+      // the touches whose knobs no hand holds over TOUCH_PAUSE after their last moves (a tick of the player)
+      const endIdleTouches = () =>
+        recorder.touches.forEach((touch, k) => {
+          if (touch && !recorder.grabbed[k] && audioCtx.currentTime - touch.moved >= TOUCH_PAUSE) endTouch(k);
+        });
+      // a move of a hand or a CC REC writes into the line of macro `k` (false: not now, REC off or the track not
+      // playing) where the output plays: from its first move the line plays no more (the engine takes the level of the
+      // hand) up to the release of the knob, or TOUCH_PAUSE after the last move while none holds it
+      const recordMacro = (k: number, level: number) => {
+        if (!$recording.value || !$playing.value || player.waiting) return false;
+        const value = valueOf(level);
+        let touch = recorder.touches[k];
+        if (!touch) {
+          const { pass, at: from } = model.playsAt();
+          touch = { pass, from, points: [], last: from, value, moved: 0 };
+          recorder.touches[k] = touch;
+          player.lines[k] = null;
+          featureUsed('track', 'line_rec');
+        }
+        const at = touchAt(k, touch) ?? touch.last;
+        touch.points.push([at, value]);
+        touch.last = at;
+        touch.value = value;
+        touch.moved = audioCtx.currentTime;
+        return true;
+      };
+      // the knob of macro `k` pressed (true) and let go: a hand writes as long as it holds it
+      const grabMacro = (k: number, active: boolean) => {
+        recorder.grabbed[k] = active;
+        if (!active) endTouch(k);
+      };
+      // REC off: the notes held and the lines written go into the clip up to now
       const stopRecording = () => {
         commitHeld();
+        endTouches();
         if ($recording.value) $recording.next(false);
       };
       // REC: a new take (its notes one step of the undo); from a stop the track plays from beat 0 (a MIDI Clock
@@ -409,11 +733,20 @@ export const track = ({
         $recording.next(true);
         if (!$armed.value) playFrom(0);
       };
+      // a move of a drag: its first change records the clip before it in the undo (false: no change yet, `same` as it)
+      const recordGesture = (same: (before: ClipBody) => boolean) => {
+        if (!gesture.before || gesture.recorded) return true;
+        if (same(gesture.before)) return false;
+        $history.next(record($history.value, gesture.before));
+        gesture.recorded = true;
+        return true;
+      };
       const endGesture = () => {
         gesture.before = null;
         gesture.history = null;
         gesture.recorded = false;
         addRecorded(recorder.pending.splice(0));
+        recorder.parts.splice(0).forEach(addWritten);
       };
       // a clip of its own: not saved, out of the url (a Save makes a new link, the clip saved before keeps its notes)
       const detach = () => {
@@ -424,7 +757,8 @@ export const track = ({
       // clip, as New makes: a Save would put the file under the link of the clip before
       const applyMidi = ({ clip, truncated, tempo, parts }: MidiImport) => {
         trackEvent('midi_import', { parts: parts.length, notes: countBucket(clip.notes.length) });
-        edit({ length: clip.length, notes: clip.notes });
+        recorder.modeChosen = false;
+        edit({ length: clip.length, notes: clip.notes, auto: undefined });
         const rest = omit($clip.value, 'name');
         setClip(clip.name ? { ...rest, name: clip.name } : rest);
         detach();
@@ -474,15 +808,17 @@ export const track = ({
         startRecording();
       };
       return {
-        // an edit of the notes (one step of the undo); the loop follows them (loopLength)
+        // an edit of the notes (one step of the undo); the loop follows them and the lines (loopLength)
         setNotes: (notes: ClipNote[]) => {
           featureUsed('track', 'edit');
           edit({ notes, length: loopLength(bodyOf($clip.value), notes) });
         },
-        // the length of the loop (its flag): the notes that start past it go, those through it end there
+        // the length of the loop (its flag): the notes that start past it go, those through it end there, the lines
+        // end there as they were (a point at the end)
         setLength: (length: number) => {
           featureUsed('track', 'edit');
-          edit({ length, notes: withLength($clip.value.notes, length) });
+          const { notes, auto } = $clip.value;
+          edit({ length, notes: withLength(notes, length), auto: autoWithLength(auto, length) });
         },
         // a drag: its moves are one step of the undo
         startGesture: () => {
@@ -491,18 +827,44 @@ export const track = ({
           gesture.recorded = false;
         },
         moveGesture: (notes: ClipNote[]) => {
-          if (gesture.before && !gesture.recorded) {
-            if (isEqual(notes, gesture.before.notes)) return;
-            $history.next(record($history.value, gesture.before));
-            gesture.recorded = true;
-          }
+          if (!recordGesture((before) => isEqual(notes, before.notes))) return;
           const length = loopLength(gesture.before ?? bodyOf($clip.value), notes);
           // (a move that changes nothing: the pointer within a step of the grid)
           if (length === $clip.value.length && isEqual(notes, $clip.value.notes)) return;
           featureUsed('track', 'edit');
-          applyBody({ length, notes });
+          applyBody({ ...bodyOf($clip.value), length, notes });
         },
         endGesture,
+        // an edit of the points of the line of a macro (one step of the undo; none or null: no line, switched off
+        // as it was); the loop follows it as it follows the notes
+        setLine: (id: MacroId, points: readonly AutoPoint[] | null) => {
+          const next = withLine(bodyOf($clip.value), id, points);
+          if (!next) return;
+          featureUsed('track', 'line');
+          edit(next);
+        },
+        // a move of a drag of the points of the line of a macro (its moves one step of the undo, as moveGesture)
+        moveLineGesture: (id: MacroId, points: readonly AutoPoint[] | null) => {
+          const current = bodyOf($clip.value);
+          const edited = withLine(current, id, points, gesture.before ?? current);
+          if (!edited) return;
+          const next = bodyOf(edited);
+          if (!recordGesture((before) => isEqual(next, before))) return;
+          if (isEqual(next, current)) return;
+          featureUsed('track', 'line');
+          applyBody(next);
+        },
+        // the line of a macro on or off (kept in the clip, one step of the undo: off it plays nothing, the macro
+        // keeps the level of the preset)
+        switchLine: (id: MacroId, on: boolean) => {
+          const line = $clip.value.auto?.[id];
+          if (!line || !line.off === on) return;
+          const body = bodyOf($clip.value);
+          const next = withLine(body, id, line.points, body, !on);
+          if (!next) return;
+          featureUsed('track', 'line_switch');
+          edit(next);
+        },
         // a drag given up (Escape): the clip and the undo as they were before it
         cancelGesture: () => {
           const { before, history, recorded } = gesture;
@@ -519,10 +881,11 @@ export const track = ({
           const rest = omit($clip.value, 'name');
           $clip.next(name.trim() ? { ...rest, name } : rest);
         },
-        // a new empty clip of the default length (it can be undone; not saved, out of the url)
+        // a new empty clip of the default length, no lines (it can be undone; not saved, out of the url)
         newClip: () => {
           featureUsed('track', 'edit');
-          edit({ notes: [], length: CLIP_LENGTH_DEFAULT });
+          recorder.modeChosen = false;
+          edit({ notes: [], length: CLIP_LENGTH_DEFAULT, auto: undefined });
           setClip(omit($clip.value, 'name'));
           detach();
         },
@@ -615,6 +978,21 @@ export const track = ({
         // REC off: the notes held go into the loop up to now; the track plays on
         stopRecording,
         toggleRecording: () => ($recording.value ? stopRecording() : recordTrack()),
+        // Extend or Overdub by hand (while REC records too: from the next tick), until another clip is opened, a .mid
+        // imported or New
+        setRecordMode: (mode: RecordMode) => {
+          recorder.modeChosen = true;
+          $recordMode.next(mode);
+        },
+        recordMacro,
+        grabMacro,
+        endTouches,
+        endIdleTouches,
+        // the line of a macro a hand took over plays it again (at the next tick, with a step to its level)
+        resumeLine: (id: MacroId) => {
+          const index = MACROS.indexOf(id);
+          setTaken((taken, k) => taken && k !== index);
+        },
         addRecorded,
         commitHeld,
         extendLoop,
@@ -624,6 +1002,7 @@ export const track = ({
     })
     .subscriptions((model, actions) => {
       const { restore, loadById, play, stop, addRecorded, commitHeld, extendLoop, endAudition } = actions;
+      const { endTouches, endIdleTouches, recordMacro, grabMacro } = actions;
       const {
         $clip,
         $id,
@@ -634,12 +1013,19 @@ export const track = ({
         $rollOpen,
         $sounding,
         $recording,
+        $recordMode,
         $auditionBlocked,
+        $takenOver,
         player,
         recorder,
         audition,
         clipState,
         releaseHeld,
+        knotsOf,
+        setTaken,
+        linesUntil,
+        releaseLines,
+        restartLines,
       } = model;
       const send = (event: TrackEvent) => {
         const at = timeAt(event.tick / CLIP_PPQ);
@@ -657,12 +1043,12 @@ export const track = ({
         player.offset = tick - loopTick(tick, $clip.value.length);
         return tick;
       };
-      // REC runs the loop on: as the notes would be sent past its end, it takes the bars up to the one they would be
-      // sent to (the flag moves on; at most the longest loop, then it goes round), from the start of the pass it is
-      // in (the loops count from there: the position doesn't move)
+      // REC runs the loop on (Extend): as the notes would be sent past its end, it takes the bars up to the one they
+      // would be sent to (the flag moves on; at most the longest loop, then it goes round), from the start of the pass
+      // it is in (the loops count from there: the position doesn't move)
       const runOn = (next: number, horizon: number) => {
         const { length } = $clip.value;
-        if (!$recording.value || length >= CLIP_LENGTH_MAX) return;
+        if (!$recording.value || $recordMode.value === 'overdub' || length >= CLIP_LENGTH_MAX) return;
         const start = passStart(next, player.offset, length);
         if (horizon - start < length) return;
         player.offset = start;
@@ -670,6 +1056,42 @@ export const track = ({
       };
       // a tick whose time has passed (on the newest segment, as the notes are sent)
       const passed = (at: number) => timeAt(at / CLIP_PPQ) <= audioCtx.currentTime;
+      // the pieces of the lines that start in [next, horizon) (ticks of the transport), in one message: a line that
+      // takes its macro (Play, a locate, a line turned on or changed, a hand let go) starts with a step to its level
+      // there; a macro a hand took over has none, nor one REC writes. Of the pieces that ended before now (the page
+      // stood) only the last of a line, its level at once. The pieces of a tick and time of all the lines in one entry
+      // of the engine; no new tempo starts before the end of the last one sent (its times stay)
+      const playLines = (next: number, horizon: number, until: number) => {
+        const { length } = $clip.value;
+        const now = audioCtx.currentTime;
+        const moves = movesOf(
+          playedLines($clip.value.auto).flatMap((line, k) => {
+            if (!line || $takenOver.value[k] || recorder.touches[k]) return [];
+            const { sent, lead: was, until: sentUntil = 0 } = player.lines[k] ?? { sent: next };
+            const lead = stepTicks($tempo.value);
+            const knots = knotsOf(k, line, lead);
+            let pieces: AutoPiece[];
+            if (was === undefined) pieces = startPieces(knots, length, sent, horizon, player.offset, lead);
+            else if (was !== lead) pieces = resumePieces(knots, length, sent, horizon, player.offset);
+            else pieces = loopPieces(knots, length, sent, horizon, player.offset);
+            const timed = timedPieces(pieces, k, (tick) => timeAt(tick / CLIP_PPQ));
+            let ended = 0;
+            timed.forEach((piece, i) => {
+              if (piece.until <= now) ended = i;
+            });
+            const sentPieces = timed.slice(ended);
+            player.lines[k] = {
+              sent: horizon,
+              lead,
+              until: sentPieces.reduce((end, piece) => Math.max(end, piece.until), sentUntil),
+            };
+            return sentPieces;
+          })
+        );
+        automate(moves);
+        const lines = linesUntil();
+        if (lines > until) scheduleUntil(until, lines);
+      };
       // every tick: the notes up to TRACK_LEAD from now, at the times of their beats on the transport now (a new
       // tempo plays from the next notes on, from the time they are sent up to); after the page stood (a long task) those that ended meanwhile don't
       // play, one that still sounds plays from now. The fx follow a note whose time has come, the keys light those
@@ -678,16 +1100,19 @@ export const track = ({
         if (!$playing.value || player.waiting) return;
         const until = audioCtx.currentTime + TRACK_LEAD;
         const horizon = beatAt(until) * CLIP_PPQ;
-        // (a new tempo or a locate starts there at the soonest: the notes sent keep their times)
-        scheduleUntil(until);
+        // (a new tempo starts there at the soonest: the notes and the pieces sent keep their times; a locate after
+        // the notes: the lines start again there)
+        scheduleUntil(until, Math.max(until, linesUntil()));
         const next = player.next ?? startAt(horizon);
         if (horizon > next) {
           runOn(next, horizon);
           const events = loopEvents(player.played, $clip.value.length, next, horizon, player.offset);
           withoutEnded(events, passed).forEach(send);
+          playLines(next, horizon, until);
           player.next = horizon;
         }
         followFx();
+        endIdleTouches();
         const position = model.positionAt();
         showSounding(position === null ? [] : soundingAt(player.played, position));
       };
@@ -704,13 +1129,29 @@ export const track = ({
           player.held.delete(pitch);
         });
       };
-      // the tab keeps a clip with notes or an id (of the user while the clip of a preset is heard)
+      // the tab keeps a clip with notes or lines, or an id (of the user while the clip of a preset is heard)
       const saveTabState = () => {
         const { clip, id, hash, byPreset } = audition.stash ?? clipState();
-        const kept = clip.notes.length > 0 || id !== null;
+        const kept = hasContent(clip) || id !== null;
         const state: TabState = { clip, id, hash, ...(byPreset && { byPreset: true }) };
         writeStored('sessionStorage', TAB_STATE_KEY, kept ? state : null);
       };
+      // the lines tell the model of the modulation which macros they hold (one REC writes too) and their levels where
+      // the output plays; REC takes the moves of the hands and the CCs into them, else a move takes its macro from the
+      // line that holds it until Stop (or resumeLine: the level of now takes the pieces sent away)
+      setAutomation({
+        holds: (k) => player.lines[k] !== null || recorder.touches[k] !== null,
+        level: model.lineLevelAt,
+        record: (k, level) => {
+          if (recordMacro(k, level)) return true;
+          if (player.lines[k] !== null) {
+            player.lines[k] = null;
+            setTaken((taken, i) => taken || i === k);
+          }
+          return false;
+        },
+        touch: grabMacro,
+      });
       return [
         // the clip of the link, or of the tab after a reload (unless it was given a link to another clip)
         defer(async () => {
@@ -724,6 +1165,32 @@ export const track = ({
           if ($clip.value.bpm !== bpm) $clip.next({ ...$clip.value, bpm });
         }),
         $clip.pipe(skip(1)).subscribe(reconcile),
+        // the macros its lines play (their knobs mark the levels they play, a frame loop while they do)
+        combineLatest([$playing, $clip]).subscribe(([playing, clip]) =>
+          setLinesPlaying(playedLines(clip.auto).map((line) => playing && !!line))
+        ),
+        // the lines changed while they play: one gone (or off) lets its macro go, one changed (or the loop) starts again
+        // where the notes were sent up to (the pieces sent of it are no more from there), a new one takes its macro at
+        // the next tick. A macro taken over without its line is no more
+        $clip.pipe(pairwise()).subscribe(([before, clip]) => {
+          if (before.auto === clip.auto && before.length === clip.length) return;
+          const was = playedLines(before.auto);
+          const lines = playedLines(clip.auto);
+          releaseLines(MACROS.flatMap((_, k) => (lines[k] ? [] : [k])));
+          restartLines(
+            MACROS.flatMap((_, k) =>
+              lines[k] && (lines[k] !== was[k] || before.length !== clip.length) ? [k] : []
+            )
+          );
+          setTaken((taken, k) => taken && !!lines[k]);
+        }),
+        // a node of the engine made again (a retry) starts with the levels of the preset: the lines start again
+        engine.$status
+          .pipe(
+            pairwise(),
+            filter(([before, status]) => status === 'ready' && before !== 'ready')
+          )
+          .subscribe(() => restartLines()),
         merge($clip, $savedHash)
           .pipe(debounceTime(100))
           .subscribe(() => $dirty.next(dirtyOf($clip.value, $savedHash.value))),
@@ -750,10 +1217,15 @@ export const track = ({
               return;
             }
             $playing.next(false);
-            // (the notes a recording holds go into the loop up to now: Stop, a MIDI Stop, the clock lost)
+            // (the notes a recording holds go into the loop up to now: Stop, a MIDI Stop, the clock lost; the lines it
+            // writes up to their last moves)
             commitHeld();
+            endTouches(false);
             clock.stop();
             releaseHeld();
+            // (the macros back to the levels of the preset, those taken over by a hand too)
+            releaseLines(MACROS.map((_, k) => k));
+            setTaken(() => false);
             player.next = null;
             player.waiting = false;
             player.offset = 0;
@@ -767,22 +1239,30 @@ export const track = ({
           // locate of its next clock
           if ($source.value === 'midi' && !$transportPlaying.value) return;
           commitHeld();
+          endTouches(false);
           releaseHeld(segment.time);
           startAt(segment.beat * CLIP_PPQ);
           player.from = segment.time;
           player.waiting = false;
+          // (the lines from there, with a step to their levels: the pieces sent of before are no more from there)
+          restartLines();
         }),
         // Space plays and stops the clip wherever the focus is (the roll too) but on a control that takes the key (a
-        // text field, a select, a dialog). Nothing to play (stopped, no notes, the roll closed): the page keeps it. A
+        // text field, a select, a dialog). Nothing to play (stopped, no notes nor lines, the roll closed): the page keeps it. A
         // press, not its auto-repeat
         $windowKeyDown
           .pipe(
             filter((e) => e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !focusTakesKeys(e)),
-            filter(() => $armed.value || $rollOpen.value || $clip.value.notes.length > 0),
+            filter(() => $armed.value || $rollOpen.value || hasContent($clip.value)),
             tap((e) => e.preventDefault()),
             filter((e) => !e.repeat)
           )
           .subscribe(() => ($armed.value ? stop() : play())),
+        // the mode of REC by default as the clip has it, not chosen by hand: Overdub over notes or lines (a take keeps
+        // the mode it started in)
+        combineLatest([$clip, $recording]).subscribe(([clip, recording]) => {
+          if (!recorder.modeChosen && !recording) $recordMode.next(modeOf(clip));
+        }),
         combineLatest([$recording, $source])
           .pipe(
             map(([recording, source]): AuditionBlock | null =>
@@ -816,6 +1296,7 @@ export const track = ({
           addRecorded([model.finish(held, model.tickAt())]);
         }),
         new Subscription(() => clock.destroy()),
+        new Subscription(() => setAutomation(null)),
       ];
     })
     .destroy(({ releaseHeld }) => releaseHeld());

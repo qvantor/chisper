@@ -455,23 +455,19 @@ export const ExportWavDialog = ({
     let shown = 0;
     try {
       const { exportWav } = await import('../export');
-      const blob = await exportWav(
-        sound,
-        { notes: clip.notes, length: clip.length },
-        {
-          format: options.format,
-          sampleRate: options.sampleRate,
-          span: options.span,
-          level: options.level,
-          tags,
-          signal: controller.signal,
-          onProgress: (share) => {
-            if (controller.signal.aborted || (share - shown < STEP && share < 1)) return;
-            shown = share;
-            setProgress(share);
-          },
-        }
-      );
+      const blob = await exportWav(sound, clip, {
+        format: options.format,
+        sampleRate: options.sampleRate,
+        span: options.span,
+        level: options.level,
+        tags,
+        signal: controller.signal,
+        onProgress: (share) => {
+          if (controller.signal.aborted || (share - shown < STEP && share < 1)) return;
+          shown = share;
+          setProgress(share);
+        },
+      });
       controller.signal.throwIfAborted();
       saveFile(blob, wavFileName(clip, preset?.name ?? null, bpm));
       track('wav_export', {

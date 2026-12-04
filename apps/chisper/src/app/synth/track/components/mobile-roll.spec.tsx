@@ -1,9 +1,11 @@
+import { registrar } from 'standardized-audio-context-mock';
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { CLIP_BAR, CLIP_PPQ, ClipNote } from '@chisper/preset-schema';
 import { withElementSize } from '@chisper/ui-kit/test-utils';
 import { createSynth, createTrack, stopModels } from '../../../../test-utils/models';
 import { InputControllerContext } from '../../common/modules/input-controller';
+import { ModulationContext } from '../../common/modules/modulation';
 import { TransportContext } from '../../common/modules/transport';
 import { noteToString } from '../../services';
 import { TRACK_LEAD, TrackContext } from '../modules/track';
@@ -64,9 +66,11 @@ const setup = async (notes: ClipNote[] = []) => {
   render(
     <InputControllerContext.Provider value={modules.inputController}>
       <TransportContext.Provider value={modules.transport}>
-        <TrackContext.Provider value={track}>
-          <MobileRoll presetId={() => null} />
-        </TrackContext.Provider>
+        <ModulationContext.Provider value={modules.modulation}>
+          <TrackContext.Provider value={track}>
+            <MobileRoll presetId={() => null} />
+          </TrackContext.Provider>
+        </ModulationContext.Provider>
       </TransportContext.Provider>
     </InputControllerContext.Provider>
   );
@@ -151,6 +155,22 @@ describe('MobileRoll', () => {
     finger('pointerdown', screen.getByTestId('roll-ruler'), 1, xOf(CLIP_BAR + 50), 10);
     expect(model.$armed.value).toBe(true);
     expect(modules.transport[0].beatAt(audioCtx.currentTime + TRACK_LEAD)).toBeCloseTo(4, 6);
+  });
+
+  it('records: REC and its mode (by the clip, chosen by a key), the macros it writes go into their lines', async () => {
+    const { modules, model } = await setup([[0, SIXTEENTH, 60, 100]]);
+    expect(screen.getByRole('button', { name: 'Overdub' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Extend' }));
+    expect(model.$recordMode.value).toBe('extend');
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }));
+    expect(model.$recording.value).toBe(true);
+    const [, { setMacro }] = modules.modulation;
+    const [{ audioCtx }] = modules.synthCore;
+    await act(() => registrar.getDeLorean(audioCtx as never)?.travel(0.3));
+    act(() => setMacro('macro2', 0.5, undefined, 'midi'));
+    await act(() => registrar.getDeLorean(audioCtx as never)?.travel(0.2));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(model.$clip.value.auto?.macro2?.points.map(([, value]) => value)).toEqual([500, 500]);
   });
 
   it('has the name, Save and Share in its header, no Close', async () => {

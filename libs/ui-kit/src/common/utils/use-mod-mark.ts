@@ -16,26 +16,16 @@ export interface MarkCanvas {
   height: number;
 }
 
-// the mark of the routes of a control while they sound, on a canvas of its own (a drawing is no style, layout nor
-// paint of the page: a moved element made Chrome raster the page and layerize it every frame): every frame it goes
-// where the sum of the routes (Σ amount × level) moves the control from `position` (a share of its travel, clamped
-// to it or around it: `wrap`; a share of the scale of the routes mapped to the travel by `travel`, ModTravel),
-// painted again only when it moved; cleared while no route has a level. The control renders the canvas while a
-// route is live
-const useModMark = (
-  modulations: Route[],
-  position: number,
-  { paint, width, height }: MarkCanvas,
-  wrap: boolean,
-  travel?: ModTravel['travel']
-) => {
+// a mark on a canvas of its own (a drawing is no style, layout nor paint of the page: a moved element made Chrome
+// raster the page and layerize it every frame): every frame at `share()` of the travel of its control (null: none,
+// cleared), painted again only when it moved; no frame loop without `share`
+const useFrameMark = ({ paint, width, height }: MarkCanvas, share: (() => number | null) | undefined) => {
   const { canvas, begin } = useCanvas(width, height);
-  const routes = React.useMemo(() => liveRoutes(modulations), [modulations]);
   React.useEffect(() => {
-    if (routes.length === 0) return;
+    if (!share) return undefined;
     let drawn: number | null = null;
     const draw = () => {
-      const next = routedShare(position, routes, wrap, travel);
+      const next = share();
       if (next === drawn) return;
       drawn = next;
       const context = begin();
@@ -47,8 +37,27 @@ const useModMark = (
       stop();
       begin();
     };
-  }, [routes, position, paint, wrap, travel, begin]);
-  return { mark: canvas, live: routes.length > 0 };
+  }, [share, paint, begin]);
+  return canvas;
+};
+
+// the mark of the routes of a control while they sound (useFrameMark): where the sum of the routes (Σ amount × level)
+// moves the control from `position` (a share of its travel, clamped to it or around it: `wrap`; a share of the scale
+// of the routes mapped to the travel by `travel`, ModTravel); cleared while no route has a level. The control renders
+// the canvas while a route is live
+const useModMark = (
+  modulations: Route[],
+  position: number,
+  markCanvas: MarkCanvas,
+  wrap: boolean,
+  travel?: ModTravel['travel']
+) => {
+  const routes = React.useMemo(() => liveRoutes(modulations), [modulations]);
+  const share = React.useMemo(
+    () => (routes.length ? () => routedShare(position, routes, wrap, travel) : undefined),
+    [routes, position, wrap, travel]
+  );
+  return { mark: useFrameMark(markCanvas, share), live: routes.length > 0 };
 };
 
 // the routes of a control at `position` (a share of its travel; with `travel` of the scale of its routes,
@@ -83,4 +92,24 @@ export const usePickupMark = ({ paint, width, height }: MarkCanvas, share: numbe
     if (context) paint(context, share);
   }, [share, paint, begin]);
   return { pickupMark: canvas, pickupShown: share !== null };
+};
+
+// the mark of the value a control has as it sounds where something else than the control moves it (a line of the
+// track moves a macro): every frame `live()` (null: none, the mark cleared) at `toShare` of it, as the mark of the
+// routes (useFrameMark; the control renders the canvas while `live` is given)
+export const useLiveMark = (
+  markCanvas: MarkCanvas,
+  live: (() => number | null) | undefined,
+  toShare: (value: number) => number
+) => {
+  const share = React.useMemo(
+    () =>
+      live &&
+      (() => {
+        const value = live();
+        return value === null ? null : toShare(value);
+      }),
+    [live, toShare]
+  );
+  return { liveMark: useFrameMark(markCanvas, share), liveShown: live !== undefined };
 };

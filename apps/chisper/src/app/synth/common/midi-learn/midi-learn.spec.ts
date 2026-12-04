@@ -326,6 +326,35 @@ describe('midiLearn', () => {
       expect(filter[0].$filter.value.cutoff).toBe(cutoffAt(25));
     });
 
+    it('keeps a macro its CC writes into a line of the track (REC) on the controller, the preset as it was', () => {
+      const { learnModel, learnActions, cc, modulation } = setup();
+      const [modulationModel, { setAutomation, setMacro, endWritten }] = modulation;
+      learnActions.setTakeover('pickup');
+      // REC writes MACRO 1 (CC 20 of a fresh map), a line plays the others
+      setAutomation({ holds: () => true, level: () => 0.9, record: (k) => k === 0 });
+      cc(20, 0);
+      cc(20, 100);
+      expect(modulationModel.$written.value[0]).toBe(0.79);
+      expect(modulationModel.$macros.value[0]).toBe(0);
+      expect((learnModel.targets.get('macro1') as KnobTarget).get()).toBe(0.79);
+      // the macros of a preset meanwhile: MACRO 1 is where its controller writes it, it doesn't wait
+      setMacro('macro2', 0.3);
+      expect(learnModel.mark('macro1').pickup).toBeNull();
+      cc(20, 110);
+      expect(modulationModel.$written.value[0]).toBe(0.87);
+      // written no more: the knob is the preset's again, which the controller has to pass
+      endWritten(0);
+      expect(learnModel.mark('macro1').pickup).toBeCloseTo(110 / 127, 10);
+      cc(20, 0);
+      expect(learnModel.mark('macro1').pickup).toBeNull();
+      // a hand writes it: the controller waits for the knob again
+      setMacro('macro1', 0.5);
+      expect(modulationModel.$written.value[0]).toBe(0.5);
+      expect(learnModel.mark('macro1').pickup).toBe(0);
+      cc(20, 30);
+      expect(modulationModel.$written.value[0]).toBe(0.5);
+    });
+
     it('takes a knob within a step of the controller at once', () => {
       const { learnActions, cc, osc1 } = setup();
       learnActions.setTakeover('pickup');

@@ -74,6 +74,49 @@ const setup = () => {
 describe('MacrosSection', () => {
   afterEach(() => (Handle as jest.Mock).mockClear());
 
+  it('marks on a knob the level of the line of the track that holds its macro (none: no mark)', () => {
+    const { modulation, knob } = setup();
+    const [, { setAutomation, setLinesPlaying }] = modulation;
+    // (no line plays: no mark, nor its frame loop)
+    expect(knob('MACRO 2').liveValue).toBeUndefined();
+    act(() => {
+      setAutomation({ holds: (k) => k === 1, level: (k) => (k === 1 ? 0.75 : null) });
+      setLinesPlaying([false, true, false, false]);
+    });
+    expect(knob('MACRO 2').liveValue?.()).toBe(0.75);
+    expect(knob('MACRO 1').liveValue).toBeUndefined();
+    act(() => setAutomation(null));
+    expect(knob('MACRO 2').liveValue).toBeUndefined();
+  });
+
+  it('shows on a knob the level REC writes into a line, the preset as it was; pressed and let go it tells the track', () => {
+    const { modulation, knob } = setup();
+    const [{ $macros }, { setAutomation }] = modulation;
+    const touch = jest.fn();
+    act(() =>
+      setAutomation({
+        holds: () => false,
+        level: () => null,
+        record: (k) => k === 1,
+        touch: (...a) => touch(...a),
+      })
+    );
+    act(() => knob('MACRO 2').onActiveChange?.(true));
+    expect(touch).toHaveBeenLastCalledWith(1, true);
+    act(() => knob('MACRO 2').onChange?.(0.6));
+    expect(knob('MACRO 2').value).toBe(0.6);
+    expect(knob('MACRO 2').liveValue?.()).toBe(0.6);
+    expect($macros.value[1]).toBe(0);
+    act(() => knob('MACRO 2').onActiveChange?.(false));
+    expect(touch).toHaveBeenLastCalledWith(1, false);
+    // written no more (the track ends it): the level of the preset
+    act(() => modulation[1].endWritten(1));
+    expect(knob('MACRO 2').value).toBe(0);
+    // a macro REC doesn't write moves the level of the preset
+    act(() => knob('MACRO 1').onChange?.(0.3));
+    expect($macros.value[0]).toBe(0.3);
+  });
+
   it('has a knob and a plate of each macro, MACRO 1–4, the knob at its level 0..1 in %', () => {
     const { modulation, knob } = setup();
     expect(['MACRO 1', 'MACRO 2', 'MACRO 3', 'MACRO 4'].map((name) => tab(name).textContent)).toEqual([

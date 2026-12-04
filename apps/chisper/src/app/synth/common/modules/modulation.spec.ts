@@ -253,7 +253,7 @@ describe('the macros', () => {
   // the moves of the macros the engine is told
   const movesOf = (module: ReturnType<typeof createModulation>) => {
     const moves: MacroMove[] = [];
-    module[0].$macroMoves.subscribe((move) => moves.push(move));
+    module[0].$macroMoves.subscribe((batch) => moves.push(...batch));
     return moves;
   };
 
@@ -274,21 +274,57 @@ describe('the macros', () => {
     const [{ $macros }, { setMacro }] = module;
     const moves = movesOf(module);
     setMacro('macro2', 0.25);
-    setMacro('macro4', 2, 1.5, 'track');
+    setMacro('macro4', 2, 1.5);
     setMacro('macro1', -1, undefined, 'midi');
     setMacro('macro3', NaN);
     expect($macros.value).toEqual([0, 0.25, 0, 1]);
     expect(moves).toEqual([
-      { levels: [null, 0.25, null, null], source: 'hand' },
-      { levels: [null, null, null, 1], at: 1.5, source: 'track' },
-      { levels: [0, null, null, null], source: 'midi' },
+      { levels: [null, 0.25, null, null] },
+      { levels: [null, null, null, 1], at: 1.5 },
+      { levels: [0, null, null, null] },
     ]);
   });
 
-  it('counts a move of a hand as a use, not one of the track or a preset', () => {
+  it('tells the engine the pieces of the lines of the track at once, the levels of the preset of those let go', () => {
+    const module = createModulation();
+    const [{ $macros }, { automate, releaseMacros, setMacro }] = module;
+    setMacro('macro2', 0.75);
+    const batches: (readonly MacroMove[])[] = [];
+    module[0].$macroMoves.subscribe((batch) => batches.push(batch));
+    const pieces: MacroMove[] = [
+      { levels: [0.5, null, null, null], at: 1, until: 1.1 },
+      { levels: [null, 0.2, null, null], at: 1.1, until: 1.2 },
+    ];
+    automate(pieces);
+    automate([]);
+    releaseMacros([1, 3]);
+    releaseMacros([]);
+    expect(batches).toEqual([pieces, [{ levels: [null, 0.75, null, 0] }]]);
+    expect($macros.value).toEqual([0, 0.75, 0, 0]);
+  });
+
+  it('sounds at the level of a line of the track that holds a macro, the preset level of it waiting', () => {
+    const module = createModulation();
+    const [{ $macros, liveMacro, liveMacros }, { setAutomation }] = module;
+    const moves = movesOf(module);
+    applySnapshot({ mac: { m1: 0.5, m2: 0.25 } });
+    setAutomation({ holds: (k) => k === 1 || k === 2, level: (k) => (k === 1 ? 0.9 : null) });
+    expect(liveMacros()).toEqual([0.5, 0.9, 0, 0]);
+    // (one array, written again at each call)
+    expect(liveMacros()).toBe(liveMacros());
+    applySnapshot({ mac: { m1: 0.1, m2: 0.3, m3: 0.6 } });
+    expect($macros.value).toEqual([0.1, 0.3, 0.6, 0]);
+    expect(liveMacro(2)).toBe(0.6);
+    expect(moves).toEqual([{ levels: [0.5, 0.25, 0, 0] }, { levels: [0.1, null, null, 0] }]);
+    setAutomation(null);
+    expect(liveMacros()).toEqual([0.1, 0.3, 0.6, 0]);
+  });
+
+  it('counts a move of a hand as a use, not one of a CC, the track or a preset', () => {
     const analytics = recordAnalytics();
-    const [, { setMacro }] = createModulation();
-    setMacro('macro3', 0.5, 1, 'track');
+    const [, { setMacro, automate }] = createModulation();
+    setMacro('macro3', 0.5, 1, 'midi');
+    automate([{ levels: [null, null, 0.25, null], at: 1, until: 1.1 }]);
     applySnapshot({ mac: { m1: 0.5 } });
     expect(analytics.features()).toEqual([]);
     setMacro('macro3', 0.5);

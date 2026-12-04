@@ -10,7 +10,13 @@ import { CurveHandles, CurveStage } from './curve-handles';
 
 export { NoteDot, NOTE_DOT_COLOR, NOTE_DOT_RADIUS } from './note-dot';
 export { AMP_PRECISION, VelocityCurve, VelocityDot } from './velocity-curve';
-export { CurvePoint, POINT_HIT_RADIUS, POINT_RADIUS } from './curve-handles';
+export {
+  curveFromMidShare,
+  CurvePoint,
+  MID_SHARE_EDGE,
+  POINT_HIT_RADIUS,
+  POINT_RADIUS,
+} from './curve-handles';
 export type { NotePath } from './note-dot';
 
 const Root = styled.div`

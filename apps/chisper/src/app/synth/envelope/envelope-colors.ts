@@ -1,4 +1,4 @@
-import { isMacro, MACROS, ModSource, normalizeName } from '@chisper/preset-schema';
+import { isMacro, MacroId, MACROS, ModSource, normalizeName } from '@chisper/preset-schema';
 
 // the color of each source of the modulation: its tab, and the arcs and the amount dots of the knobs it
 // modulates. The envelopes green, blue and violet, the velocity gold, the LFOs rust, plum, cyan and pink: any two of
@@ -19,6 +19,15 @@ export const SOURCE_COLORS: Record<ModSource, string> = {
   macro2: '#273a04',
   macro3: '#162779',
   macro4: '#580451',
+};
+
+// the line of a macro in its lane under the roll: the color of the macro lifted to lightness 0.56 in OKLCH, its hue
+// kept, its chroma 1.15 times (the dark tones of the plates were hard to see there; the preview of the clip keeps them)
+export const MACRO_LINE_COLORS: Record<MacroId, string> = {
+  macro1: '#996464',
+  macro2: '#657f42',
+  macro3: '#4c6cd2',
+  macro4: '#a94a9d',
 };
 
 export const SOURCE_LABELS: Record<ModSource, string> = {

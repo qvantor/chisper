@@ -15,6 +15,7 @@ import { SwitchKey, SwitchKeys, theme } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import {
   countPresets,
+  hasContent,
   isFiltered,
   matchesPresetFilter,
   PresetListItem,
@@ -377,9 +378,9 @@ export const PresetBrowser = ({ open, covered = false, onClose }: Props) => {
 
   // Space: Play off, or on with the clip of the selected preset (none: nothing to play)
   // the loop of the track (the piano roll) under a preset without a clip, as the Space of the track plays it: none
-  // without notes
+  // without notes nor lines
   const playLoop = () => {
-    if ($armed.value || $clip.value.notes.length === 0) return;
+    if ($armed.value || !hasContent($clip.value)) return;
     playMode.current = true;
     playTrack();
   };

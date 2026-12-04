@@ -104,8 +104,10 @@ const sameChain = JSON.stringify(kindsOf(reference.dir)) === JSON.stringify(kind
 // the options of a voice of a tree (writeOsc and read_osc of its core): of other options its scenes of the voices
 // (the oscillator, the engine: the voices into the chain) are its own
 const sameOptions = hasOscWarp(reference.dir) === hasOscWarp(root);
-// the reference has the macros (sources of the routes 8–11): a scene of them is its own otherwise (none)
+// the reference has the macros (sources of the routes 8–11): a scene of them is its own otherwise (none); and the
+// pieces of their automation (a queue of their own, MACRO_QUEUE): a scene of them likewise
 const theirMacros = chainParams(reference.dir).includes('MACRO_SOURCE');
+const theirPieces = chainParams(reference.dir).includes('MACRO_QUEUE');
 
 // the scenes of the reference as it renders them itself (null: it has none)
 let own;
@@ -125,7 +127,7 @@ const renders = async (scene) => {
   // (a scene of the engine is a scene of the oscillator into the chain)
   const voiced = scene.kind === 'osc';
   const theirCore = scene.module && hasCore(scene.module, theirs);
-  const macros = !scene.macros || theirMacros;
+  const macros = (!scene.macros || theirMacros) && (!scene.automation || theirPieces);
   if (!scene.module || (theirCore && (sameChain || !chained) && (sameOptions || !voiced) && macros))
     return [await seeded(() => nodeRender(scene)), await seeded(() => nodeRender(scene, theirs))];
   const module = await ownScenes();

@@ -168,11 +168,12 @@ export const createChainWasm = (
       }
       exports.chain_note(handle, 1);
     },
-    // the levels of the macros from frame `at` on (0: the next block; null: that macro as it is)
-    setMacros: (levels: readonly (number | null)[], at = 0, instantly = false) => {
+    // the levels of the macros from frame `at` on (0: the next block; null: that macro as it is), or with `until` a
+    // piece from frame `at` to them, there at frame `until` (b of the event: a core of before the pieces reads none)
+    setMacros: (levels: readonly (number | null)[], at = 0, instantly = false, until?: number) => {
       const buffer = values();
       for (let k = 0; k < MACROS; k++) buffer[VALUES + k] = levels[k] ?? NaN;
-      event(CHAIN_EVENT.macros, instantly ? 1 : 0, 0, at);
+      event(CHAIN_EVENT.macros, instantly ? 1 : 0, until ?? 0, at);
     },
     // the LFOs from the time of a state on
     setLfos: ({ at, instantly, lfos }: LfosState) => {

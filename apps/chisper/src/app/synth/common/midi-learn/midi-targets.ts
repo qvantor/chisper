@@ -484,16 +484,19 @@ const lfoTargets = ([{ $lfos }, actions]: LfoModule, [{ $tempo }]: TransportModu
     ];
   });
 
-const macroTargets = ([{ $macros, $macroNames }, { setMacro }]: ModulationModule): MidiTarget[] =>
+// a macro: the level of the preset (a line of the track that plays it moves no knob: Pickup waits for no line), or the
+// one a hand or its CC writes into the line while REC records (Pickup told of both: a hand writing it, the knob back
+// to the preset's once written no more)
+const macroTargets = ([{ $macros, $macroNames, $written }, { setMacro }]: ModulationModule): MidiTarget[] =>
   MACROS.map((id: MacroId, index): KnobTarget => ({
     id,
     kind: 'knob',
     // its name as typed (MACRO 1 without one)
     name: () => sourceLabel(id, $macroNames.value),
     def: () => ({ min: 0, max: 1, precision: MACRO_PRECISION }),
-    get: () => $macros.value[index],
+    get: () => $written.value[index] ?? $macros.value[index],
     set: (level) => setMacro(id, level, undefined, 'midi'),
-    changes: $macros,
+    changes: merge($macros, $written),
   }));
 
 const voicingTargets = (

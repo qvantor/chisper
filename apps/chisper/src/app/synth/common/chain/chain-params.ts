@@ -131,14 +131,23 @@ export const MACROS = 4;
 export const isLfoSource = (source: number) => source >= LFO_SOURCE && source < MACRO_SOURCE;
 export const isMacroSource = (source: number) => source >= MACRO_SOURCE && source < MACRO_SOURCE + MACROS;
 
-// the levels of the macros as both halves of the engine take them (macros.rs of dsp-core): MACROS of them within
-// 0..1 (null: that macro as it is), from the first block at `at` (seconds of the context) or after it (absent: the
-// next block), in the order sent; `instantly`: there at once (a node made again). Each glides to its level in 10 ms
+// the levels of the macros as both halves of the engine take them (the queue of macros.rs of dsp-core, a queue of
+// their own: they hold back no other event, none holds them back): MACROS of them within 0..1 (null: that macro as
+// it is), from the first block at `at` (seconds of the context) or after it (absent: the next block; none of now
+// before one with a time sent before it), in the order sent, each gliding to its level in 10 ms; `instantly`: there
+// at once, all that waits forgotten (a node made again). With `until` a piece of an automation: from `at`, inside a
+// block too, linearly to the levels, there at `until` (a ramp, a curve, a step are pieces one after the other). A
+// level of now takes its macro over: the pieces of it that wait are no more; a piece forgets those of its macros
+// that start at its time or after it
 export interface MacrosState {
   levels: readonly (number | null)[];
   at?: number;
+  until?: number;
   instantly?: boolean;
 }
+// the entries the queue of the macros of each half holds (QUEUE of macros.rs): the pieces the track has sent ahead
+// never come near it
+export const MACRO_QUEUE = 512;
 export const ROUTE_SCALES = ['linear', 'log', 'pow'] as const;
 
 // a route as the core takes it: `source` moves the knob `target` by amount × its level (bipolar: amount × (level -
@@ -217,7 +226,8 @@ export interface ChainMessage {
   routes?: ChainRoute[];
   note?: ChainNote | null;
   lfos?: LfosState;
-  macros?: MacrosState;
+  // (in the order they were set: the pieces of a tick of the track in one message)
+  macros?: readonly MacrosState[];
   // [kind, watched]
   meter?: [number, boolean];
   // the unit of a stage that failed made again (a kind, LIMITER_STAGE)

@@ -22,7 +22,7 @@ const KEY_STEP = 0.1;
 const KEY_DIRECTIONS: Record<string, number> = { ArrowUp: 1, ArrowDown: -1 };
 const PRECISION = 100;
 // the shares of a stage at its middle a drag goes to at most (a line of 0 or 1 has no k)
-const SHARE_EDGE = 1e-6;
+export const MID_SHARE_EDGE = 1e-6;
 
 // the share of a stage done at its middle is curveShape(k, 0.5) = 1 / (1 + e^(-k/2)): the k of a share there
 export const curveFromMidShare = (share: number) => 2 * Math.log(share / (1 - share));
@@ -99,7 +99,7 @@ export const CurvePoint = ({
   };
   const toShare = (next: number) => {
     if (Math.abs((next - 0.5) * span) < SNAP) emit(0);
-    else emit(curveFromMidShare(number.thresholds(next, SHARE_EDGE, 1 - SHARE_EDGE)));
+    else emit(curveFromMidShare(number.thresholds(next, MID_SHARE_EDGE, 1 - MID_SHARE_EDGE)));
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
