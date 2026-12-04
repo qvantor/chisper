@@ -28,6 +28,7 @@ import {
   VoiceNoiseOptions,
   VoiceOptions,
   VoiceOscOptions,
+  VoiceOscPanKnobs,
   VoiceRoute,
   VoiceSubKnobs,
   VoiceSubOptions,
@@ -72,6 +73,8 @@ interface ScenarioVoice {
   subs?: Record<number, VoiceSubKnobs>;
   // the Warp of both oscillators (a mode and a knob each) before a block
   warps?: Record<number, VoiceWarpKnobs>;
+  // the pan of both oscillators before a block
+  pans?: Record<number, VoiceOscPanKnobs>;
 }
 
 interface Scenario {
@@ -255,6 +258,8 @@ const run = (name: string, scenario: Scenario) => {
       if (sub) wasm.setKnobs('sub', sub);
       const warp = voice.warps?.[block];
       if (warp) wasm.setKnobs('warp', warp);
+      const pan = voice.pans?.[block];
+      if (pan) wasm.setKnobs('oscPan', pan);
       const [outL, outR] = [new Float32Array(n), new Float32Array(n)];
       // (the bend on the detunes, and as it is for the noise of Pitch Track)
       const row = typeof bendOfBlock === 'number' ? Float32Array.of(bendOfBlock) : bendOfBlock;
@@ -312,6 +317,8 @@ const runScope = (name: string, scenario: Scenario, trap?: { block: number; voic
       if (sub) node.setKnobs(id, 'sub', sub);
       const warp = voice.warps?.[block];
       if (warp) node.setKnobs(id, 'warp', warp);
+      const pan = voice.pans?.[block];
+      if (pan) node.setKnobs(id, 'oscPan', pan);
       const params = blockParams(voice, frame, n);
       if (trap?.block !== block || trap.voice !== id) node.params(id, params, n);
       else {
@@ -1362,10 +1369,15 @@ const randomWarpKnobs = (random: Random): VoiceWarpKnobs => ({
   warp2: random(),
 });
 
+// the pan of an oscillator now and then (a side too), of the stream of the pan
+const randomPan = (random: Random) =>
+  random() < 0.4 ? { pan: random() < 0.1 ? pick(random, [-1, 1]) : between(random, -1, 1) } : {};
+
 const randomScenario = (random: Random, seed: number): Scenario => {
-  // (the subs and the warp from streams of their own: the scenarios of before draw as they did)
+  // (the subs, the warp and the pan from streams of their own: the scenarios of before draw as they did)
   const subRandom = seeded(seed * 6151 + 1);
   const warpRandom = seeded(seed * 7919 + 3);
+  const panRandom = seeded(seed * 7919 + 5);
   const rate = pick(random, [44100, 48000, 48000, 96000]);
   const blocks = Array.from({ length: 8 + Math.floor(random() * 40) }, () =>
     random() < 0.95 ? 128 : pick(random, [64, 256, 512])
@@ -1428,7 +1440,9 @@ const randomScenario = (random: Random, seed: number): Scenario => {
     const sub = subRandom() < 0.4 ? randomSub(subRandom) : null;
     const subs: Record<number, VoiceSubKnobs> = {};
     if (sub && subRandom() < 0.4) subs[at + Math.floor(subRandom() * 10)] = randomSubKnobs(subRandom);
-    const oscs = [oscOf(), oscOf()].map((osc) => osc && { ...osc, ...randomWarp(warpRandom) });
+    const oscs = [oscOf(), oscOf()].map(
+      (osc) => osc && { ...osc, ...randomWarp(warpRandom), ...randomPan(panRandom) }
+    );
     const warps: Record<number, VoiceWarpKnobs> = {};
     if (warpRandom() < 0.3) warps[at + Math.floor(warpRandom() * 10)] = randomWarpKnobs(warpRandom);
     const warpRoutes = (['warp1', 'warp2'] as const).flatMap((param) =>
@@ -1444,6 +1458,26 @@ const randomScenario = (random: Random, seed: number): Scenario => {
           ]
         : []
     );
+    const pans: Record<number, VoiceOscPanKnobs> = {};
+    if (panRandom() < 0.3)
+      pans[at + Math.floor(panRandom() * 10)] = {
+        pan1: between(panRandom, -1, 1),
+        pan2: between(panRandom, -1, 1),
+      };
+    const panRoutes = (['pan1', 'pan2'] as const).flatMap((param) =>
+      panRandom() < 0.3
+        ? [
+            {
+              source: Math.floor(panRandom() * 8),
+              param,
+              amount: between(panRandom, -2, 2),
+              min: -1,
+              max: 1,
+              ...(panRandom() < 0.5 && { bipolar: true }),
+            },
+          ]
+        : []
+    );
     return {
       at,
       options: {
@@ -1454,7 +1488,7 @@ const randomScenario = (random: Random, seed: number): Scenario => {
         envelopes: [randomEnvelope(random), randomEnvelope(random), randomEnvelope(random)],
         envStart: legato ? Math.max(0, start - random() * 0.05) : start,
         phrase: legato ? 0 : index,
-        routes: [...routes, ...(sub?.routes ?? []), ...warpRoutes],
+        routes: [...routes, ...(sub?.routes ?? []), ...warpRoutes, ...panRoutes],
         filter: randomFilter(random),
         ...(velocity && { velocity }),
       },
@@ -1478,6 +1512,7 @@ const randomScenario = (random: Random, seed: number): Scenario => {
       noises,
       subs,
       warps,
+      pans,
     };
   });
   return {
@@ -1862,8 +1897,234 @@ const WARP_GOLDEN: [string, Scenario][] = [
   ],
 ];
 
+// --- the pan of an oscillator (a balance of its channels: pan_gains of noise.rs) ---
+
+const PAN_GOLDEN: [string, Scenario][] = [
+  [
+    'pan: still to the sides, a unison of 1, 2, 3 and 8 of both oscillators',
+    {
+      rate: RATE,
+      blocks: quanta(0.1),
+      tables: { a: [SAW], b: [SQUARE] },
+      voices: [
+        {
+          at: 0,
+          options: note({ osc: [osc({ pan: -0.6 }), osc({ table: 'b', unison: 3, pan: 0.4 })] }),
+          params: { frequency: constant(220), spread2: constant(10) },
+        },
+        {
+          at: 2,
+          options: note({ osc: [osc({ unison: 8, pan: 1 }), osc({ table: 'b', unison: 2, pan: -1 })] }),
+          params: { frequency: constant(330), spread1: constant(20), spread2: constant(15) },
+        },
+      ],
+      seed: 1,
+    },
+  ],
+  [
+    'pan: glides to an event of both, LFO 1 on it over a unison of 4 at width 0.5, a blend moving',
+    {
+      rate: RATE,
+      blocks: quanta(0.15),
+      tables: { a: [SAW], b: [SINE, SQUARE] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [
+              osc({ unison: 4, pan: -0.3, unisonShape: { ...UNISON_SHAPE, width: 0.5 } }),
+              osc({ table: 'b', unison: 5, pan: 0.2 }),
+            ],
+            routes: [
+              lfoRoute(4, 'pan1', 1, { min: -1, max: 1, bipolar: true }),
+              lfoRoute(5, 'blend2', 0.5, { bipolar: true }),
+            ],
+          }),
+          params: { frequency: constant(196), spread1: constant(25), spread2: constant(30) },
+          pans: { 15: { pan1: 0.8, pan2: -0.5 } },
+        },
+      ],
+      lfos: {
+        0: lfosAtOnce([
+          { anchor: { time: 0, phase: 0, period: 0.05 } },
+          { anchor: { time: 0, phase: 0.25, period: 0.08 } },
+        ]),
+      },
+      seed: 2,
+    },
+  ],
+  [
+    'pan: a new version crossfades under it, warped, its gain moving; back in the centre at an event',
+    {
+      rate: RATE,
+      blocks: quanta(0.2),
+      tables: { a: [SAW] },
+      versions: { 12: [['a', [SAW.map((v) => 0.5 * v)]]] },
+      voices: [
+        {
+          at: 0,
+          options: note({ osc: [osc({ unison: 3, warpMode: 1, warp: 0.5, pan: 0.7 }), null] }),
+          params: {
+            frequency: constant(262),
+            spread1: constant(12),
+            gain1: perSample((f) => 0.6 + 0.3 * Math.sin(f / 1500)),
+          },
+          pans: { 30: { pan1: 0, pan2: 0 } },
+        },
+      ],
+      seed: 3,
+    },
+  ],
+  [
+    'pan: ENV 2 past the side (clamped), a note gliding up, its position moving',
+    {
+      rate: RATE,
+      blocks: quanta(0.15),
+      tables: { a: [SINE, SAW, SQUARE] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ unison: 2, pan: 0.5 }), null],
+            envelopes: [FLAT, { attack: 0.05, hold: 0, decay: 0.05, sustain: 0.3, release: 0.1 }, FLAT],
+            routes: [lfoRoute(1, 'pan1', 2, { min: -1, max: 1 })],
+          }),
+          params: {
+            frequency: perSample((f) => 110 * 2 ** (f / (0.15 * RATE))),
+            spread1: constant(8),
+            position1: perSample((f) => 0.5 + 0.5 * Math.sin(f / 2500)),
+          },
+        },
+      ],
+      seed: 4,
+    },
+  ],
+  // (at a side the voices of the other one have a gain of 0: their phases go on as they render, an event brings
+  // them back)
+  [
+    'pan: at the sides, every path of the voices, back from them at events',
+    {
+      rate: RATE,
+      blocks: quanta(0.25),
+      tables: { a: [SINE, SAW, SQUARE, SAW.map((v) => -v)], b: [SAW] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ unison: 8, pan: 1 }), osc({ table: 'b', unison: 3, pan: -1 })],
+            envelopes: [ENV, FLAT, FLAT],
+            phrase: 1,
+          }),
+          params: {
+            // the frames fading, then still (its mixes); then gliding up (the levels crossfading)
+            frequency: (frame) => (frame < 6000 ? 220 : (i) => 220 * 2 ** ((i - 6000) / 9600)),
+            spread1: constant(20),
+            position1: (frame) => (frame >= 3072 ? 0.8 : (i) => 0.5 + 0.5 * Math.sin(i / 500)),
+            // (a gain of 0 for a while: the oscillator too)
+            gain2: (frame) => (frame < 4000 ? 0 : 0.5),
+          },
+          pans: { 40: { pan1: 0, pan2: 0 } },
+        },
+        {
+          at: 0,
+          options: note({
+            osc: [
+              osc({ unison: 4, pan: -1, warpMode: 1, warp: 0.5 }),
+              osc({ table: 'b', unison: 2, pan: 1, warpMode: 4, warp: 0.4 }),
+            ],
+            routes: [lfoRoute(4, 'warp2', 0.4, { bipolar: true })],
+          }),
+          params: { frequency: constant(330), spread1: constant(10), spread2: constant(15) },
+          pans: { 50: { pan1: 0.3, pan2: -0.2 } },
+        },
+        {
+          at: 0,
+          options: note({ osc: [osc({ unison: 3, pan: 1, warpMode: 2, warp: 0.7 }), null] }),
+          params: { frequency: perSample((f) => 147 * 2 ** (f / 8000)), spread1: constant(12) },
+          pans: { 35: { pan1: -0.5, pan2: 0 } },
+        },
+        {
+          // a note of the phrase of the first: it fades in
+          at: 20,
+          options: note({
+            osc: [osc({ table: 'b', unison: 8, pan: -1, phaseRand: 0.5 }), null],
+            start: 2560 / RATE,
+            envStart: 0,
+            envelopes: [ENV, FLAT, FLAT],
+            phrase: 1,
+          }),
+          params: { frequency: constant(440), spread1: constant(25) },
+          pans: { 60: { pan1: 0, pan2: 0 } },
+        },
+      ],
+      lfos: { 0: lfosAtOnce([{ anchor: { time: 0, phase: 0, period: 0.05 } }]) },
+      seed: 5,
+    },
+  ],
+  [
+    'pan: at the sides, the oscillator mixed (its gain moving, a new version, a blend moving, a width)',
+    {
+      rate: RATE,
+      blocks: quanta(0.2),
+      tables: { a: [SAW], b: [SINE, SQUARE] },
+      versions: { 12: [['a', [SAW.map((v) => 0.5 * v)]]] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ unison: 5, pan: 1 }), osc({ table: 'b', unison: 4, pan: -1 })],
+            routes: [lfoRoute(5, 'blend2', 0.5, { bipolar: true })],
+          }),
+          params: {
+            frequency: constant(196),
+            spread1: constant(20),
+            spread2: constant(30),
+            gain1: perSample((f) => 0.6 + 0.3 * Math.sin(f / 1500)),
+          },
+          pans: { 45: { pan1: 0, pan2: 0 } },
+        },
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ unison: 4, pan: 1, unisonShape: { ...UNISON_SHAPE, width: 0.5 } }), null],
+          }),
+          params: {
+            frequency: constant(262),
+            spread1: constant(18),
+            gain1: perSample((f) => 0.5 + 0.2 * Math.sin(f / 900)),
+          },
+        },
+      ],
+      lfos: {
+        0: lfosAtOnce([
+          { anchor: { time: 0, phase: 0, period: 0.05 } },
+          { anchor: { time: 0, phase: 0.25, period: 0.08 } },
+        ]),
+      },
+      seed: 6,
+    },
+  ],
+  [
+    'pan: at a side, a sub at a level of 0 brought up by an event',
+    {
+      rate: RATE,
+      blocks: quanta(0.1),
+      tables: { a: [SAW] },
+      voices: [
+        {
+          at: 0,
+          options: note({ osc: [osc({ unison: 2, pan: 1 }), null], sub: { ...SUB, level: 0 } }),
+          params: { frequency: constant(220), spread1: constant(10) },
+          subs: { 20: { level: 0.6, pan: 0, cents: 0 } },
+        },
+      ],
+      seed: 7,
+    },
+  ],
+];
+
 describe('wavetable oscillator wasm core', () => {
-  it.each([...GOLDEN, ...LFO_GOLDEN, ...NOISE_GOLDEN, ...SUB_GOLDEN, ...WARP_GOLDEN])(
+  it.each([...GOLDEN, ...LFO_GOLDEN, ...NOISE_GOLDEN, ...SUB_GOLDEN, ...WARP_GOLDEN, ...PAN_GOLDEN])(
     '%s: its golden',
     (name, scenario) => {
       const golden = run(name, scenario);

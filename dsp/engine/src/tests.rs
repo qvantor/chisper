@@ -129,6 +129,7 @@ fn on(parts: &mut Parts, id: f64, frequency: f64) {
         shape: UnisonShape::default(),
         warp_mode: 0,
         warp: 0.0,
+        pan: 0.0,
     };
     let options = VoiceOptions {
         osc: [Some(osc), None],

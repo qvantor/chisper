@@ -263,6 +263,19 @@ describe('normalizePreset', () => {
     expect(() => normalizePreset({ osc1: { wa: -0.1 } })).toThrow();
   });
 
+  it('keeps the pan of an oscillator off the centre only, from -1 to 1', () => {
+    expect(PRESET_DEFAULTS.osc1).not.toHaveProperty('pn');
+    const { osc1, osc2 } = normalizePreset({ osc1: { pn: -0.25 }, osc2: { pn: 1 } });
+    expect(osc1).toMatchObject({ pn: -0.25 });
+    expect(osc2).toMatchObject({ pn: 1 });
+    const centred = normalizePreset({ osc1: { pn: 0 }, osc2: { pn: -0 } });
+    expect(centred.osc1).not.toHaveProperty('pn');
+    expect(centred.osc2).not.toHaveProperty('pn');
+    expect(normalizePreset({ osc1: { pn: -1 } }).osc1).toMatchObject({ pn: -1 });
+    expect(() => normalizePreset({ osc1: { pn: 1.01 } })).toThrow();
+    expect(() => normalizePreset({ osc2: { pn: -1.01 } })).toThrow();
+  });
+
   it('fills each envelope with its own defaults, takes stages up to 32 s and drops the old adsr', () => {
     const { env } = normalizePreset({ adsr: { attack: 0.5 }, env: { e2: { decay: 32, release: 0 } } });
     const curves = { attack: 0, decay: 3.49, release: 3.49 };

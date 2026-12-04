@@ -4,25 +4,26 @@
 
 use crate::envelope::{EnvelopeBlock, EnvelopeParams};
 use crate::filter::{self, Designs, FilterOptions, VoiceFilter};
+use crate::glided::{glide_length, Glided};
 use crate::lfo::{LfoBlock, LfoGlobal, DELAY, KNOBS, LFOS, RATE, RISE, SMOOTH};
 use crate::macros::MACROS;
 use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO};
-use crate::noise::{Noise, NoiseOptions};
+use crate::noise::{pan_gains, Noise, NoiseOptions, PAN_CURVE};
 use crate::shared::{
     Bus, CycleKey, Scratch, Shared, WarpedCycle, DIRECT_SAMPLES, MIX_SAMPLES, PARAMS, UNISON, VOICES,
 };
-use crate::source::{each_source, RenderCx, Slots, Source, StartCx, ZERO};
+use crate::source::{base_of, each_source, RenderCx, Slots, Source, StartCx, ZERO};
 use crate::store::{EntryRef, Levels, Store, FRAME_GUARD};
 use crate::sub::{Sub, SubOptions};
 use crate::targets::{
-    self, mask, BLEND, CUTOFF, DRIVE, FILTER, FILTER_EXTRA, FILTER_GAIN, FINE, GAIN, LFO_KNOBS, OSC, PITCH,
-    POSITION, RESONANCE, SPREAD, VARIATION, WARP, WARP_KNOB,
+    self, mask, BLEND, CUTOFF, DRIVE, FILTER, FILTER_EXTRA, FILTER_GAIN, FINE, GAIN, LFO_KNOBS, OSC, OSC_PAN,
+    PAN_KNOB, PITCH, POSITION, RESONANCE, SPREAD, VARIATION, WARP, WARP_KNOB,
 };
 use crate::velocity::{PendingVelocities, Velocity, VoiceVelocity, Volume};
 use crate::warp;
 use alloc::{boxed::Box, vec, vec::Vec};
 use dsp_core::filter_model::Layout;
-use dsp_core::simd::{F32x4, U32x4};
+use dsp_core::simd::{F32x4, F64x2, U32x4};
 use jsmath::{ceil, cos, exp, floor, log2, max, min, pow, round, sin, PI};
 
 pub const MAX_UNISON: usize = 8;
@@ -192,6 +193,9 @@ pub struct OscOptions {
     /// its warp (warp.rs): the mode, the knob (0..1) at the start
     pub warp_mode: u32,
     pub warp: f64,
+    /// its pan at the start, -1 (left)..1 (right): the gains of noise::pan_gains on its channels, after the width (a
+    /// balance: dsp/measurements/osc-pan.json)
+    pub pan: f64,
 }
 
 /// the stacks of a unison (UNISON_STACKS): 12 (1x, 2x, 3x), 12+7 (1x, 2x, 3x), the centre -12 and -24
@@ -500,14 +504,42 @@ impl Phases {
     // the sum of its steps in doubles, rounded once
     #[inline(always)]
     pub(crate) fn end(&self, inc: f64, d_inc: f64, length: usize) -> f64 {
-        let moved = if d_inc == 0.0 {
-            self.by.wrapping_mul(length as u64)
-        } else {
-            let n = length as f64;
-            cycles(inc * n + (d_inc * n * (n - 1.0)) / 2.0)
-        };
-        (self.first.wrapping_add(moved) & CYCLE_MASK) as f64 / CYCLE
+        phase_end(self.first, self.by, inc, d_inc, length)
     }
+}
+
+// Phases::end of a span from the phase `first` with the still step `by` (both in 2^-52 of a cycle)
+#[inline(always)]
+fn phase_end(first: u64, by: u64, inc: f64, d_inc: f64, length: usize) -> f64 {
+    let moved = if d_inc == 0.0 {
+        by.wrapping_mul(length as u64)
+    } else {
+        let n = length as f64;
+        cycles(inc * n + (d_inc * n * (n - 1.0)) / 2.0)
+    };
+    (first.wrapping_add(moved) & CYCLE_MASK) as f64 / CYCLE
+}
+
+// The phase a loop leaves after s0..s1 without rendering it: a voice at a gain of 0 (a side of its pan, a gain of 0)
+// adds nothing, its loop returns this at once, the phase it would step to. Of the loops in fixed point (render11,
+// warp_phases…) SPAN samples at a time as they go, each to Phases::end (not inlined: the voices at a gain of 0 alone
+// call it, a copy in each loop grew the core)
+#[inline(never)]
+pub(crate) fn fixed_end(mut ph: f64, mut inc: f64, d_inc: f64, s0: usize, s1: usize) -> f64 {
+    let mut s = s0;
+    while s1 > s + SPAN {
+        ph = phase_end(cycles(ph), cycles(inc), inc, d_inc, SPAN);
+        inc += d_inc * SPAN as f64;
+        s += SPAN;
+    }
+    phase_end(cycles(ph), cycles(inc), inc, d_inc, s1.saturating_sub(s))
+}
+
+// the same of the loops in doubles (phase_loop!): their steps, a sample at a time
+#[inline(never)]
+fn stepped_end(mut ph: f64, mut inc: f64, d_inc: f64, s0: usize, s1: usize) -> f64 {
+    phase_loop!(ph, inc, d_inc, s0, s1, |_s| {});
+    ph
 }
 
 // a frame read in fixed point: its sample 0, the bits of a phase under the sample (the share to the next one)
@@ -631,6 +663,14 @@ pub(crate) fn render11(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    // (a gain of 0: nothing to add, the phase it steps to: fixed_end)
+    if g == 0.0 {
+        return if fixed(len) {
+            fixed_end(ph, inc, d_inc, s0, s1)
+        } else {
+            stepped_end(ph, inc, d_inc, s0, s1)
+        };
+    }
     if fixed(len) {
         if s1 > s0 + SPAN {
             let (mid, n) = (s0 + SPAN, SPAN as f64);
@@ -679,6 +719,13 @@ pub(crate) fn render21_same(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    if g == 0.0 {
+        return if fixed(len1) {
+            fixed_end(ph, inc, d_inc, s0, s1)
+        } else {
+            stepped_end(ph, inc, d_inc, s0, s1)
+        };
+    }
     if fixed(len1) {
         if s1 > s0 + SPAN {
             let (mid, n) = (s0 + SPAN, SPAN as f64);
@@ -744,6 +791,9 @@ fn render22_same(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    if g == 0.0 {
+        return stepped_end(ph, inc, d_inc, s0, s1);
+    }
     let len = len1 as usize;
     let windows = offsets.map(|o| window(t, o, len));
     let last = len1 as i32 - 1;
@@ -923,6 +973,13 @@ pub(crate) fn render21(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    if g == 0.0 {
+        return if fixed(len1) && fixed(len2) {
+            fixed_end(ph, inc, d_inc, s0, s1)
+        } else {
+            stepped_end(ph, inc, d_inc, s0, s1)
+        };
+    }
     if fixed(len1) && fixed(len2) {
         if s1 > s0 + SPAN {
             let (mid, n) = (s0 + SPAN, SPAN as f64);
@@ -995,6 +1052,9 @@ fn render22(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    if g == 0.0 {
+        return stepped_end(ph, inc, d_inc, s0, s1);
+    }
     let (a1w, b1w) = (window(t, from1, len1 as usize), window(t, to1, len1 as usize));
     let (a2w, b2w) = (window(t, from2, len2 as usize), window(t, to2, len2 as usize));
     let (last1, last2) = (len1 as i32 - 1, len2 as i32 - 1);
@@ -1071,6 +1131,9 @@ fn render11_mapped<const BEND: bool>(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    if g == 0.0 {
+        return fixed_end(ph, inc, d_inc, s0, s1);
+    }
     if s1 > s0 + SPAN {
         let (mid, n) = (s0 + SPAN, SPAN as f64);
         let ph = render11_mapped::<BEND>(t, o, len, param, ph, inc, d_inc, g, out, s0, mid);
@@ -1848,6 +1911,11 @@ pub(crate) struct Osc {
     warp_smooth: f64,
     warp_tau: f64,
     warp_pole: f64,
+    // its pan (the base of its routes): a `knobs` event glides it in ROUTE_GLIDE (`pan_glide` samples), one value
+    // (`pan_one`) while it doesn't
+    pan: Glided,
+    pan_one: [f32; 1],
+    pan_glide: f64,
 }
 
 impl Osc {
@@ -1898,6 +1966,9 @@ impl Osc {
             warp_smooth: f64::NAN,
             warp_tau: warp::SMOOTHING * sample_rate,
             warp_pole: exp(-(SEGMENT as f64) / (warp::SMOOTHING * sample_rate)),
+            pan: Glided::new(pan_knob(config.pan)),
+            pan_one: [pan_knob(config.pan) as f32],
+            pan_glide: glide_length(sample_rate),
         }
     }
 
@@ -1912,9 +1983,44 @@ impl Osc {
     pub(crate) fn warp_base(&self) -> &[f32] {
         &self.warp_one
     }
+    /// the base of the routes of its pan in the block of `n` (one value while it doesn't glide)
+    pub(crate) fn pan_base(&self, n: usize) -> &[f32] {
+        base_of(&self.pan, &self.pan_one, n)
+    }
     // a unison of 3 or more: centre voices and others (one of 1 or 2 is all centre)
     fn blends(&self) -> bool {
         self.voices > 2
+    }
+}
+
+// the pan knob of an oscillator within -1..1, a NaN the centre
+fn pan_knob(pan: f64) -> f64 {
+    if pan.is_nan() {
+        0.0
+    } else {
+        min(1.0, max(-1.0, pan))
+    }
+}
+
+// the pan of an oscillator over a..b of a block (its knob with its routes, one value or one a sample): in the centre
+// (still at 0: the paths of no pan, their bits), still elsewhere (the gains of its channels, pan_gains) or moving
+#[derive(Clone, Copy)]
+enum Pan {
+    Centre,
+    Still(f64, f64),
+    Moving,
+}
+
+fn pan_of(pan: &[f32], a: usize, b: usize) -> Pan {
+    let first = read(pan, a);
+    if pan.len() > 1 && pan[a..b].iter().any(|value| value.to_bits() != first.to_bits()) {
+        return Pan::Moving;
+    }
+    let (gl, gr) = pan_gains(first as f64);
+    if gl == 1.0 && gr == 1.0 {
+        Pan::Centre
+    } else {
+        Pan::Still(gl, gr)
     }
 }
 
@@ -1993,7 +2099,7 @@ fn shape_unison(osc: &mut Osc) {
 
 impl Source for Osc {
     fn targets(&self) -> u128 {
-        mask(OSC, self.index) | mask(WARP, self.index)
+        mask(OSC, self.index) | mask(WARP, self.index) | mask(OSC_PAN, self.index)
     }
 
     /// the latest version of its table (the placeholder sine until one has arrived)
@@ -2038,6 +2144,17 @@ impl Source for Osc {
         self.voices
     }
 
+    /// its pan over a..b of the block (nothing to do while it holds a value: pan_one is it)
+    fn glide(&mut self, a: usize, b: usize) {
+        if self.pan.constant && !self.pan.gliding() {
+            return;
+        }
+        self.pan.render(a, b);
+        if self.pan.constant {
+            self.pan_one[0] = self.pan.values[a];
+        }
+    }
+
     /// its param of the block (the offsets of its pitch from 0)
     fn base<'a>(&'a self, knob: usize, params: &'a Params<'a>, _n: usize) -> &'a [f32] {
         base_param(knob).map_or(ZERO, |kind| params[self.param(kind)])
@@ -2045,16 +2162,29 @@ impl Source for Osc {
 
     /// the warp of the oscillators (a `knobs` event of WARP: the mode and the knob of each, in their order): the
     /// knob is its value at once (the voices read it through the one-pole), a new mode crossfades from the next block
-    /// on (render_osc)
+    /// on (render_osc); their pans (a `knobs` event of OSC_PAN: the pan of each, in their order) glide in
+    /// ROUTE_GLIDE
     fn set_knobs(&mut self, module: usize, values: &[f64]) -> bool {
-        let at = 2 * self.index;
-        if module != WARP || values.len() < at + 2 {
-            return false;
+        match module {
+            WARP => {
+                let at = 2 * self.index;
+                if values.len() < at + 2 {
+                    return false;
+                }
+                let (mode, knob) = (values[at] as u32, values[at + 1]);
+                self.warp_one[0] = knob as f32;
+                self.asked_mode = (mode != self.warp_mode || self.next.is_some()).then_some(mode);
+                true
+            }
+            OSC_PAN => match values.get(self.index) {
+                Some(&pan) => {
+                    self.pan.glide(pan_knob(pan), self.pan_glide);
+                    true
+                }
+                None => false,
+            },
+            _ => false,
         }
-        let (mode, knob) = (values[at] as u32, values[at + 1]);
-        self.warp_one[0] = knob as f32;
-        self.asked_mode = (mode != self.warp_mode || self.next.is_some()).then_some(mode);
-        true
     }
 
     fn render(&mut self, cx: &RenderCx, store: &mut Store, shared: &mut Shared) {
@@ -3606,6 +3736,10 @@ fn render_local_warped(
     s0: usize,
     s1: usize,
 ) -> f64 {
+    // (warp_phases and local_phases step it as fixed_end does)
+    if g == 0.0 {
+        return fixed_end(ph, inc, d_inc, s0, s1);
+    }
     let local = warp::local_levels(line);
     let (lo, hi) = (local.lo as usize, local.hi as usize);
     let end = if lo == hi {
@@ -3705,20 +3839,39 @@ fn render_fade_warped(
 }
 
 // the channels a render of an oscillator adds into: the bus of the voice, or those of the oscillator (a: its
-// version, b: the version a crossfade goes to)
+// version, b: the version a crossfade goes to; the side a still pan at its end leaves silent, 0 left, 1 right: its
+// voices at a gain of 0, they add nothing); Panned: the side voices into the bus × the gains of their side (the left,
+// the right of a still pan), the centre ones into a_center (pan_centre puts it into both sides)
 #[derive(Clone, Copy)]
 enum Channels {
     Voice,
-    A,
-    B,
+    A(Option<usize>),
+    B(Option<usize>),
+    Panned(f64, f64),
 }
 
 impl Channels {
     // the version rendered into them: 0 the one the voices play, 1 the one a crossfade goes to (Osc.frame_fades)
     fn version(self) -> usize {
         match self {
-            Channels::B => 1,
+            Channels::B(_) => 1,
             _ => 0,
+        }
+    }
+
+    // the gain g of a voice of `channel` in them: × the gain of its side while panned, 0 on a silent side (its mid
+    // channel too), g as it is otherwise
+    #[inline(always)]
+    fn gain(self, g: f64, channel: usize) -> f64 {
+        match (self, channel) {
+            (Channels::Panned(gl, _), 0) => g * gl,
+            (Channels::Panned(_, gr), 1) => g * gr,
+            (Channels::A(Some(side)) | Channels::B(Some(side)), _)
+                if channel == side || channel == side + 3 =>
+            {
+                0.0
+            }
+            _ => g,
         }
     }
 }
@@ -3751,19 +3904,20 @@ fn channel_of(
         ..
     } = s;
     let out = match (channels, channel) {
-        (Channels::Voice, 0) => left,
-        (Channels::Voice, 1) => right,
+        (Channels::Voice | Channels::Panned(..), 0) => left,
+        (Channels::Voice | Channels::Panned(..), 1) => right,
         (Channels::Voice, _) => center,
-        (Channels::A, 0) => a_left,
-        (Channels::A, 1) => a_right,
-        (Channels::A, 3) => a_mid_left,
-        (Channels::A, 4) => a_mid_right,
-        (Channels::A, _) => a_center,
-        (Channels::B, 0) => b_left,
-        (Channels::B, 1) => b_right,
-        (Channels::B, 3) => b_mid_left,
-        (Channels::B, 4) => b_mid_right,
-        (Channels::B, _) => b_center,
+        (Channels::Panned(..), _) => a_center,
+        (Channels::A(_), 0) => a_left,
+        (Channels::A(_), 1) => a_right,
+        (Channels::A(_), 3) => a_mid_left,
+        (Channels::A(_), 4) => a_mid_right,
+        (Channels::A(_), _) => a_center,
+        (Channels::B(_), 0) => b_left,
+        (Channels::B(_), 1) => b_right,
+        (Channels::B(_), 3) => b_mid_left,
+        (Channels::B(_), 4) => b_mid_right,
+        (Channels::B(_), _) => b_center,
     };
     (out, fading, phases, shares)
 }
@@ -4209,8 +4363,9 @@ fn render_voices(
     while v < voices {
         let fade_left = osc.fades[v];
         let channel = layout.channel(v);
-        let g = g * osc.gains[v];
-        if fade_left > 0 {
+        let g = channels.gain(g * osc.gains[v], channel);
+        // (a gain of 0: its loops step its phase alone, nothing goes into `fading`)
+        if fade_left > 0 && g != 0.0 {
             shared.scratch.fading[a..b].fill(0.0);
         }
         let mut ph = osc.phases[v];
@@ -4293,7 +4448,11 @@ fn render_voices(
         }
         osc.phases[v] = ph;
         if fade_left > 0 {
-            osc.fades[v] = fade_in(ctx, &mut shared.scratch, channels, channel, fade_left, a, b);
+            osc.fades[v] = if g == 0.0 {
+                0.max(fade_left - (b - a) as i32)
+            } else {
+                fade_in(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
+            };
         }
         v += 1;
     }
@@ -4402,8 +4561,9 @@ fn render_voices_warped(
     while v < voices {
         let fade_left = osc.fades[v];
         let channel = layout.channel(v);
-        let g = g * osc.gains[v];
-        if fade_left > 0 {
+        let g = channels.gain(g * osc.gains[v], channel);
+        // (a gain of 0: its loops step its phase alone, nothing goes into `fading`)
+        if fade_left > 0 && g != 0.0 {
             shared.scratch.fading[a..b].fill(0.0);
         }
         let mut ph = osc.phases[v];
@@ -4439,6 +4599,8 @@ fn render_voices_warped(
                     Some((p0, dp)) if dp == 0.0 && fixed(len) => {
                         render_table_mapped(bend, table, o, len, p0, ph, inc0, d_inc, g, out, s0, s1)
                     }
+                    // (a gain of 0: the phase warp_phases steps to)
+                    Some(_) if g == 0.0 => fixed_end(ph, inc0, d_inc, s0, s1),
                     Some((p0, dp)) => {
                         let end = warp::warp_phases(bend, p0, dp, ph, inc0, d_inc, phases, s0, s1);
                         render11_warped(table, o, len, phases, g, out, s0, s1);
@@ -4499,6 +4661,11 @@ fn render_voices_warped(
                 let fade = fade.span(t0).map(|span| ((s0 + fade.left(t0)).min(s1), span));
                 let warp = (p0, dp, ph, inc0, d_inc);
                 ph = render_local_warped(levels, &line, k, fade, warp, phases, seconds, g, out, s0, s1);
+                continue;
+            }
+            if span_warp.is_some() && g == 0.0 {
+                // (a gain of 0: the phase warp_phases steps to, nothing read)
+                ph = fixed_end(ph, inc0, d_inc, s0, s1);
                 continue;
             }
             if let Some((p0, dp)) = span_warp {
@@ -4581,7 +4748,11 @@ fn render_voices_warped(
         }
         osc.phases[v] = ph;
         if fade_left > 0 {
-            osc.fades[v] = fade_in(ctx, &mut shared.scratch, channels, channel, fade_left, a, b);
+            osc.fades[v] = if g == 0.0 {
+                0.max(fade_left - (b - a) as i32)
+            } else {
+                fade_in(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
+            };
         }
         v += 1;
     }
@@ -4823,11 +4994,26 @@ fn render_osc(
     } else {
         Mixing::Off
     };
+    // its pan over the block (its knob, its routes: pan_of); a knob that holds the centre, no route on it: the
+    // centre at once (the voices of every oscillator that is not panned pay nothing more a block)
+    let pan_target = targets::target(OSC_PAN, osc.index, PAN_KNOB);
+    let pan = match modulation.moved(pan_target) {
+        None if osc.pan.constant && osc.pan_one[0] == 0.0 => Pan::Centre,
+        moved => pan_of(moved.unwrap_or(osc.pan_base(b)), a, b),
+    };
     let next = osc.next;
     let constant_gain = is_constant(gain);
-    if next.is_none() && constant_gain && osc.width.is_none() && !split {
-        // straight into the channels of the voice
+    if next.is_none() && constant_gain && osc.width.is_none() && !split && !matches!(pan, Pan::Moving) {
+        // straight into the channels of the voice; a still pan off the centre: the side voices × the gains of their
+        // sides, the centre one (of an odd count) into a_center, then into both sides (an even count: no pass more)
         let g = gain[0] as f64 * osc.level;
+        let (channels, centre) = match pan {
+            Pan::Still(gl, gr) => (Channels::Panned(gl, gr), osc.voices % 2 == 1),
+            _ => (Channels::Voice, false),
+        };
+        if centre {
+            shared.scratch.a_center[a..b].fill(0.0);
+        }
         render_voices(
             ctx,
             osc,
@@ -4840,7 +5026,7 @@ fn render_osc(
             count,
             a,
             b,
-            Channels::Voice,
+            channels,
             g,
             mixing,
             true,
@@ -4848,9 +5034,26 @@ fn render_osc(
             store,
             shared,
         );
+        if let (true, Pan::Still(gl, gr)) = (centre, pan) {
+            pan_centre(&mut shared.scratch, a, b, gl, gr);
+        }
         return;
     }
-    // into the channels of the oscillator, then crossfaded and × the gain of each sample
+    // into the channels of the oscillator, then crossfaded and × the gain of each sample; a still pan at an end
+    // without a width (which mixes the sides) multiplies one side by 0 (mix_osc_panned, mix_blend): its voices aren't
+    // rendered
+    let mute = match pan {
+        Pan::Still(gl, gr) if osc.width.is_none() => {
+            if gl == 0.0 {
+                Some(0)
+            } else if gr == 0.0 {
+                Some(1)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
     {
         let s = &mut shared.scratch;
         s.a_left[a..b].fill(0.0);
@@ -4878,7 +5081,7 @@ fn render_osc(
         count,
         a,
         b,
-        Channels::A,
+        Channels::A(mute),
         level,
         mixing,
         true,
@@ -4912,7 +5115,7 @@ fn render_osc(
             count,
             a,
             b,
-            Channels::B,
+            Channels::B(mute),
             level,
             Mixing::Off,
             false,
@@ -4952,8 +5155,15 @@ fn render_osc(
             osc.sources = [SourceFade::NONE; MAX_UNISON];
         }
     }
+    // (a pan off the centre: the values of the block again, the voices rendered)
+    let panned = match pan {
+        Pan::Centre => None,
+        _ => Some((pan, modulation.moved(pan_target).unwrap_or(osc.pan_base(b)))),
+    };
     if split {
-        mix_blend(&mut shared.scratch, a, b, osc.width, blend, gain);
+        mix_blend(&mut shared.scratch, a, b, osc.width, blend, gain, panned);
+    } else if let Some((pan, values)) = panned {
+        mix_osc_panned(&mut shared.scratch, a, b, osc.width, gain, pan, values);
     } else if constant_gain {
         let g = gain[0] as f64;
         mix_osc(&mut shared.scratch, a, b, osc.width, |_| g);
@@ -4961,6 +5171,145 @@ fn render_osc(
         let gain = &gain[a..b];
         mix_osc(&mut shared.scratch, a, b, osc.width, |i| gain[i] as f64);
     }
+}
+
+// the gains of the sides of a pan off the centre at sample i of the block: still, or of its value there
+#[inline(always)]
+fn pan_gains_at(pan: Pan, values: &[f32], i: usize) -> (f64, f64) {
+    match pan {
+        Pan::Still(gl, gr) => (gl, gr),
+        _ => pan_gains(read(values, i) as f64),
+    }
+}
+
+// the centre voices of an oscillator at a still pan (rendered into a_center over a..b) added to both sides of the bus ×
+// the gains of the sides, four samples in the lanes (each sample the same operations wherever its group starts)
+fn pan_centre(s: &mut Scratch, a: usize, b: usize, gl: f64, gr: f64) {
+    let Scratch {
+        bus: Bus { left, right, .. },
+        a_center,
+        ..
+    } = s;
+    let (left, right, centre) = (&mut left[..b], &mut right[..b], &a_center[..b]);
+    let (gl, gr) = (gl as f32, gr as f32);
+    let (l4, r4) = (F32x4::splat(gl), F32x4::splat(gr));
+    let mut s = a;
+    while s + 4 <= b {
+        let c = F32x4::load(&centre[s..s + 4]);
+        (F32x4::load(&left[s..s + 4]) + c * l4).store(&mut left[s..s + 4]);
+        (F32x4::load(&right[s..s + 4]) + c * r4).store(&mut right[s..s + 4]);
+        s += 4;
+    }
+    for i in s..b {
+        left[i] += centre[i] * gl;
+        right[i] += centre[i] * gr;
+    }
+}
+
+// mix_osc of a pan off the centre (still, or moving: `values` of the block): the sides of the oscillator (after the
+// width) and its centre added to each side of the bus × the gain at i × the gain of the side (pan_gains). Over slices
+// of one length, four samples in the lanes of doubles (two F64x2), each sample the operations it has alone (the tail
+// the same one by one): its bits wherever its group starts. Whether the pan moves and whether there is a width are
+// branches of a group, not loops of their own (four copies grew the core 0.5 KB, no faster). Not inlined: one copy of
+// the loop, called by the blocks of a pan off the centre that don't render straight into the bus alone
+#[inline(never)]
+fn mix_osc_panned(
+    s: &mut Scratch,
+    a: usize,
+    b: usize,
+    width: Option<(f64, f64)>,
+    gain: &[f32],
+    pan: Pan,
+    values: &[f32],
+) {
+    // (a still pan: the gains of its sides; one that moves: pan_gains of its values, one a sample: pan_of)
+    let (moving, still) = match pan {
+        Pan::Still(gl, gr) => (false, (gl, gr)),
+        Pan::Moving => (true, (0.0, 0.0)),
+        Pan::Centre => return,
+    };
+    let widened = width.is_some();
+    let (cos, sin) = width.unwrap_or((1.0, 0.0));
+    let Scratch {
+        bus: Bus { left, right, .. },
+        a_left,
+        a_right,
+        a_center,
+        ..
+    } = s;
+    let n = b - a;
+    let (left, right) = (&mut left[a..b], &mut right[a..b]);
+    let (al, ar, ac) = (&a_left[a..b], &a_right[a..b], &a_center[a..b]);
+    // (the gain: one value or one a sample)
+    let gains = (gain.len() > 1).then(|| &gain[a..b]);
+    let g_one = gain[0] as f64;
+    let values = if moving { &values[a..b] } else { &values[..0] };
+    let (cos2, sin2) = (F64x2::splat(cos), F64x2::splat(sin));
+    let still2 = (F64x2::splat(still.0), F64x2::splat(still.1));
+    let g_one2 = F64x2::splat(g_one);
+    // one half of a group (two samples): its sides after the width, × the gain and the gains of the sides, added
+    let half = |l: F64x2, r: F64x2, c: F64x2, g: F64x2, (gl, gr): (F64x2, F64x2), bl: F64x2, br: F64x2| {
+        let (l, r) = if widened {
+            (l * cos2 + r * sin2, r * cos2 + l * sin2)
+        } else {
+            (l, r)
+        };
+        (bl + (l + c) * (g * gl), br + (r + c) * (g * gr))
+    };
+    let mut i = 0;
+    while i + 4 <= n {
+        let group = i..i + 4;
+        let (g_lo, g_hi) = match gains {
+            Some(gains) => F32x4::load(&gains[group.clone()]).to_f64(),
+            None => (g_one2, g_one2),
+        };
+        let (p_lo, p_hi) = if moving {
+            pan_gains4(F32x4::load(&values[group.clone()]))
+        } else {
+            (still2, still2)
+        };
+        let (l_lo, l_hi) = F32x4::load(&al[group.clone()]).to_f64();
+        let (r_lo, r_hi) = F32x4::load(&ar[group.clone()]).to_f64();
+        let (c_lo, c_hi) = F32x4::load(&ac[group.clone()]).to_f64();
+        let (bl_lo, bl_hi) = F32x4::load(&left[group.clone()]).to_f64();
+        let (br_lo, br_hi) = F32x4::load(&right[group.clone()]).to_f64();
+        let (ol_lo, or_lo) = half(l_lo, r_lo, c_lo, g_lo, p_lo, bl_lo, br_lo);
+        let (ol_hi, or_hi) = half(l_hi, r_hi, c_hi, g_hi, p_hi, bl_hi, br_hi);
+        F32x4::from_f64(ol_lo, ol_hi).store(&mut left[group.clone()]);
+        F32x4::from_f64(or_lo, or_hi).store(&mut right[group]);
+        i += 4;
+    }
+    for i in i..n {
+        let g = gains.map_or(g_one, |gains| gains[i] as f64);
+        let (gl, gr) = if moving {
+            pan_gains(values[i] as f64)
+        } else {
+            still
+        };
+        let (l, r, c) = (al[i] as f64, ar[i] as f64, ac[i] as f64);
+        let (l, r) = if widened {
+            (l * cos + r * sin, r * cos + l * sin)
+        } else {
+            (l, r)
+        };
+        left[i] = (left[i] as f64 + (l + c) * (g * gl)) as f32;
+        right[i] = (right[i] as f64 + (r + c) * (g * gr)) as f32;
+    }
+}
+
+// pan_gains of noise.rs at the four values of a group: (gL, gR) of samples 0 and 1, then of samples 2 and 3; a NaN the
+// centre, clamped (in f32: within ±1 a clamp of the f32 is the clamp of its double), then the operations of pan_gains
+// in doubles
+#[inline(always)]
+fn pan_gains4(values: F32x4) -> ((F64x2, F64x2), (F64x2, F64x2)) {
+    let s = values
+        .or_else(values.equal(values), F32x4::splat(0.0))
+        .max(F32x4::splat(-1.0))
+        .min(F32x4::splat(1.0));
+    let (lo, hi) = s.to_f64();
+    let (one, curve) = (F64x2::splat(1.0), F64x2::splat(PAN_CURVE));
+    let gains = |s: F64x2| ((one - s) * (one + curve * s), (one + s) * (one - curve * s));
+    (gains(lo), gains(hi))
 }
 
 // the channels of an oscillator over a..b × its gain at i (from a) added to those of the voice; a width narrows
@@ -5004,10 +5353,19 @@ fn mix_osc(s: &mut Scratch, a: usize, b: usize, width: Option<(f64, f64)>, gain:
 // middle two of an even count are in them as they are while it is still; without one left and right as they are),
 // × the gain (one value or one a sample). The gains of the groups are those of the blend (blend_gains) at the points
 // of the modulation (every SEGMENT samples from a, then the last one: the routes move the blend linearly between
-// them), linear between them: the curves a point, not a sample. Not inlined: one copy of the loop, called by the
-// blocks of a moving blend only
+// them), linear between them: the curves a point, not a sample. A pan off the centre (`panned`: still, or the values
+// of the block) puts the centre into both sides, each side × its gain (pan_gains). Not inlined: one copy of the loop,
+// called by the blocks of a moving blend only
 #[inline(never)]
-fn mix_blend(s: &mut Scratch, a: usize, b: usize, width: Option<(f64, f64)>, blend: &[f32], gain: &[f32]) {
+fn mix_blend(
+    s: &mut Scratch,
+    a: usize,
+    b: usize,
+    width: Option<(f64, f64)>,
+    blend: &[f32],
+    gain: &[f32],
+    panned: Option<(Pan, &[f32])>,
+) {
     let Scratch {
         bus: Bus { left, right, center },
         a_left,
@@ -5037,6 +5395,18 @@ fn mix_blend(s: &mut Scratch, a: usize, b: usize, width: Option<(f64, f64)>, ble
             let (gc, gs) = ((c0 + dc * k) * g, (s0 + ds * k) * g);
             let l = al[i] as f64 * gs + ml[i] as f64 * gc;
             let r = ar[i] as f64 * gs + mr[i] as f64 * gc;
+            if let Some((pan, values)) = panned {
+                let (gl, gr) = pan_gains_at(pan, values, a + i);
+                let (l, r) = if width.is_some() {
+                    (l * cos + r * sin, r * cos + l * sin)
+                } else {
+                    (l, r)
+                };
+                let c = ac[i] as f64 * gc;
+                left[i] = (left[i] as f64 + (l + c) * gl) as f32;
+                right[i] = (right[i] as f64 + (r + c) * gr) as f32;
+                continue;
+            }
             if width.is_some() {
                 left[i] = (left[i] as f64 + l * cos + r * sin) as f32;
                 right[i] = (right[i] as f64 + r * cos + l * sin) as f32;
@@ -5609,6 +5979,192 @@ mod tests {
                             "{length} at {a}, x {x0}, two levels: {}",
                             second.is_some()
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_loop_at_a_gain_of_0_adds_nothing_and_steps_its_phase_as_it_renders() {
+        // every loop of a voice read directly or from a table, at a gain of 0 against the same at 0.7: no sample
+        // touched, the phase after it the same bits. Lengths in fixed point and not (phase_loop!), a still pitch and
+        // one that moves, spans from any sample, of lengths no group of 4 ends and longer than SPAN
+        let spans = [(0, 128), (3, 61), (10, 11), (5, 5), (1, SPAN + 139)];
+        let bits = |out: &[f32]| out.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for (len1, len2) in [(64, 32), (64, 64), (48, 24), (48, 48)] {
+            let (t, o) = frames(&[(0, len1), (1, len1), (2, len2), (3, len2)]);
+            let (l1, l2) = (len1 as f64, len2 as f64);
+            for d_inc in [0.0, 3e-7, -2e-6] {
+                for (s0, s1) in spans {
+                    let (ph, inc, m, dm, w, dw) = (0.37, 0.0123, 0.1, 0.008, 0.2, 0.005);
+                    let render = |g: f64, out: &mut [f32]| -> [f64; 7] {
+                        [
+                            render11(&t, o[0], l1, ph, inc, d_inc, g, out, s0, s1),
+                            render21_same(&t, o[0], l1, o[1], w, dw, ph, inc, d_inc, g, out, s0, s1),
+                            render21(&t, o[0], l1, o[2], l2, w, dw, ph, inc, d_inc, g, out, s0, s1),
+                            render22_same(
+                                &t,
+                                [o[0], o[1], o[0], o[1]],
+                                l1,
+                                m,
+                                dm,
+                                w,
+                                dw,
+                                ph,
+                                inc,
+                                d_inc,
+                                g,
+                                out,
+                                s0,
+                                s1,
+                            ),
+                            render22(
+                                &t, o[0], o[1], l1, o[2], o[3], l2, m, dm, w, dw, ph, inc, d_inc, g, out, s0,
+                                s1,
+                            ),
+                            render11_mapped::<true>(&t, o[0], l1, 0.56, ph, inc, d_inc, g, out, s0, s1),
+                            render11_mapped::<false>(&t, o[0], l1, 2.5, ph, inc, d_inc, g, out, s0, s1),
+                        ]
+                    };
+                    // (render11_mapped reads tables in fixed point only)
+                    let loops = if fixed(l1) { 7 } else { 5 };
+                    let mut silent = vec![0.25f32; s1 + 4];
+                    let mut sounding = silent.clone();
+                    let before = bits(&silent);
+                    let (zero, rendered) = (render(0.0, &mut silent), render(0.7, &mut sounding));
+                    assert_eq!(bits(&silent), before, "{len1}/{len2}, {d_inc}, {s0}..{s1}");
+                    for k in 0..loops {
+                        assert_eq!(
+                            zero[k].to_bits(),
+                            rendered[k].to_bits(),
+                            "loop {k}: {len1}/{len2}, {d_inc}, {s0}..{s1}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_phases_of_a_warp_end_where_a_loop_at_a_gain_of_0_puts_them() {
+        // warp_phases (a bend, PWM, still or moving) and local_phases (a bend of a < 0) end at fixed_end: the phase of
+        // a warped voice at a gain of 0 (render_voices_warped, render_local_warped)
+        let line = |length: f64| warp::LocalLine {
+            most: (0.4, 0.9),
+            x: (3.2, 4.1),
+            harmonics: (5.5, 4.8),
+            top: 10.0,
+            length,
+        };
+        for d_inc in [0.0, 3e-7] {
+            for (s0, s1) in [(0, 128), (3, 61), (10, 11), (1, SPAN + 139)] {
+                let (ph, inc) = (0.61, 0.0071);
+                let end = fixed_end(ph, inc, d_inc, s0, s1);
+                let mut phases = vec![0u32; s1 + 4];
+                let mut shares = vec![0f32; s1 + 4];
+                for (bend, p0, dp) in [
+                    (true, 0.56, 0.0),
+                    (true, -0.3, 1e-4),
+                    (false, 2.0, 0.0),
+                    (false, 1.4, -2e-4),
+                ] {
+                    let warped = warp::warp_phases(bend, p0, dp, ph, inc, d_inc, &mut phases, s0, s1);
+                    assert_eq!(warped.to_bits(), end.to_bits(), "bend {bend} at {p0}, {s0}..{s1}");
+                }
+                let local = warp::local_levels(&line((s1 - s0) as f64));
+                let warped = warp::local_phases(
+                    -0.4,
+                    1e-4,
+                    &local,
+                    ph,
+                    inc,
+                    d_inc,
+                    &mut phases,
+                    &mut shares,
+                    s0,
+                    s1,
+                );
+                assert_eq!(warped.to_bits(), end.to_bits(), "local, {s0}..{s1}");
+            }
+        }
+    }
+
+    // mix_osc_panned as it was, a sample at a time (the bits its lanes keep)
+    fn mix_osc_panned_plain(
+        s: &mut Scratch,
+        a: usize,
+        b: usize,
+        width: Option<(f64, f64)>,
+        gain: &[f32],
+        pan: Pan,
+        values: &[f32],
+    ) {
+        let Scratch {
+            bus: Bus { left, right, .. },
+            a_left,
+            a_right,
+            a_center,
+            ..
+        } = s;
+        let (cos, sin) = width.unwrap_or((1.0, 0.0));
+        for i in a..b {
+            let g = read(gain, i) as f64;
+            let (gl, gr) = pan_gains_at(pan, values, i);
+            let (l, r, c) = (a_left[i] as f64, a_right[i] as f64, a_center[i] as f64);
+            let (l, r) = if width.is_some() {
+                (l * cos + r * sin, r * cos + l * sin)
+            } else {
+                (l, r)
+            };
+            left[i] = (left[i] as f64 + (l + c) * (g * gl)) as f32;
+            right[i] = (right[i] as f64 + (r + c) * (g * gr)) as f32;
+        }
+    }
+
+    #[test]
+    fn the_lanes_of_a_pan_off_the_centre_are_the_bits_of_its_samples_one_by_one() {
+        // a still pan (an end too) and one that moves past its ends, a width or none, a gain still or moving, spans
+        // from any sample of a block and of any length
+        const N: usize = 140;
+        let mut seed = 0x2545_f491_u64;
+        let mut random = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut signal = |scale: f64| {
+            (0..N)
+                .map(|_| ((random() - 0.5) * scale) as f32)
+                .collect::<Vec<_>>()
+        };
+        let channels = [signal(2.0), signal(2.0), signal(1.0), signal(0.5), signal(0.5)];
+        let moving: Vec<f32> = signal(2.6);
+        let gains = signal(1.0).iter().map(|v| v + 0.5).collect::<Vec<f32>>();
+        let scratch = || {
+            let mut s = Scratch::default();
+            let [a_left, a_right, a_center, left, right] = channels.clone();
+            (s.a_left, s.a_right, s.a_center) = (a_left, a_right, a_center);
+            (s.bus.left, s.bus.right) = (left, right);
+            s
+        };
+        let pans = [
+            Pan::Still(pan_gains(0.4).0, pan_gains(0.4).1),
+            Pan::Still(0.0, pan_gains(1.0).1),
+            Pan::Moving,
+        ];
+        for pan in pans {
+            for width in [None, Some((cos(0.4), sin(0.4)))] {
+                for gain in [&[0.7f32][..], &gains[..]] {
+                    for (a, b) in [(0, 128), (3, 64), (5, 7), (2, 2), (1, 133)] {
+                        let (mut lanes, mut plain) = (scratch(), scratch());
+                        mix_osc_panned(&mut lanes, a, b, width, gain, pan, &moving);
+                        mix_osc_panned_plain(&mut plain, a, b, width, gain, pan, &moving);
+                        let bits = |out: &[f32]| out.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                        let at = format!("width {}, gain of {}, {a}..{b}", width.is_some(), gain.len());
+                        assert_eq!(bits(&lanes.bus.left), bits(&plain.bus.left), "left: {at}");
+                        assert_eq!(bits(&lanes.bus.right), bits(&plain.bus.right), "right: {at}");
                     }
                 }
             }

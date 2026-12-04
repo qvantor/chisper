@@ -192,6 +192,15 @@ describe('oscillator', () => {
     expect(model.$params.value).toEqual({ position: 0, detune: 0, spread: 5, gain: 0.5, blend: 0.75 });
   });
 
+  it('has its pan in the centre until set, from -1 to 1, no param of the voices', () => {
+    const [model, actions] = createOscillator();
+    expect(model.$pan.value).toBe(0);
+    expect(model.ranges.pan).toEqual([-1, 1]);
+    actions.setPan(-0.4);
+    expect(model.$pan.value).toBe(-0.4);
+    expect(model.$params.value).toEqual({ position: 0, detune: 0, spread: 5, gain: 0.5, blend: 0.75 });
+  });
+
   it('gives every oscillator its own id', () => {
     const synthCore = createSynthCore();
     const [first] = createOscillator(synthCore, 'osc1');
@@ -525,6 +534,7 @@ describe('oscillator', () => {
       actions.setWaveTablePath(['a', 1]);
       actions.setWarpMode(4);
       actions.setWarp(0.35);
+      actions.setPan(-0.4);
 
       expect(getSnapshot()['osc1']).toEqual({
         a: true,
@@ -541,7 +551,22 @@ describe('oscillator', () => {
         g: 0.7,
         wm: 4,
         wa: 0.35,
+        pn: -0.4,
       });
+    });
+
+    it('leaves out a pan in the centre (the presets of before keep their hashes), reads none as the centre', () => {
+      const [model, actions] = createOscillator();
+      expect(getSnapshot()['osc1']).not.toHaveProperty('pn');
+      actions.setPan(1);
+      expect(getSnapshot()['osc1']).toMatchObject({ pn: 1 });
+      actions.setPan(-0);
+      expect(getSnapshot()['osc1']).not.toHaveProperty('pn');
+      actions.setPan(0.5);
+      applySnapshot({ osc1: { g: 0.5 } });
+      expect(model.$pan.value).toBe(0);
+      applySnapshot({ osc1: { pn: -0.75 } });
+      expect(model.$pan.value).toBe(-0.75);
     });
 
     it('keeps a position between two frames', () => {
@@ -564,10 +589,12 @@ describe('oscillator', () => {
       actions.setOscValue('fine', 5);
       actions.setWarpMode(2);
       actions.setWarp(0.6);
+      actions.setPan(0.5);
       applySnapshot({
-        osc1: { a: false, w: 0, g: 0, o: 0, s: 0, f: 0, d: 0, b: 0, u: 1, ph: 0, pr: 0, wm: 0, wa: 0 },
+        osc1: { a: false, w: 0, g: 0, o: 0, s: 0, f: 0, d: 0, b: 0, u: 1, ph: 0, pr: 0, wm: 0, wa: 0, pn: 0 },
       });
 
+      expect(model.$pan.value).toBe(0);
       expect(model.$warpMode.value).toBe(0);
       expect(model.$warp.value).toBe(0);
       expect(model.$active.value).toBe(false);
@@ -595,12 +622,14 @@ describe('oscillator', () => {
       actions.setGain(0.9);
       actions.setWarpMode(3);
       actions.setWarp(0.2);
+      actions.setPan(0.3);
 
       applySnapshot({});
 
-      // the Warp Off at 0
+      // the Warp Off at 0, the pan in the centre
       expect(model.$warpMode.value).toBe(0);
       expect(model.$warp.value).toBe(0);
+      expect(model.$pan.value).toBe(0);
 
       expect(model.$osc.value).toEqual({
         octave: 0,

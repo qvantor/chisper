@@ -49,6 +49,13 @@ export const VOICE_MODULES = [
     knobs: ['warp'],
     name: (knob: string, instance: number) => `${knob}${instance + 1}`,
   },
+  {
+    // the pan of each oscillator
+    module: 'oscPan',
+    instances: 2,
+    knobs: ['pan'],
+    name: (knob: string, instance: number) => `${knob}${instance + 1}`,
+  },
 ] as const;
 
 export type VoiceModule = (typeof VOICE_MODULES)[number]['module'];
@@ -82,4 +89,5 @@ export const KNOB_ORDER: { [M in KnobsModule]: readonly (keyof VoiceModuleKnobs[
   noise: ['level', 'pan', 'cents'],
   sub: ['level', 'pan', 'cents'],
   warp: ['mode1', 'warp1', 'mode2', 'warp2'],
+  oscPan: ['pan1', 'pan2'],
 };

@@ -1,9 +1,10 @@
 import React from 'react';
 
-// px a strip of values of the oscillator takes at full size: those under the wave (up to 373 px, Wave 256/256), Oct,
-// Semi and Fine over it; a narrower one (a phone, two oscillators side by side) has them smaller, and the plate of
-// the Warp mode its glyph alone
-const COMPACT_WIDTH = 380;
+// px the oscillator takes at full size: the strips of values under the wave (up to 373 px, Wave 256/256), Oct, Semi
+// and Fine over it, its knobs (384 px with the plate of the Warp mode: over that, or a root they hold that wide would
+// never turn compact); a narrower one (a phone, two oscillators side by side) has the strips smaller, the plate of
+// the Warp mode its glyph alone and its knobs in one row
+const COMPACT_WIDTH = 390;
 
 // a ref of the root of the oscillator and whether it is narrower than at full size: kept alone, so a new size
 // renders the oscillator only when that flips

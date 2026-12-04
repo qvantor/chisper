@@ -67,6 +67,7 @@ describe('midi targets', () => {
     filter[1].setType('bandpass');
     expect(target('filter.resonance').name()).toBe('Filter Q');
     expect(target('osc2.wave').name()).toBe('Osc 2 Wave');
+    expect(target('osc1.pan').name()).toBe('Osc 1 Pan');
     expect(target('reverb.mix').name()).toBe('Reverb Mix');
     expect(target('lfo3.rate').name()).toBe('LFO 3 Rate');
     expect(target('env2.release').name()).toBe('ENV 2 Release');
@@ -142,6 +143,16 @@ describe('midi targets', () => {
     );
     target<KnobTarget>('osc1.wave').set(2);
     expect(osc1[0].$position.value).toBe(2);
+  });
+
+  it('pans an oscillator from the left to the right, the centre in the middle of the CC', () => {
+    const { target, osc2 } = setup();
+    const pan = target<KnobTarget>('osc2.pan');
+    expect(pan.def()).toEqual(expect.objectContaining({ min: -1, max: 1, precision: 100 }));
+    expect(knobValue(pan.def(), 0.5)).toBe(0);
+    pan.set(-0.25);
+    expect(osc2[0].$pan.value).toBe(-0.25);
+    expect(pan.get()).toBe(-0.25);
   });
 
   it('moves a knob of the routes in the scale of its knob (Rate of an LFO in octaves)', () => {

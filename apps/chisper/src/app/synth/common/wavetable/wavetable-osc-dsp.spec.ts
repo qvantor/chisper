@@ -24,6 +24,7 @@ import { wasmCore } from '../../../../test-utils/wasm';
 import { buildLevels } from './wavetable-mipmap';
 import { levelHarmonics, type WavetableLevels } from './wavetable-levels';
 import {
+  KnobsModule,
   TableStoreStats,
   UNISON_SHAPE,
   UnisonDetune,
@@ -31,6 +32,7 @@ import {
   UnisonStack,
   VoiceFilterOptions,
   VoiceFilterType,
+  VoiceModuleKnobs,
   VoiceOptions,
   VoiceOscOptions,
   VoiceRoute,
@@ -74,6 +76,7 @@ interface CoreVoice {
   setRoutes(routes: VoiceRoute[]): void;
   setFilter(filter: VoiceFilterOptions | null): void;
   setVelocity(velocity: VoiceVelocity, time?: number): void;
+  setKnobs<M extends KnobsModule>(module: M, values: VoiceModuleKnobs[M]): void;
   end(): void;
   readonly ended: boolean;
   startFrame: number;
@@ -3615,6 +3618,99 @@ describe('the wavetable voice', () => {
       const { left } = render({ store, params: { gain1: (frame) => frame / 512 }, frames: 512 });
       const full = render({ store, frames: 512 }).left;
       left.forEach((value, i) => expect(value).toBeCloseTo((full[i] * i) / 512, 5));
+    });
+
+    describe('pan', () => {
+      // the gains of each channel at a pan (pan_gains of noise.rs: the law of the noise and the sub)
+      const PAN_CURVE = 0.17213;
+      const gainsOf = (pan: number) => [(1 - pan) * (1 + PAN_CURVE * pan), (1 + pan) * (1 - PAN_CURVE * pan)];
+      const expectScaled = (x: Float32Array, of: Float32Array, gain: number) => {
+        const peak = Math.max(...of.map(Math.abs));
+        const off = x.reduce((max, value, i) => Math.max(max, Math.abs(value - gain * of[i])), 0);
+        expect(off / peak).toBeLessThan(1e-6);
+      };
+      // a unison of 3 at width 1: the side voices a channel each, the middle one both
+      const unison = (store: CoreStore, pan?: number, extra: Partial<RenderOptions> = {}) =>
+        render({
+          store,
+          oscs: [osc({ unison: 3, ...(pan !== undefined && { pan }) })],
+          params: { frequency: 300, spread1: 30 },
+          frames: 4096,
+          ...extra,
+        });
+
+      it('plays the bits of no pan in the centre', () => {
+        const { store } = core.storeWith({ a: [sine] });
+        const none = unison(store);
+        const centre = unison(store, 0);
+        expect(centre.left).toEqual(none.left);
+        expect(centre.right).toEqual(none.right);
+      });
+
+      it('turns each channel by its gain (a balance, as the noise and the sub)', () => {
+        const { store } = core.storeWith({ a: [sine] });
+        const centre = unison(store);
+        [-1, -0.5, 0.25, 1].forEach((pan) => {
+          const { left, right } = unison(store, pan);
+          const [gl, gr] = gainsOf(pan);
+          expectScaled(left, centre.left, gl);
+          expectScaled(right, centre.right, gr);
+        });
+        // (the sides: the other channel silent, this one +4.38 dB)
+        expect(Math.max(...unison(store, -1).right.map(Math.abs))).toBe(0);
+        expect(db(gainsOf(-1)[0])).toBeCloseTo(4.38, 2);
+      });
+
+      it('pans each oscillator alone', () => {
+        const { store } = core.storeWith({ a: [sine], b: [square] });
+        const both = render({
+          store,
+          oscs: [osc({ pan: -1 }), osc({ table: 'b', pan: 1 })],
+          frames: 2048,
+        });
+        const first = render({ store, oscs: [osc()], frames: 2048 });
+        const second = render({ store, oscs: [osc({ table: 'b' })], frames: 2048 });
+        expectScaled(both.left, first.left, gainsOf(-1)[0]);
+        expectScaled(both.right, second.right, gainsOf(1)[1]);
+      });
+
+      it('glides to a new pan in 10 ms (a knobs event of both oscillators), back to the bits of the centre', () => {
+        const { store } = core.storeWith({ a: [sine] });
+        const centre = unison(store, undefined, { frames: 8192 });
+        const { left, right } = unison(store, undefined, {
+          frames: 8192,
+          before: (frame, dsp) => {
+            if (frame === 2048) dsp.setKnobs('oscPan', { pan1: -1, pan2: 0.5 });
+            if (frame === 5120) dsp.setKnobs('oscPan', { pan1: 0, pan2: 0.5 });
+          },
+        });
+        expect(left.subarray(0, 2048)).toEqual(centre.left.subarray(0, 2048));
+        // (on its way: the right channel going down)
+        const through = Math.max(...right.subarray(2048 + 200, 2048 + 280).map(Math.abs));
+        expect(through).toBeGreaterThan(0.1 * Math.max(...centre.right.map(Math.abs)));
+        // (there 10 ms later: hard left)
+        expect(Math.max(...right.subarray(2048 + 480 + 1, 5120).map(Math.abs))).toBe(0);
+        expectScaled(
+          left.subarray(2048 + 480 + 1, 5120),
+          centre.left.subarray(2048 + 480 + 1, 5120),
+          gainsOf(-1)[0]
+        );
+        // (back in the centre 10 ms after: its bits)
+        expect(left.subarray(5120 + 480 + 128)).toEqual(centre.left.subarray(5120 + 480 + 128));
+        expect(right.subarray(5120 + 480 + 128)).toEqual(centre.right.subarray(5120 + 480 + 128));
+      });
+
+      it('takes a route from its knob within -1..1 (past the side clamped), a still one as the knob', () => {
+        const { store } = core.storeWith({ a: [sine] });
+        // (ENV 2 at its sustain of 1 from the start)
+        const routed = (amount: number) =>
+          unison(store, -0.5, { routes: [{ source: 1, param: 'pan1', amount, min: -1, max: 1 }] });
+        const knob = (pan: number) => unison(store, pan);
+        expect(routed(0.75).left).toEqual(knob(0.25).left);
+        expect(routed(0.75).right).toEqual(knob(0.25).right);
+        expect(routed(4).left).toEqual(knob(1).left);
+        expect(routed(-4).right).toEqual(knob(-1).right);
+      });
     });
   });
 

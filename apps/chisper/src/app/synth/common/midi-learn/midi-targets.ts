@@ -194,8 +194,8 @@ const recordKnobs =
   });
 
 const oscillatorTargets = (osc: 1 | 2, [model, actions]: OscillatorModule): MidiTarget[] => {
-  const { $active, $gain, $position, $frames, $warp, $warpMode, $osc, ranges } = model;
-  const { toggleActive, setGain, setPosition, setWarp, setWarpMode, setOscValue } = actions;
+  const { $active, $gain, $pan, $position, $frames, $warp, $warpMode, $osc, ranges } = model;
+  const { toggleActive, setGain, setPan, setPosition, setWarp, setWarpMode, setOscValue } = actions;
   const prefix = `osc${osc}`;
   const section = `Osc ${osc}`;
   const knob = recordKnobs(prefix, section, $osc, ranges, OSC_PRECISION, setOscValue);
@@ -209,6 +209,11 @@ const oscillatorTargets = (osc: 1 | 2, [model, actions]: OscillatorModule): Midi
       min: 0,
       max: 1,
       precision: OSC_PRECISION.gain,
+    })),
+    subjectKnob(`${prefix}.pan`, `${section} Pan`, $pan, setPan, () => ({
+      min: ranges.pan[0],
+      max: ranges.pan[1],
+      precision: OSC_PRECISION.pan,
     })),
     subjectKnob(
       `${prefix}.wave`,

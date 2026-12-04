@@ -83,9 +83,11 @@ describe('Oscillator', () => {
   afterEach(() => (Handle as jest.Mock).mockClear());
 
   describe('modulation', () => {
-    it('Gain, Wave, Warp, Detune and Blend take the envelopes, with their own targets', () => {
+    it('Gain, Pan, Wave, Warp, Detune and Blend take the envelopes, with their own targets', () => {
       const { knob } = setup({ target: 'osc2' });
       expect(knob('Gain').modTarget).toBe('osc2.gain');
+      expect(knob('Pan').modTarget).toBe('osc2.pan');
+      expect(knob('Pan').midiTarget).toBe('osc2.pan');
       expect(knob('Wave').modTarget).toBe('osc2.wave');
       expect(knob('Warp').modTarget).toBe('osc2.warp');
       expect(knob('Detune').modTarget).toBe('osc2.detune');
@@ -236,13 +238,39 @@ describe('Oscillator', () => {
     });
   });
 
-  it('has the knobs Gain, Wave, Warp, Detune and Blend: Oct, Semi and Fine are over the wave, Phase, Phase rand and Unison under it', () => {
+  it('has the knobs Gain, Pan, Wave, Warp, Detune and Blend: Oct, Semi and Fine are over the wave, Phase, Phase rand and Unison under it', () => {
     setup();
     const labels = (Handle as jest.Mock).mock.calls.map(([props]) => (props as HandleProps).label);
-    expect([...new Set(labels)]).toEqual(['Gain', 'Wave', 'Warp', 'Detune', 'Blend']);
+    expect([...new Set(labels)]).toEqual(['Gain', 'Pan', 'Wave', 'Warp', 'Detune', 'Blend']);
     const sliders = screen.getAllByRole('slider').map((slider) => slider.getAttribute('aria-label'));
     expect(sliders).toEqual(['Oct', 'Semi', 'Fine', 'Phase', 'Phase rand', 'Unison']);
     expect(useWavetables).toHaveBeenCalled();
+  });
+
+  it('has the Pan knob right of Gain, from the left to the right, the centre its default and the start of its fill', () => {
+    const { model, knob } = setup();
+    expect(knob('Pan')).toMatchObject({
+      value: 0,
+      min: -1,
+      max: 1,
+      defaultValue: 0,
+      fillFrom: 0,
+      precision: 100,
+    });
+    expect([-1, -0.5, 0, 0.004, 0.25, 1].map((pan) => knob('Pan').formatValue?.(pan))).toEqual([
+      '50 L',
+      '25 L',
+      'C',
+      'C',
+      '13 R',
+      '50 R',
+    ]);
+    act(() => knob('Pan').onChange?.(-0.3));
+    expect(model.$pan.value).toBe(-0.3);
+    expect(knob('Pan').value).toBe(-0.3);
+    // (a preset)
+    act(() => model.$pan.next(0.6));
+    expect(knob('Pan').value).toBe(0.6);
   });
 
   it('has the Warp knob in percents, grey while its mode is Off', () => {
@@ -343,6 +371,28 @@ describe('Oscillator', () => {
         restore();
       }
     });
+  });
+
+  // its knobs and the plate of the Warp take 384 px at full size: an oscillator held that wide by them turns compact
+  it.each([
+    [500, false],
+    [385, true],
+    [300, true],
+  ])('in an oscillator of %s px has its knobs in one row, out of their groups: %s', (width, row) => {
+    const restore = withElementSize(width, 300);
+    try {
+      setup({});
+      act(() => undefined);
+      const plate = screen.getByRole('button', { name: 'Warp mode' });
+      expect(plate.classList.contains('compact')).toBe(row);
+      // (a group that is no box: its knobs are of the row)
+      const displays: string[] = [];
+      for (let element = plate.parentElement; element; element = element.parentElement)
+        displays.push(getComputedStyle(element).display);
+      expect(displays.includes('contents')).toBe(row);
+    } finally {
+      restore();
+    }
   });
 
   it('has Blend in percents set on the model, its default 75% (the init patch of the reference AU)', () => {

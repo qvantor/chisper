@@ -407,6 +407,12 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   `shared.rs` (phrases, LFOs, the phase of the last sub for Contiguous, the macros: rendered once a block, the levels
   that wait for their frames, `macro_epochs`, one a macro, wake the routes of the voices that read it), `targets.rs`
   (knob ids), `warp.rs`. Options/messages: `voice-options.ts`, params: `wavetable-osc-params.ts`.
+- A voice at a gain of exactly 0 (the side a Pan of its oscillator at its end leaves silent, a Gain of 0, a sub at a
+  level of 0) is not rendered: each loop of `voice.rs` (`render11`, `render21*`, `render22*`, `render11_mapped`,
+  `render_local_warped`) returns at once the phase it would step to (`fixed_end` of the loops in fixed point,
+  `stepped_end` of those in doubles), the same bits; a loop that steps its phase otherwise changes its early return
+  too (`a_loop_at_a_gain_of_0_adds_nothing_and_steps_its_phase_as_it_renders`). In the mixes of an oscillator (no
+  width) that side is `Channels::A(Some(side))`.
 - The sub (`sub.rs`): one voice, its own loop (the levels read as an oscillator reads them, `render11`/
   `render21_same` of `voice.rs`, kept out of `Voice::process`: `NO_INLINE` of `scripts/wasm.mjs`). Its shapes are
   tables of one frame `sub:<shape>` (`sub-shapes.ts`: measured spectra), the Sine is the sine of the store.

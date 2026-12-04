@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, root } from '../bench-common.mjs';
 import { prepareReference } from '../bench-perf/reference.mjs';
-import { hasOscWarp } from '../bench-perf/util.mjs';
+import { hasOscPan, hasOscWarp } from '../bench-perf/util.mjs';
 import { hasCore, nodeRender, SCENES } from '../wasm-browsers/scenes.mjs';
 
 const SIZE = 4096;
@@ -103,7 +103,8 @@ const kindsOf = (dir) =>
 const sameChain = JSON.stringify(kindsOf(reference.dir)) === JSON.stringify(kindsOf(root));
 // the options of a voice of a tree (writeOsc and read_osc of its core): of other options its scenes of the voices
 // (the oscillator, the engine: the voices into the chain) are its own
-const sameOptions = hasOscWarp(reference.dir) === hasOscWarp(root);
+const sameOptions =
+  hasOscWarp(reference.dir) === hasOscWarp(root) && hasOscPan(reference.dir) === hasOscPan(root);
 // the reference has the macros (sources of the routes 8–11): a scene of them is its own otherwise (none); and the
 // pieces of their automation (a queue of their own, MACRO_QUEUE): a scene of them likewise
 const theirMacros = chainParams(reference.dir).includes('MACRO_SOURCE');

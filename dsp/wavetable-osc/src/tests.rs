@@ -711,6 +711,7 @@ fn play(
         shape,
         warp_mode: 0,
         warp: 0.0,
+        pan: 0.0,
     };
     let mut voice = Voice::new(
         RATE,
@@ -1173,6 +1174,7 @@ fn the_gain_of_a_voice_follows_an_lfo_of_the_shared_from_its_note_on() {
         shape: UnisonShape::default(),
         warp_mode: 0,
         warp: 0.0,
+        pan: 0.0,
     };
     let route = VoiceRoute {
         source: 4.0,
@@ -1553,6 +1555,7 @@ fn macro_gain(frames: usize, mut tell: impl FnMut(usize, &mut Shared)) -> Vec<f3
         shape: UnisonShape::default(),
         warp_mode: 0,
         warp: 0.0,
+        pan: 0.0,
     };
     let route = VoiceRoute {
         source: 8.0,
@@ -1828,6 +1831,7 @@ fn the_routes_on_the_pitch_add_their_offsets_to_the_detune_within_their_bounds()
             shape: UnisonShape::default(),
             warp_mode: 0,
             warp: 0.0,
+            pan: 0.0,
         };
         let mut voice = Voice::new(
             RATE,
@@ -1908,6 +1912,7 @@ fn play_blend(
         shape,
         warp_mode: 0,
         warp: 0.0,
+        pan: 0.0,
     };
     let mut voice = Voice::new(
         RATE,
@@ -2201,6 +2206,7 @@ mod warped {
             shape: UnisonShape::default(),
             warp_mode: warp.0,
             warp: warp.1,
+            pan: 0.0,
         };
         let mut voice = Voice::new(
             RATE,
@@ -2840,5 +2846,447 @@ mod warped {
             .iter()
             .any(|(frame, x)| *frame > 1024 && *frame <= 1536 && x.is_nan()));
         assert_eq!(seen.last(), Some(&(1920, 0.9f32 as f64)));
+    }
+}
+
+// --- the pan of an oscillator (OSC_PAN: a balance of its channels after the width, pan_gains) ---
+
+mod panned {
+    use super::*;
+    use crate::glided::glide_length;
+    use crate::modulation::VoiceRoute;
+    use crate::noise::pan_gains;
+    use crate::targets::{target, OSC_PAN, PAN_KNOB};
+
+    // a voice of osc 1 of `unison` voices at a spread of 20 cents and `width` on table 1 of one frame of 1 at every
+    // sample (each voice plays its gain × the level of the unison, warped or not), at `pan`, its gain and its blend at
+    // each sample, `routes`; `before` each block (a `knobs` event, a new version, a level of a macro); its left and
+    // right channels (`frames` a multiple of 128)
+    struct Play<'a> {
+        unison: f64,
+        width: f64,
+        // the mode and the knob of its warp
+        warp: (u32, f64),
+        pan: f64,
+        gain: &'a dyn Fn(usize) -> f32,
+        blend: &'a dyn Fn(usize) -> f32,
+        routes: Vec<VoiceRoute>,
+    }
+
+    impl Play<'_> {
+        // the same at another pan
+        fn at(&self, pan: f64) -> Self {
+            Play {
+                pan,
+                routes: self.routes.clone(),
+                ..*self
+            }
+        }
+    }
+
+    impl Default for Play<'_> {
+        fn default() -> Self {
+            Play {
+                unison: 1.0,
+                width: 1.0,
+                warp: (0, 0.0),
+                pan: 0.0,
+                gain: &|_| 1.0,
+                blend: &|_| 0.75,
+                routes: Vec::new(),
+            }
+        }
+    }
+
+    fn play(
+        how: &Play,
+        frames: usize,
+        mut before: impl FnMut(usize, &mut Voice, &mut Store, &mut Shared),
+    ) -> (Vec<f32>, Vec<f32>) {
+        let (mut store, mut shared) = (Store::default(), Shared::default());
+        constant_frames(&mut store, 1.0, &[1.0]);
+        let osc = OscOptions {
+            table: 1,
+            unison: how.unison,
+            phase: 0.0,
+            phase_rand: 0.0,
+            random: [0.0; 8],
+            shape: UnisonShape {
+                width: how.width,
+                ..UnisonShape::default()
+            },
+            warp_mode: how.warp.0,
+            warp: how.warp.1,
+            pan: how.pan,
+        };
+        let mut voice = Voice::new(
+            RATE,
+            VoiceOptions {
+                osc: [Some(osc), None],
+                routes: how.routes.clone(),
+                ..note()
+            },
+            &mut shared,
+        );
+        voice.attach(&mut store, &mut shared);
+        let (mut left, mut right) = (vec![0.0f32; frames], vec![0.0f32; frames]);
+        for frame in (0..frames).step_by(128) {
+            before(frame, &mut voice, &mut store, &mut shared);
+            shared.render_macros(frame as f64, 128, RATE);
+            let gain: Vec<f32> = (frame..frame + 128).map(how.gain).collect();
+            let blend: Vec<f32> = (frame..frame + 128).map(how.blend).collect();
+            let params: [&[f32]; PARAMS] = [
+                &[480.0],
+                &[1.0],
+                &[0.0],
+                &[0.0],
+                &[20.0],
+                gain.as_slice(),
+                blend.as_slice(),
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                &[1.0],
+                &[0.5],
+            ];
+            voice.process(
+                frame as f64,
+                &params,
+                &[0.0],
+                &mut left[frame..frame + 128],
+                &mut right[frame..frame + 128],
+                &mut store,
+                &mut shared,
+            );
+        }
+        voice.end(&mut store, &mut shared);
+        (left, right)
+    }
+
+    fn nothing(_: usize, _: &mut Voice, _: &mut Store, _: &mut Shared) {}
+
+    // the same samples (the first one apart named)
+    fn expect_same(out: &[f32], expected: &[f32], label: &str) {
+        assert_eq!(out.len(), expected.len(), "{label}");
+        if let Some(i) = (0..out.len()).find(|&i| out[i].to_bits() != expected[i].to_bits()) {
+            panic!("{label} at {i}: {} against {}", out[i], expected[i]);
+        }
+    }
+
+    // each sample of `panned` the one of `centred` × the gain of its side at the pan of that sample (f32: within
+    // 2e-6 of it)
+    fn expect_balance(
+        panned: &(Vec<f32>, Vec<f32>),
+        centred: &(Vec<f32>, Vec<f32>),
+        pan: impl Fn(usize) -> f64,
+    ) {
+        for i in 0..centred.0.len() {
+            let (gl, gr) = pan_gains(pan(i));
+            for (out, at, g, side) in [
+                (&panned.0, &centred.0, gl, "left"),
+                (&panned.1, &centred.1, gr, "right"),
+            ] {
+                let expected = at[i] as f64 * g;
+                assert!(
+                    (out[i] as f64 - expected).abs() <= 2e-6 * (1.0 + expected.abs()),
+                    "{side} at {i}: {} against {expected}",
+                    out[i]
+                );
+            }
+        }
+    }
+
+    // the routes of the core: a moving gain (through the channels of the oscillator), a moving blend (its centre
+    // voices apart), a width below 1, a crossfade into a new version, and none of them (straight into the bus)
+    fn paths() -> Vec<(&'static str, Play<'static>, bool)> {
+        vec![
+            ("straight", Play::default(), false),
+            (
+                "moving gain",
+                Play {
+                    gain: &|i| (0.5 + 0.5 * (i as f64 / 1024.0)) as f32,
+                    ..Play::default()
+                },
+                false,
+            ),
+            (
+                "moving blend",
+                Play {
+                    blend: &|i| (i as f64 / 1024.0) as f32,
+                    ..Play::default()
+                },
+                false,
+            ),
+            (
+                "width",
+                Play {
+                    width: 0.5,
+                    ..Play::default()
+                },
+                false,
+            ),
+            ("crossfade", Play::default(), true),
+            (
+                "warped",
+                Play {
+                    warp: (crate::warp::BEND_UP, 0.6),
+                    ..Play::default()
+                },
+                false,
+            ),
+        ]
+    }
+
+    // a new version of the table (the same frame) at block 2 of the voices that crossfade
+    fn versioned(crossfade: bool) -> impl FnMut(usize, &mut Voice, &mut Store, &mut Shared) {
+        move |frame, _, store, _| {
+            if crossfade && frame == 256 {
+                constant_frames(store, 2.0, &[1.0]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_still_pan_is_a_balance_of_the_channels_of_the_unison() {
+        for unison in [1.0, 2.0, 3.0, 7.0, 8.0] {
+            for (path, how, crossfade) in paths() {
+                let how = Play { unison, ..how };
+                let centred = play(&how, 1024, versioned(crossfade));
+                // a pan of 0 (a NaN too) plays the bits of no pan
+                for pan in [0.0, -0.0, f64::NAN] {
+                    let played = play(&how.at(pan), 1024, versioned(crossfade));
+                    expect_same(&played.0, &centred.0, &format!("u{unison} {path} {pan} left"));
+                    expect_same(&played.1, &centred.1, &format!("u{unison} {path} {pan} right"));
+                }
+                for pan in [-1.0, -0.3, 0.25, 0.9, 1.0] {
+                    let panned = play(&how.at(pan), 1024, versioned(crossfade));
+                    expect_balance(&panned, &centred, |_| pan);
+                    // (the pan of the noise and the sub: hard on its side 1.6557, the other one silent)
+                    if pan == 1.0 {
+                        assert!(panned.0.iter().all(|value| *value == 0.0), "u{unison} {path}");
+                    }
+                }
+                // a knob past the ends is the end
+                let (past, end) = (
+                    play(&how.at(3.0), 1024, versioned(crossfade)),
+                    play(&how.at(1.0), 1024, versioned(crossfade)),
+                );
+                expect_same(&past.1, &end.1, &format!("u{unison} {path} past the end"));
+            }
+        }
+        assert_eq!(pan_gains(1.0), (0.0, 2.0 * (1.0 - crate::noise::PAN_CURVE)));
+    }
+
+    #[test]
+    fn a_new_pan_glides_in_10_ms_and_a_pan_back_in_the_centre_plays_the_bits_of_no_pan() {
+        let glide = glide_length(RATE) as usize;
+        for unison in [1.0, 3.0, 8.0] {
+            for (path, how, crossfade) in paths() {
+                let how = Play { unison, ..how };
+                let mut versions = versioned(crossfade);
+                // to 0.6 before block 2, back to 0 before block 8
+                let panned = play(&how, 2048, |frame, voice, store, shared| {
+                    versions(frame, voice, store, shared);
+                    if frame == 256 {
+                        voice.set_knobs(OSC_PAN, &[0.6]);
+                    }
+                    if frame == 1024 {
+                        voice.set_knobs(OSC_PAN, &[0.0]);
+                    }
+                });
+                let centred = play(&how, 2048, versioned(crossfade));
+                let pan = |i: usize| {
+                    let line =
+                        |from: f64, to: f64, k: usize| from + (to - from) * min(1.0, k as f64 / glide as f64);
+                    if i < 256 {
+                        0.0
+                    } else if i < 1024 {
+                        line(0.0, 0.6, i - 256)
+                    } else {
+                        line(0.6, 0.0, i - 1024)
+                    }
+                };
+                expect_balance(&panned, &centred, pan);
+                // still again in the centre from the block after its glide: the bits of no pan
+                let after = (1024 + glide).div_ceil(128) * 128;
+                expect_same(
+                    &panned.0[after..],
+                    &centred.0[after..],
+                    &format!("u{unison} {path} left"),
+                );
+                expect_same(
+                    &panned.1[after..],
+                    &centred.1[after..],
+                    &format!("u{unison} {path} right"),
+                );
+            }
+        }
+    }
+
+    // MACRO 1 on the pan of osc 1 (-1..1) by `amount` (the route of the main thread: a share of the range × it)
+    fn macro_route(amount: f64) -> VoiceRoute {
+        VoiceRoute {
+            source: 8.0,
+            param: target(OSC_PAN, 0, PAN_KNOB),
+            amount,
+            min: -1.0,
+            max: 1.0,
+            scale: 0,
+            bipolar: false,
+        }
+    }
+
+    #[test]
+    fn a_route_moves_the_pan_from_its_knob_within_its_range_still_it_plays_the_bits_of_the_knob() {
+        let nan = f64::NAN;
+        for unison in [1.0, 2.0, 5.0] {
+            // MACRO 1 at 0.5 (+0.25 from the knob at 0.25), then up to 1 at frame 512 (gliding in 10 ms: +0.5)
+            let routed = play(
+                &Play {
+                    unison,
+                    pan: 0.25,
+                    routes: vec![macro_route(0.5)],
+                    ..Play::default()
+                },
+                2048,
+                |frame, _, _, shared| {
+                    if frame == 0 {
+                        shared.set_macros(0.0, true, &[0.5, nan, nan, nan]);
+                    }
+                    if frame == 512 {
+                        shared.set_macros(0.0, false, &[1.0, nan, nan, nan]);
+                    }
+                },
+            );
+            let knob = |pan: f64| {
+                play(
+                    &Play {
+                        unison,
+                        pan,
+                        ..Play::default()
+                    },
+                    2048,
+                    nothing,
+                )
+            };
+            let (at, then) = (knob(0.5), knob(0.75));
+            expect_same(&routed.0[..512], &at.0[..512], &format!("u{unison} left"));
+            expect_same(&routed.1[..512], &at.1[..512], &format!("u{unison} right"));
+            let glide = glide_length(RATE) as usize;
+            let after = (512 + glide).div_ceil(128) * 128;
+            expect_same(
+                &routed.0[after..],
+                &then.0[after..],
+                &format!("u{unison} left after"),
+            );
+            expect_same(
+                &routed.1[after..],
+                &then.1[after..],
+                &format!("u{unison} right after"),
+            );
+            // in between each sample between the two, the left down and the right up
+            for i in 513..after {
+                assert!(
+                    routed.0[i] <= routed.0[i - 1] && routed.1[i] >= routed.1[i - 1],
+                    "u{unison} at {i}"
+                );
+            }
+            // a route past the end of the range: the end (MACRO 1 at 1 by 2: +4 from 0.25)
+            let past = play(
+                &Play {
+                    unison,
+                    pan: 0.25,
+                    routes: vec![macro_route(2.0)],
+                    ..Play::default()
+                },
+                512,
+                |frame, _, _, shared| {
+                    if frame == 0 {
+                        shared.set_macros(0.0, true, &[1.0, nan, nan, nan]);
+                    }
+                },
+            );
+            let end = play(
+                &Play {
+                    unison,
+                    pan: 1.0,
+                    ..Play::default()
+                },
+                512,
+                nothing,
+            );
+            expect_same(&past.0, &end.0, &format!("u{unison} past left"));
+            expect_same(&past.1, &end.1, &format!("u{unison} past right"));
+        }
+    }
+
+    #[test]
+    fn the_pan_of_one_oscillator_leaves_the_other_one() {
+        // osc 2 of a voice of both takes its own pan of the event (the second value)
+        let mut store = Store::default();
+        let mut shared = Shared::default();
+        constant_frames(&mut store, 1.0, &[1.0]);
+        let osc = |pan: f64| OscOptions {
+            table: 1,
+            unison: 1.0,
+            phase: 0.0,
+            phase_rand: 0.0,
+            random: [0.0; 8],
+            shape: UnisonShape::default(),
+            warp_mode: 0,
+            warp: 0.0,
+            pan,
+        };
+        let mut voice = Voice::new(
+            RATE,
+            VoiceOptions {
+                osc: [Some(osc(0.0)), Some(osc(0.0))],
+                ..note()
+            },
+            &mut shared,
+        );
+        voice.attach(&mut store, &mut shared);
+        voice.set_knobs(OSC_PAN, &[-1.0, 0.5]);
+        let (mut left, mut right) = (vec![0.0f32; 1024], vec![0.0f32; 1024]);
+        for frame in (0..1024).step_by(128) {
+            let params: [&[f32]; PARAMS] = [
+                &[480.0],
+                &[1.0],
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                &[1.0],
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                &[0.0],
+                &[0.5],
+                &[0.0],
+            ];
+            voice.process(
+                frame as f64,
+                &params,
+                &[0.0],
+                &mut left[frame..frame + 128],
+                &mut right[frame..frame + 128],
+                &mut store,
+                &mut shared,
+            );
+        }
+        voice.end(&mut store, &mut shared);
+        // osc 1 at its level hard left, osc 2 at half of it at 0.5
+        let (l1, _) = pan_gains(-1.0);
+        let (l2, r2) = pan_gains(0.5);
+        let one = 1.0;
+        assert!(
+            (left[1023] as f64 - one * (l1 + 0.5 * l2)).abs() < 1e-6,
+            "{}",
+            left[1023]
+        );
+        assert!(
+            (right[1023] as f64 - one * 0.5 * r2).abs() < 1e-6,
+            "{}",
+            right[1023]
+        );
     }
 }

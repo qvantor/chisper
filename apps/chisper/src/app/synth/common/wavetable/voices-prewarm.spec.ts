@@ -170,11 +170,11 @@ describe('the warm-up of the voices', () => {
     const notes = applied[0].flatMap((event) => (event.kind === 'on' ? [event] : []));
     const voices = Array.from({ length: 16 }, (_, voice) => voice);
     expect(notes.map(({ voice }) => voice)).toEqual(voices);
-    // (its oscillators warped: a bend and PWM, the knob of the bend routed by ENV 2)
+    // (its oscillators warped: a bend and PWM, the knob of the bend routed by ENV 2; the sine panned)
     expect(notes[0].options).toMatchObject({
       osc: [
         { unison: 4, warpMode: 1, warp: 0.5 },
-        { unison: 3, warpMode: 4, warp: 0.5 },
+        { unison: 3, warpMode: 4, warp: 0.5, pan: 0.25 },
       ],
       noise: { sample: 'warm-mono', loop: false },
       sub: { contiguous: true },
@@ -224,6 +224,7 @@ describe('the warm-up of the voices', () => {
       ['knobs', 'noise'],
       ['knobs', 'sub'],
       ['knobs', 'warp'],
+      ['knobs', 'oscPan'],
       ['filter', null],
     ]);
     // (the knobs of its warp both glide, its PWM goes into Bend -: a new mode on a playing note crossfades)
@@ -232,6 +233,13 @@ describe('the warm-up of the voices', () => {
       voices: [0],
       module: 'warp',
       values: { mode1: 1, warp1: 0.75, mode2: 2, warp2: 0.25 },
+    });
+    // (the pans of both oscillators glide)
+    expect(applied[2][3]).toEqual({
+      kind: 'knobs',
+      voices: [0],
+      module: 'oscPan',
+      values: { pan1: -0.3, pan2: 0.4 },
     });
     // every voice started on time; the first one, stolen in block 4, still fades when the scope is freed
     const started = told.flatMap((report) => report.started ?? []);

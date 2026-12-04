@@ -176,6 +176,30 @@ export const CPU_CASES = [
     notes: HELD,
   },
   {
+    id: 'P1',
+    group: 'cpu',
+    title: 'the heavy patch, LFO 1 (8 Hz) on the pan of both oscillators over their whole travel, 12 notes',
+    // (a tree without the pan leaves the routes out: the heavy patch there, its shift the cost of a moving pan)
+    snapshot: {
+      ...HEAVY,
+      lfo: { l1: { rate: 8 } },
+      mod: { 'lfo1:osc1.pan': { a: 1, bi: true }, 'lfo1:osc2.pan': { a: 1, bi: true } },
+    },
+    fallback: HEAVY,
+    notes: HELD,
+  },
+  {
+    id: 'P1g',
+    group: 'cpu',
+    title: 'the heavy patch, LFO 1 (8 Hz) on the gain of both oscillators (0..1), 12 notes',
+    snapshot: {
+      ...HEAVY,
+      lfo: { l1: { rate: 8 } },
+      mod: { 'lfo1:osc1.gain': { a: 0.5, bi: true }, 'lfo1:osc2.gain': { a: 0.5, bi: true } },
+    },
+    notes: HELD,
+  },
+  {
     id: 'T1',
     group: 'cpu',
     title: 'the heavy patch, a clip played by the track',

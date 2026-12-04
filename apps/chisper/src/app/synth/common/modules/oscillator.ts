@@ -38,6 +38,7 @@ export const TABLE_THROTTLE = 100;
 // (MIDI Learn) set them alike
 export const OSC_PRECISION = {
   gain: 100,
+  pan: 100,
   wave: 1,
   warp: 100,
   detune: 1,
@@ -96,7 +97,7 @@ export const oscillator = ({
     // octave, semi, fine: the pitch over the note (octaves, semitones, cents); blend: the level of the centre voices
     // of the unison against the others (0 the centre, the others 27 dB under it; 1 the others, the centre under them)
     const ranges: Record<
-      'unison' | 'detune' | 'blend' | 'phase' | 'phaseRand' | 'octave' | 'semi' | 'fine',
+      'unison' | 'detune' | 'blend' | 'phase' | 'phaseRand' | 'octave' | 'semi' | 'fine' | 'pan',
       Vector2D
     > = {
       unison: [1, 8],
@@ -107,6 +108,7 @@ export const oscillator = ({
       octave: [-3, 3],
       semi: [-SEMI_MAX, SEMI_MAX],
       fine: [-FINE_MAX, FINE_MAX],
+      pan: [-1, 1],
     };
     const $active = new PrimitiveBS<boolean>(active);
     const $osc = new ObjectBS({
@@ -162,6 +164,9 @@ export const oscillator = ({
       })
     );
     const $gain = new PrimitiveBS<number>(0.5);
+    // the pan (-1 left..1 right): a balance of the channels of its unison, as the pan of the noise and the sub;
+    // playing notes follow it (it glides 10 ms)
+    const $pan = new PrimitiveBS<number>(0);
     // the Warp: its mode (an index of WARP_MODES, 0 Off) and its knob (0..1); playing notes follow both (a new mode
     // crossfades in 10 ms, the knob glides through a one-pole of 11.3 ms: `SMOOTHING` of warp.rs)
     const $warpMode = new PrimitiveBS<number>(OSC_DEFAULTS.wm);
@@ -191,6 +196,7 @@ export const oscillator = ({
       $morph,
       $frames,
       $gain,
+      $pan,
       $warpMode,
       $warp,
       $params,
@@ -229,6 +235,9 @@ export const oscillator = ({
     }))
     .actions(({ $unisonShape }) => ({
       setUnisonShape: (shape: Partial<UnisonShape>) => $unisonShape.next({ ...$unisonShape.value, ...shape }),
+    }))
+    .actions(({ $pan }) => ({
+      setPan: (value: number) => $pan.next(value),
     }))
     .actions(({ $warpMode, $warp }) => ({
       // a mode chosen (Off is no use; a preset sets $warpMode itself)
@@ -301,6 +310,7 @@ export const oscillator = ({
     .plugins(
       urlSnapshotPlugin({
         modelToSnap: (model) => {
+          const pan = model.$pan.value;
           return {
             a: model.$active.value,
             p: model.$waveTablePath.value.map(String),
@@ -317,6 +327,8 @@ export const oscillator = ({
             g: model.$gain.value,
             wm: model.$warpMode.value,
             wa: model.$warp.value,
+            // in the centre none: the presets of before keep their hashes
+            ...(pan !== 0 && { pn: pan }),
           };
         },
         // r: the Phase rand of a legacy url (seconds of a start delay), read only
@@ -328,6 +340,7 @@ export const oscillator = ({
           snap.g !== undefined && model.$gain.next(snap.g);
           model.$warpMode.next(snap.wm ?? OSC_DEFAULTS.wm);
           model.$warp.next(snap.wa ?? OSC_DEFAULTS.wa);
+          model.$pan.next(snap.pn ?? 0);
           model.$osc.next({
             octave: snap.o ?? OSC_DEFAULTS.o,
             semi: snap.s ?? OSC_DEFAULTS.s,

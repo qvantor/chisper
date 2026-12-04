@@ -401,6 +401,63 @@ const OSC_SCENES = [
       ),
     ],
   }),
+  // the pan of the oscillators (a balance of their channels: f32 lanes and their tails): still on a unison of 1, 3
+  // and 8 (the centre voice into the sides, the gains of the side voices), with a width and a blend that moves (the
+  // mixes of the channels), moved by LFO 1 (its gains a sample), by ENV 2 past the side (clamped); in every browser
+  // the bits of Node
+  oscScene('wavetable, the pans of the oscillators, LFO 1 and ENV 2 on them', {
+    frames: OSC_RATE / 2,
+    tables: { a: [saw(2048, 200), saw(1024, 300, 0.7)] },
+    lfos: [lfo('sine'), lfo('triangle'), lfo('saw-up'), lfo('square')],
+    voices: [
+      note(
+        [
+          { table: 'a', unison: 1, phase: 0, phaseRand: 0, pan: -0.6 },
+          { table: 'a', unison: 3, phase: 0.2, phaseRand: 0, pan: 0.35 },
+        ],
+        { frequency: 110, spread2: 12, gain1: 0.5, gain2: 0.4 }
+      ),
+      note([{ table: 'a', unison: 8, phase: 0.1, phaseRand: 0, pan: 1 }, null], {
+        frequency: 220,
+        spread1: 20,
+        position1: 0.5,
+      }),
+      note(
+        [
+          {
+            table: 'a',
+            unison: 5,
+            phase: 0,
+            phaseRand: 0,
+            pan: -0.25,
+            unisonShape: { width: 0.4, stack: 'off', detune: 'linear', positionSpread: 0 },
+          },
+          null,
+        ],
+        { frequency: 165, spread1: 15 },
+        [],
+        {
+          envelopes: [FLAT, ENV, FLAT],
+          routes: [{ source: 1, param: 'blend1', amount: 0.6, min: 0, max: 1 }],
+        }
+      ),
+      note(
+        [{ table: 'a', unison: 4, phase: 0, phaseRand: 0, pan: 0.2 }, null],
+        { frequency: 330, spread1: 10 },
+        [],
+        { routes: [{ source: 4, param: 'pan1', amount: 0.8, min: -1, max: 1, bipolar: true }] }
+      ),
+      note(
+        [{ table: 'a', unison: 3, phase: 0, phaseRand: 0, pan: 0.5 }, null],
+        { frequency: 247, spread1: 8 },
+        [[OSC_RATE / 4, 0]],
+        {
+          envelopes: [ENV, { attack: 0.05, hold: 0, decay: 0.1, sustain: 0.4, release: 0.05 }, FLAT],
+          routes: [{ source: 1, param: 'pan1', amount: 2, min: -1, max: 1 }],
+        }
+      ),
+    ],
+  }),
 ];
 
 // the knobs of a fresh compressor (FX_PARAMS.compressor and its mix)
