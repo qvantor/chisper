@@ -690,6 +690,14 @@ shape?]…], off?: true } }`, a tick 0..length, a value 0..1000, the shape of th
   line; a take one step of the undo, a part during a drag waits for its end (`recorder.parts`); REC opens its tab.
   Until the clip has them the lane draws them growing up to where the output plays (`recordingLine`, on the canvas
   of its playhead, as the roll the notes REC holds).
+  Automate in clip, an item of the menu of a knob (`ControlActionsContext` of ui-kit: the same object always, its
+  items read as a menu opens and again at its `subscribe` while it is open: nothing else renders as the macros, the
+  routes and the lines change; `AutomateInClip` around the desktop layout alone): the one macro on the knob opens
+  its line, else the first free one (no routes, a level of 0, no line: `automatePlan`; a name left from routes gone
+  since is hidden and of no preset, it counts not) is routed uni
+  (`addRoute(…, false)` explicitly: at 0 the knob stays) and named by the knob (`setMacroName(…, false)`: no
+  `macro_name`), the roll opened on its line (`$shownLine`, taken by the roll); its route and name are the preset's,
+  an undo of the clip leaves them.
 
 ### Rust cores (`dsp/`)
 

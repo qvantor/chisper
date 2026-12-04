@@ -3,7 +3,7 @@ title: 'Teclado MIDI en el navegador: ajustes, Chromebook, iPad y soluciones'
 h1: 'Teclado MIDI, Chromebook, iPad: configuración y solución de problemas'
 description: 'Conecta un teclado MIDI o tu DAW a Chisper con MIDI Clock, toca en Chromebook, iPad o móvil, elige la latencia y arregla la falta de sonido o los chasquidos.'
 nav: 'MIDI y dispositivos'
-updated: 2026-11-25
+updated: 2026-12-04
 preset: theremin
 image: midi
 ---
@@ -102,6 +102,9 @@ interruptor o <kbd>Esc</kbd> lo terminan.
   por CC, con **×** para cada una y **Clear all**.
 - El navegador guarda las asignaciones, no el preset: se quedan cuando abres otro preset o recargas la página. Un
   navegador empieza con los cuatro macros en los CC 20 a 23.
+- Un CC asignado a un macro escribe la línea del macro en el clip mientras **REC** graba, desde su primer
+  movimiento hasta que se detiene. Mientras el clip suena, toma el control del macro sobre su línea hasta **Stop**
+  ([líneas de los macros](/es/manual/modulacion-envolventes-lfo/)).
 - **Takeover**: con **Jump** (por defecto) un control va a tu perilla en cuanto la mueves. Con **Pickup** un control
   que movió un preset o el ratón espera a que tu perilla pase por su valor, así el sonido nunca salta; mientras
   tanto, una marca tenue en el control muestra dónde está tu perilla.
@@ -142,8 +145,8 @@ puerto MIDI virtual, y el navegador ve ese puerto como un dispositivo MIDI más.
   bucle (BlackHole en Mac, VB-CABLE en Windows), o graba la salida de tu interfaz de audio.
 - Un clip del piano roll entra en el DAW como archivo de audio: **.wav**, en la cabecera del piano roll, lo exporta
   con su cola o como un loop sin cortes ([Primeros pasos](/es/manual/primeros-pasos/)). Sus notas entran como
-  archivo MIDI: **.mid**, a su lado, las guarda. **Import** abre un archivo MIDI en el clip (o suéltalo sobre el
-  piano roll).
+  archivo MIDI: **.mid**, a su lado, las guarda, sin las líneas de los macros. **Import** abre un archivo MIDI en el
+  clip en lugar de sus notas y líneas (o suéltalo sobre el piano roll).
 
 ## Tocar sin teclado MIDI
 

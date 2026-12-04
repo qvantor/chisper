@@ -15,7 +15,8 @@ export {
 export { Handle } from './handle';
 export { AmountDot, LONG_PRESS } from './amount-dot';
 export { startModDrag, MOD_DWELL_ATTR } from './mod-drag';
-export { CONTROL_MENU_ATTR, MenuPanel, MidiMenuActions } from './control-menu';
+export { CONTROL_MENU_ATTR, ControlActionsContext, MenuPanel, MidiMenuActions } from './control-menu';
+export type { ControlAction, ControlActionsApi } from './control-menu';
 export { useLongPress } from './control-menu/long-press';
 export {
   MIDI_INSET_ATTR,

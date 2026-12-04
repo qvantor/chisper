@@ -50,7 +50,7 @@ import { MobileLayout } from './mobile';
 import { FxScreen, FxProvider, useFx } from './fx';
 import { desktopScreen, SYNTH_SCREENS, SynthScreen } from './screens';
 import { DesktopPiano, KEY_HEIGHT } from './piano';
-import { ClipPreview, RollWindow, TrackProvider, useLinkPreset, useTrack } from './track';
+import { AutomateInClip, ClipPreview, RollWindow, TrackProvider, useLinkPreset, useTrack } from './track';
 import { MidiLearnProvider } from './common/midi-learn/midi-learn';
 import { MidiLearnLayer } from './midi-learn/midi-learn-layer';
 
@@ -365,7 +365,10 @@ const Internal = () => {
                   {isMobile ? (
                     <MobileLayout screen={screen} onScreenChange={setScreen} />
                   ) : (
-                    <DesktopLayout screen={screen} onScreenChange={setScreen} />
+                    // (Automate in clip in the menus of the knobs: the roll draws lines on the desktop alone)
+                    <AutomateInClip>
+                      <DesktopLayout screen={screen} onScreenChange={setScreen} />
+                    </AutomateInClip>
                   )}
                 </MidiLearnInternal>
               </PresetsInternal>

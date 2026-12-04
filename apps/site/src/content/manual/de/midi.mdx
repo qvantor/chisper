@@ -3,7 +3,7 @@ title: 'MIDI-Keyboard im Browser: Einrichtung, Chromebook, iPad, Hilfe'
 h1: 'MIDI-Keyboard, Chromebook, iPad: Einrichtung und Fehlerbehebung'
 description: 'MIDI-Keyboard oder DAW per MIDI Clock mit Chisper verbinden, auf Chromebook, iPad oder Handy spielen, Latenz einstellen. Kein Ton, Keyboard nicht erkannt?'
 nav: 'MIDI und Geräte'
-updated: 2026-11-25
+updated: 2026-12-04
 preset: theremin
 image: midi
 ---
@@ -106,6 +106,9 @@ deines Controllers, dann klick auf das nächste. Derselbe Schalter oder <kbd>Esc
   nach CC, mit **×** für jede und **Clear all**.
 - Der Browser speichert die Zuweisungen, nicht das Preset: Sie bleiben, wenn du ein anderes Preset öffnest oder die
   Seite neu lädst. Ein Browser beginnt mit den vier Makros auf CC 20 bis 23.
+- Ein CC, der einem Makro zugewiesen ist, schreibt die Linie des Makros in den Clip, während **REC** aufnimmt, von
+  seiner ersten Bewegung, bis er ruht. Während der Clip spielt, übernimmt er das Makro von seiner Linie bis **Stop**
+  ([Linien der Makros](/de/anleitung/modulation-huellkurven-lfo/#linien-der-makros-im-clip)).
 - **Takeover**: Mit **Jump** (Standard) geht ein Bedienelement zu deinem Regler, sobald du ihn bewegst. Mit
   **Pickup** wartet ein Bedienelement, das ein Preset oder die Maus bewegt hat, bis dein Regler seinen Wert
   überquert, so springt der Klang nie; inzwischen zeigt eine blasse Marke darauf, wo dein Regler steht.
@@ -147,8 +150,8 @@ Die DAW sendet an einen virtuellen MIDI-Port, und der Browser sieht diesen Port 
   Audio-Interfaces auf.
 - Ein Clip der Piano Roll kommt als Audiodatei in die DAW: **.wav** in der Kopfzeile der Piano Roll exportiert ihn,
   mit seinem Ausklang oder als nahtlosen Loop ([Erste Schritte](/de/anleitung/erste-schritte/)). Seine Noten kommen
-  als MIDI-Datei hinein: **.mid** daneben speichert sie. **Import** öffnet eine MIDI-Datei im Clip (oder zieh sie auf
-  die Piano Roll).
+  als MIDI-Datei hinein: **.mid** daneben speichert sie, ohne die Linien der Makros. **Import** öffnet eine MIDI-Datei
+  im Clip an Stelle seiner Noten und Linien (oder zieh sie auf die Piano Roll).
 
 ## Spielen ohne MIDI-Keyboard
 

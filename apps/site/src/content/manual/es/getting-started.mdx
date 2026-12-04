@@ -3,7 +3,7 @@ title: 'Cómo usar Chisper: primeros pasos con el sintetizador online'
 h1: 'Primeros pasos con Chisper'
 description: 'Guía para principiantes: toca el sintetizador online con el teclado del ordenador, un teclado MIDI o la pantalla, abre presets y comparte tu sonido sin cuenta.'
 nav: 'Primeros pasos'
-updated: 2026-11-24
+updated: 2026-12-04
 preset: biting-brass-keys
 image: synth-map
 ---
@@ -266,16 +266,17 @@ dos personas lo hayan tocado un minuto cada una. A partir de ahí se queda.
 ## ¿Cómo exporto un clip como WAV?
 
 **.wav**, en la cabecera del piano roll, guarda el clip como archivo de audio: las notas del clip tocadas por el
-sonido tal como está ahora, con sus efectos, al tempo del piano roll. En el móvil es la misma tecla, sin su
-etiqueta, junto a **Save** en la pantalla **CLIP**. La ventana pide:
+sonido tal como está ahora, con sus efectos y las líneas de sus macros, al tempo del piano roll. En el móvil es la
+misma tecla, sin su etiqueta, junto a **Save** en la pantalla **CLIP**. La ventana pide:
 
 - **Format**: **16-bit** (por defecto), **24-bit** o **32-bit float**.
 - **Sample rate**: **44.1 kHz** (por defecto) o **48 kHz**.
 - **Length**: **Clip** (por defecto) dura exactamente lo que el clip y empieza desde el silencio; lo que aún suena al
   final se desvanece rápido, así que el archivo se repite en cualquier reproductor sin chasquido, sin su cola.
   **Clip + tail** toca el clip una vez y guarda lo que aún suena después de su final (un **Release** largo, **Reverb**,
-  los ecos de **Delay**) hasta un minuto después de la última nota, y una cola que aún suena entonces se desvanece; el
-  silencio del final se corta en el siguiente pulso, así que el archivo dura un número entero de pulsos.
+  los ecos de **Delay**; las líneas de los macros se quedan en el nivel en que terminan) hasta un minuto después de
+  la última nota, y una cola que aún suena entonces se desvanece; el silencio del final se corta en el siguiente
+  pulso, así que el archivo dura un número entero de pulsos.
   **Seamless loop** dura exactamente lo que el clip, con su final sonando dentro de su comienzo, así que un DAW o un
   sampler que lo repite con precisión de muestra lo toca sin hueco. Su punto de loop cae en medio del sonido: un
   reproductor que hace ahí una pausa o un fundido suena con un chasquido.
@@ -318,6 +319,9 @@ completa de un ordenador). Su cabecera tiene los mismos presets, **Save** y **Sh
   octava; la rueda de pitch está al lado.
 - **Synth**: las partes del sintetizador una debajo de otra (Sub, Osc 1, Osc 2, Noise, Filter, Macros, ENV, LFO, VELO,
   Voicing) para recorrerlas deslizando; **CLIP** abre el piano roll a pantalla completa.
+
+El piano roll de un móvil toca las [líneas de los macros](/es/manual/modulacion-envolventes-lfo/) y **REC** graba
+en ellas los macros, pero no tiene carril para dibujarlas: dibújalas en un ordenador.
 
 En un iPhone o un iPad el sonido se oye incluso con el interruptor de silencio activado.
 

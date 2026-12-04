@@ -81,7 +81,7 @@ const useSelection = (count: number) => {
 // and the edits of the strip and the keys on them (on the selected notes; Quantize and Legato on all of them while
 // none is). None of it is kept past the session
 export const useRollEditor = ({ follow: following = false }: { follow?: boolean } = {}) => {
-  const [{ $clip, $recorded, $recording }, actions] = useTrack();
+  const [{ $clip, $recorded, $recording, $shownLine }, actions] = useTrack();
   const [, { onPress, onRelease }] = useInputController();
   const clip = useBehaviorSubject($clip);
   const copiedLine = useBehaviorSubject($lineClipboard);
@@ -143,6 +143,17 @@ export const useRollEditor = ({ follow: following = false }: { follow?: boolean 
     });
     return () => subscription.unsubscribe();
   }, [$written]);
+  // the line of a macro the roll is asked to show (Automate in clip), as it opens or while it is open: its tab opened
+  // and chosen, the keys on its points
+  React.useEffect(() => {
+    const subscription = $shownLine.pipe(filter(Boolean)).subscribe((id) => {
+      actions.takeShownLine();
+      setOpened((current) => (current.includes(id) ? current : [...current, id]));
+      chooseLane(id);
+      setPanel('line');
+    });
+    return () => subscription.unsubscribe();
+  }, [$shownLine, actions]);
   // notes recorded among them: the selected ones stay selected where they went
   React.useEffect(() => {
     const subscription = $recorded.subscribe(({ before, after }) =>

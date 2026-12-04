@@ -6,6 +6,7 @@ import { DragValue } from '../drag-value';
 import { DraggableNumber } from '../draggable-number';
 import { withElementSize } from '../common/test-utils/element-size';
 import { MIDI_TARGET_ATTR, MidiLearnApi, MidiLearnContext, MidiMark } from '../midi-learn';
+import { ControlAction, ControlActionsApi, ControlActionsContext } from '.';
 
 // jsdom has no PointerEvent: a mouse event with the pointer type and a pointerId works for React and the document
 // listeners of the pointer tracker
@@ -539,5 +540,172 @@ describe('MIDI Learn in the menu of a control', () => {
     expect(container.querySelector(`[${MIDI_TARGET_ATTR}]`)).toBeNull();
     fireEvent.contextMenu(screen.getByText('Gain'));
     expect(menu()).toBeNull();
+  });
+});
+
+describe('the items of the app in the menu of a control', () => {
+  // Automate in clip of a knob of `target`, recorded as it is chosen
+  const actionsOf = (selected: string[], props: Partial<ControlAction> = {}): ControlActionsApi => ({
+    items: (target) => [
+      {
+        id: 'automate',
+        label: 'Automate in clip',
+        detail: 'MACRO 1',
+        onSelect: () => selected.push(target),
+        ...props,
+      },
+    ],
+    subscribe: () => () => undefined,
+  });
+
+  it('lists them after the routes, before MIDI Learn, a value right of each; one closes the menu', () => {
+    const selected: string[] = [];
+    // (the same mark at every call)
+    const mark: MidiMark = { cc: null, waiting: false, pickup: null };
+    const midi: MidiLearnApi = {
+      mark: () => mark,
+      subscribe: () => () => undefined,
+      menuItems: () => [{ id: 'learn', label: 'MIDI Learn', onSelect: () => undefined }],
+    };
+    render(
+      <MidiLearnContext.Provider value={midi}>
+        <ControlActionsContext.Provider value={actionsOf(selected)}>
+          <Handle label='Wave' value={0.5} min={0} max={1} modulations={[]} midiTarget='osc1.wave' />
+        </ControlActionsContext.Provider>
+      </MidiLearnContext.Provider>
+    );
+    fireEvent.contextMenu(screen.getByText('Wave'));
+    expect(
+      within(menu() as HTMLElement)
+        .getAllByRole('button')
+        .map((item) => item.textContent)
+    ).toEqual(['Automate in clipMACRO 1', 'MIDI Learn']);
+    fireEvent.click(screen.getByRole('button', { name: /Automate in clip/ }));
+    expect(selected).toEqual(['osc1.wave']);
+    expect(menu()).toBeNull();
+  });
+
+  it('disabled, says why under it', () => {
+    const selected: string[] = [];
+    render(
+      <ControlActionsContext.Provider
+        value={actionsOf(selected, { disabled: true, why: 'This knob has 4 sources' })}
+      >
+        <Handle label='Wave' value={0.5} min={0} max={1} modulations={[]} midiTarget='osc1.wave' />
+      </ControlActionsContext.Provider>
+    );
+    fireEvent.contextMenu(screen.getByText('Wave'));
+    const item = screen.getByRole('button', { name: /Automate in clip/ }) as HTMLButtonElement;
+    expect(item.disabled).toBe(true);
+    expect(within(menu() as HTMLElement).getByText('This knob has 4 sources')).toBeTruthy();
+  });
+
+  it('laid out again as they change while it is open: over a control at the bottom it grows up, off the control', () => {
+    let blocked = false;
+    let tell: () => void = () => undefined;
+    const api: ControlActionsApi = {
+      items: () => [
+        {
+          id: 'automate',
+          label: 'Automate in clip',
+          onSelect: () => undefined,
+          ...(blocked && { disabled: true, why: 'This knob has 4 sources' }),
+        },
+      ],
+      subscribe: (listener) => {
+        tell = listener;
+        return () => undefined;
+      },
+    };
+    render(
+      <ControlActionsContext.Provider value={api}>
+        <Handle label='Wave' value={0.5} min={0} max={1} modulations={[]} midiTarget='osc1.wave' />
+      </ControlActionsContext.Provider>
+    );
+    const knob = screen.getByText('Wave').parentElement as HTMLElement;
+    jest.spyOn(knob.firstElementChild as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+      top: 500,
+      left: 175,
+      bottom: 550,
+      right: 225,
+      width: 50,
+      height: 50,
+    } as DOMRect);
+    jest.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(400);
+    jest.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+    jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(232);
+    const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+    try {
+      fireEvent.contextMenu(knob);
+      // over it, 6 px up
+      expect(menu()?.style.top).toBe('374px');
+      // disabled, its line of why: taller, still 6 px over it
+      height.mockReturnValue(160);
+      blocked = true;
+      act(() => tell());
+      expect(within(menu() as HTMLElement).getByText('This knob has 4 sources')).toBeTruthy();
+      expect(menu()?.style.top).toBe('334px');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('none on a control that takes no routes, nor without its id', () => {
+    render(
+      <ControlActionsContext.Provider value={actionsOf([])}>
+        <Handle
+          label='Oct'
+          value={0}
+          min={-3}
+          max={3}
+          defaultValue={0}
+          onChange={jest.fn()}
+          midiTarget='osc1.oct'
+        />
+        <Handle label='Wave' value={0.5} min={0} max={1} modulations={[]} />
+      </ControlActionsContext.Provider>
+    );
+    fireEvent.contextMenu(screen.getByText('Oct'));
+    expect(screen.queryByRole('button', { name: /Automate in clip/ })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.contextMenu(screen.getByText('Wave'));
+    expect(menu()).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Automate in clip/ })).toBeNull();
+  });
+
+  it('read again as their provider tells while the menu is open, no more told once it closes', () => {
+    let disabled = false;
+    const listeners = new Set<() => void>();
+    const api: ControlActionsApi = {
+      items: () => [
+        {
+          id: 'automate',
+          label: 'Automate in clip',
+          ...(disabled && { disabled: true, why: 'This knob has 4 sources' }),
+          onSelect: () => undefined,
+        },
+      ],
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    render(
+      <ControlActionsContext.Provider value={api}>
+        <Handle label='Wave' value={0.5} min={0} max={1} modulations={[]} midiTarget='osc1.wave' />
+      </ControlActionsContext.Provider>
+    );
+    expect(listeners.size).toBe(0);
+    fireEvent.contextMenu(screen.getByText('Wave'));
+    const item = () => screen.getByRole('button', { name: /Automate in clip/ }) as HTMLButtonElement;
+    expect(item().disabled).toBe(false);
+    expect(listeners.size).toBe(1);
+    disabled = true;
+    act(() => listeners.forEach((listener) => listener()));
+    expect(item().disabled).toBe(true);
+    expect(within(menu() as HTMLElement).getByText('This knob has 4 sources')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(menu()).toBeNull();
+    expect(listeners.size).toBe(0);
   });
 });

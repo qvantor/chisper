@@ -3,7 +3,7 @@ title: 'MIDI Keyboard in the Browser: Setup, Chromebook, iPad and Fixes'
 h1: 'MIDI keyboard, Chromebook, iPad: setup and troubleshooting'
 description: 'Connect a MIDI keyboard or your DAW to Chisper with MIDI Clock sync, play on a Chromebook, iPad or phone, set the latency, fix no sound or a missing device.'
 nav: 'MIDI and devices'
-updated: 2026-11-25
+updated: 2026-12-04
 preset: theremin
 image: midi
 ---
@@ -100,6 +100,9 @@ ends it.
   **×** for each and **Clear all**.
 - The browser keeps the bindings, not the preset: they stay when you open another preset or reload the page. A
   browser starts with the four macros on CC 20 to 23.
+- A CC bound to a macro writes the line of the macro in the clip while **REC** records, from its first move until
+  it rests. While the clip plays, it takes the macro over from its line until **Stop**
+  ([lines of the macros](/manual/modulation-envelopes-lfo/#lines-of-the-macros-in-the-clip)).
 - **Takeover**: with **Jump** (the default) a control goes to your knob as soon as you move it. With **Pickup** a
   control that a preset or the mouse moved waits until your knob passes its value, so the sound never jumps; a
   faint mark on the control shows where your knob is meanwhile.
@@ -139,7 +142,8 @@ virtual MIDI port, and the browser sees that port as one more MIDI device.
   loopback audio driver (BlackHole on a Mac, VB-CABLE on Windows), or record the output of your audio interface.
 - A clip of the piano roll goes into the DAW as an audio file: **.wav** in the header of the piano roll exports it,
   with its tail or as a seamless loop ([Getting started](/manual/getting-started/)). Its notes go in as a MIDI file:
-  **.mid** beside it saves them. **Import** opens a MIDI file in the clip (or drop one on the piano roll).
+  **.mid** beside it saves them, without the lines of the macros. **Import** opens a MIDI file in the clip in place of
+  its notes and lines (or drop one on the piano roll).
 
 ## Playing without a MIDI keyboard
 

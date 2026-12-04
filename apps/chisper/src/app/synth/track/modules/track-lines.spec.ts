@@ -1,9 +1,10 @@
 import { registrar } from 'standardized-audio-context-mock';
 import toast from 'react-hot-toast';
-import { CLIP_BAR, CLIP_PPQ, Clip, ClipAuto, ClipNote } from '@chisper/preset-schema';
+import { CLIP_BAR, CLIP_PPQ, Clip, ClipAuto, ClipNote, presetHash } from '@chisper/preset-schema';
 import { applySnapshot, getSnapshot } from '../../../app';
 import { createSynth, createTrack, stopModels } from '../../../../test-utils/models';
 import { LFO_LEAD } from '../../common/lfo/lfo-curve';
+import { MOD_TARGETS } from '../../common/modulation/modulation-targets';
 import type { MacroMove } from '../../common/modules/modulation';
 import { stringToNote } from '../../services';
 import { lineLevel, PIECE_GRID, STEP_LEAD, stepTicks } from '../track-auto';
@@ -76,6 +77,106 @@ const setup = async (auto: ClipAuto = RAMP, notes: ClipNote[] = [note(0, 1)], le
     modulationActions,
   };
 };
+
+describe('Automate in clip', () => {
+  it('routes a free macro to the knob, uni (the knob stays where it is), named by it; the roll opens on its line', async () => {
+    const { actions, model, modulationModel, modulationActions } = await setup({});
+    // MACRO 1 has a route, MACRO 2 a level: MACRO 3 is the first free one
+    modulationActions.addRoute('macro1', 'filter.cutoff');
+    modulationActions.setMacro('macro2', 0.4);
+    const hash = presetHash(getSnapshot());
+    const history = model.$history.value;
+    expect(actions.automateKnob('osc1.pan', 'Osc 1 Pan')).toBe(true);
+    // (a centered knob: a macro on it is uni all the same)
+    expect(modulationModel.$routes.value).toContainEqual({
+      source: 'macro3',
+      target: 'osc1.pan',
+      amount: 0.5,
+    });
+    expect(modulationModel.$macros.value[2]).toBe(0);
+    expect(modulationModel.$macroNames.value).toEqual(['', '', 'Osc 1 Pan', '']);
+    expect(model.$rollOpen.value).toBe(true);
+    expect(model.$shownLine.value).toBe('macro3');
+    // the route and the name are of the preset: it changed; the clip did not
+    expect(presetHash(getSnapshot())).not.toBe(hash);
+    expect(getSnapshot()['mac']).toMatchObject({ n3: 'Osc 1 Pan' });
+    expect(model.$history.value).toBe(history);
+    // the line drawn is of the clip: its undo leaves the route and the name
+    actions.setLine('macro3', [[0, 500]]);
+    actions.undo();
+    expect(model.$clip.value.auto).toBeUndefined();
+    expect(modulationModel.$routes.value.some((route) => route.source === 'macro3')).toBe(true);
+    expect(modulationModel.$macroNames.value[2]).toBe('Osc 1 Pan');
+  });
+
+  it('a name too long cut at a word, within 20 characters', async () => {
+    const { actions, modulationModel } = await setup({});
+    actions.automateKnob('filter.cutoff', 'Compressor Threshold low');
+    expect(modulationModel.$macroNames.value[0]).toBe('Compressor Threshold');
+  });
+
+  it('a macro whose routes are gone is free again: the name left from them (hidden, not of the preset) counts not', async () => {
+    const { actions, modulationModel, modulationActions } = await setup({});
+    actions.automateKnob('osc1.wave', 'Osc 1 Wave');
+    modulationActions.removeRoute('macro1', 'osc1.wave');
+    expect(modulationModel.$macroNames.value[0]).toBe('Osc 1 Wave');
+    expect(getSnapshot()['mac'] ?? {}).toEqual({});
+    expect(actions.automateKnob('filter.cutoff', 'Filter Cutoff')).toBe(true);
+    expect(modulationModel.$routes.value).toEqual([
+      { source: 'macro1', target: 'filter.cutoff', amount: 0.5 },
+    ]);
+    expect(modulationModel.$macroNames.value).toEqual(['Filter Cutoff', '', '', '']);
+  });
+
+  it('the one macro on the knob: its line opens, nothing else changes', async () => {
+    const { actions, model, modulationModel, modulationActions } = await setup({});
+    modulationActions.addRoute('macro2', 'osc1.wave', 0.3);
+    const routes = modulationModel.$routes.value;
+    actions.setRollOpen(true);
+    actions.takeShownLine();
+    expect(actions.automateKnob('osc1.wave', 'Osc 1 Wave')).toBe(true);
+    expect(modulationModel.$routes.value).toBe(routes);
+    expect(modulationModel.$macroNames.value).toEqual(['', '', '', '']);
+    expect(model.$shownLine.value).toBe('macro2');
+    // the roll took it
+    actions.takeShownLine();
+    expect(model.$shownLine.value).toBeNull();
+    // closed, a line it was to show goes
+    actions.showLine('macro1');
+    actions.setRollOpen(false);
+    expect(model.$shownLine.value).toBeNull();
+  });
+
+  it('refused without a free macro, on a knob of 4 sources, with 64 routes: nothing changes', async () => {
+    const { actions, model, modulationModel, modulationActions } = await setup({
+      macro4: { points: [[0, 0]], off: true },
+    });
+    modulationActions.addRoute('macro1', 'filter.cutoff');
+    modulationActions.setMacro('macro2', 0.4);
+    modulationActions.setMacro('macro3', 0.1);
+    const routes = modulationModel.$routes.value;
+    const names = modulationModel.$macroNames.value;
+    expect(actions.automateKnob('osc1.wave', 'Osc 1 Wave')).toBe(false);
+    expect(modulationModel.$routes.value).toBe(routes);
+    expect(modulationModel.$macroNames.value).toBe(names);
+    expect(model.$rollOpen.value).toBe(false);
+    expect(model.$shownLine.value).toBeNull();
+    // MACRO 4 free again (its line gone): a knob of 4 sources takes none
+    actions.setLine('macro4', null);
+    for (const source of ['env2', 'env3', 'lfo1', 'lfo2'] as const)
+      modulationActions.addRoute(source, 'osc1.wave');
+    expect(actions.automateKnob('osc1.wave', 'Osc 1 Wave')).toBe(false);
+    expect(model.$rollOpen.value).toBe(false);
+    // 64 routes: no knob takes one more
+    const knobs = Object.keys(MOD_TARGETS).filter((id) => !id.startsWith('lfo') && id !== 'osc1.wave');
+    for (const target of knobs)
+      for (const source of ['env2', 'env3', 'lfo1', 'lfo2'] as const)
+        modulationActions.addRoute(source, target);
+    expect(modulationModel.$routes.value).toHaveLength(64);
+    expect(actions.automateKnob('osc2.wave', 'Osc 2 Wave')).toBe(false);
+    expect(model.$rollOpen.value).toBe(false);
+  });
+});
 
 // the level of macro `k` at `t` along the pieces, each from where the one before left it
 const levelAt = (moves: readonly MacroMove[], k: number, t: number, from = 0) => {

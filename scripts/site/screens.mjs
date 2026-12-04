@@ -4,10 +4,10 @@
 // other, the unison with Detune held, the filter, Osc 2 over the envelopes and the LFO, the effects of a phone
 // (their order and the first two); the keys of a phone, its whole screen. And the pictures of the manual
 // (apps/site/src/assets/manual): the whole synth with the places of its parts (synth-map.json, the numbers of
-// InterfaceMap.astro), the dialogs and popovers its pages explain, the effects, the wavetable editor. Run it when the
-// interface changes (a part of it with --only):
+// InterfaceMap.astro), the dialogs and popovers its pages explain, the effects, the wavetable editor, the lines of
+// the macros in the clip. Run it when the interface changes (a part of it with --only):
 //   npx -y -p playwright@1.50.1 node scripts/site/screens.mjs [--url=https://chisper.qvantor.org]
-//     [--only=landing|manual|effects|editor]
+//     [--only=landing|manual|effects|editor|clip]
 import fs from 'fs';
 import path from 'path';
 import { loadPlaywright, parseArgs, root } from '../bench-common.mjs';
@@ -17,7 +17,7 @@ const args = parseArgs(process.argv.slice(2));
 const URL_BASE = args.url ?? SITE;
 const OUT = path.join(root, 'apps/site/src/assets');
 const MANUAL = path.join(OUT, 'manual');
-const ONLY = args.only ? String(args.only).split(',') : ['landing', 'manual', 'effects', 'editor'];
+const ONLY = args.only ? String(args.only).split(',') : ['landing', 'manual', 'effects', 'editor', 'clip'];
 const VIEWPORT = { width: 1440, height: 900 };
 // a section of the synth screen (found by its title: section, sourcesSection)
 const SECTION = '[class*="section__Root"]';
@@ -412,6 +412,55 @@ const editor = async (browser) => {
   await page.close();
 };
 
+// Automate in clip: the menu of the Wave knob of Osc 1 on the preset of Getting started, then the piano roll it opens
+// on the line of a free macro, the lane taller and a line drawn in it (a rise, a fall, then held) under the notes of
+// its clip
+const clip = async (browser) => {
+  fs.mkdirSync(MANUAL, { recursive: true });
+  const page = await open(browser, 'biting-brass-keys', { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
+  const osc = section(page, 'Osc 1');
+  // (the knob's label, not the one of the frame under the wave)
+  const label = osc.getByText('Wave', { exact: true }).last();
+  const box = await label.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y - 24, { button: 'right' });
+  const menu = page.locator('[role="dialog"]').last();
+  await menu.waitFor();
+  await page.waitForTimeout(500);
+  const knobs = await around(page, [menu, label, osc.getByText('Gain', { exact: true }).last()]);
+  await page.screenshot({
+    path: manualFile('automate-menu'),
+    clip: { ...knobs, y: knobs.y - 90, height: knobs.height + 90 },
+  });
+  await menu.getByRole('button', { name: /Automate in clip/ }).click();
+  await page.getByTestId('roll-line').waitFor();
+  await page.waitForTimeout(800);
+  // the lane up to 200 px (its separator dragged), then the line drawn through it
+  const separator = await page.getByTestId('lane-separator').boundingBox();
+  const lane = await page.getByTestId('roll-line').boundingBox();
+  const from = separator.y + separator.height / 2;
+  await page.mouse.move(separator.x + 40, from);
+  await page.mouse.down();
+  await page.mouse.move(separator.x + 40, from - (200 - lane.height), { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const line = await page.getByTestId('roll-line').boundingBox();
+  const at = (share, level) => [line.x + 2 + share * line.width, line.y + line.height * (1 - level)];
+  await page.mouse.move(...at(0, 0.15));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.27, 0.85), { steps: 24 });
+  await page.mouse.move(...at(0.54, 0.3), { steps: 24 });
+  await page.mouse.move(...at(0.8, 0.3), { steps: 12 });
+  await page.mouse.up();
+  await page.mouse.move(0, VIEWPORT.height - 1);
+  await page.waitForTimeout(800);
+  const keys = await page.locator('[class*="desktop-piano__Keys"]').boundingBox();
+  await page.screenshot({
+    path: manualFile('roll-lines'),
+    clip: { x: 0, y: HEADER, width: VIEWPORT.width, height: keys.y - HEADER },
+  });
+  await page.close();
+};
+
 const main = async () => {
   const { chromium, devices } = loadPlaywright();
   const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
@@ -419,6 +468,7 @@ const main = async () => {
   if (ONLY.includes('manual')) await manual(browser, devices);
   if (ONLY.includes('effects')) await effects(browser);
   if (ONLY.includes('editor')) await editor(browser);
+  if (ONLY.includes('clip')) await clip(browser);
   await browser.close();
 };
 

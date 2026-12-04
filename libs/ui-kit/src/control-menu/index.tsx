@@ -35,6 +35,30 @@ export interface ControlMenuProps {
   midiTarget?: string;
 }
 
+// an item the app adds to the menu of a control that takes routes (Automate in clip): its label after an icon, a value
+// right of it (`detail`), disabled why (a line under it); it closes the menu
+export interface ControlAction {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  detail?: React.ReactNode;
+  disabled?: boolean;
+  why?: string;
+  onSelect: () => void;
+}
+
+// the items of the menu of a control that takes routes, by its target (its id of MIDI Learn: of a knob its target of
+// modulation), under the routes: read as the menu renders, which renders again at each call of a listener while it is
+// open (the provider gives the same object always: a change of what the items are renders nothing else). A listener
+// is called as it subscribes too (a change between the render of the menu and its subscription)
+export interface ControlActionsApi {
+  items: (target: string) => ControlAction[];
+  subscribe: (listener: () => void) => () => void;
+}
+
+// without a provider (the specs of the kit, a phone) none
+export const ControlActionsContext = React.createContext<ControlActionsApi | null>(null);
+
 // px of the menu, its distance from the control and from the edges of the viewport
 const WIDTH = 232;
 const GAP = 6;
@@ -291,6 +315,12 @@ const Action = styled.button`
   }
 `;
 
+// an item of the app and why it is disabled under it
+const ActionItem = styled.div`
+  display: flex;
+  flex-direction: column;
+`;
+
 const ActionValue = styled.span`
   margin-left: auto;
   font-weight: 400;
@@ -511,8 +541,31 @@ export const MidiMenuActions = ({ items, onClose }: { items: MidiMenuItem[]; onC
   </>
 );
 
-// the menu of a control: the routes on it, the items of MIDI Learn, Default and Clear modulation (with a route at
-// least)
+// the items of the app (Automate in clip): each closes the menu
+const ControlActions = ({ items, onClose }: { items: ControlAction[]; onClose: () => void }) => (
+  <>
+    {items.map(({ id, label, icon, detail, disabled, why, onSelect }) => (
+      <ActionItem key={id}>
+        <Action
+          type='button'
+          disabled={disabled}
+          onClick={() => {
+            onSelect();
+            onClose();
+          }}
+        >
+          {icon}
+          {label}
+          {detail && <ActionValue>{detail}</ActionValue>}
+        </Action>
+        {disabled && why && <Hint>{why}</Hint>}
+      </ActionItem>
+    ))}
+  </>
+);
+
+// the menu of a control: the routes on it, the items of the app (of a control that takes routes), of MIDI Learn,
+// Default and Clear modulation (with a route at least)
 const ControlMenu = ({
   anchor,
   onClose,
@@ -527,15 +580,27 @@ const ControlMenu = ({
   onClearModulations,
   midiTarget,
 }: ControlMenuProps & { anchor: DOMRect; onClose: () => void }) => {
-  // laid out again with every route removed
+  // the routes on it (0: a hint of how to add one)
   const rows = modulations?.length;
   // (rendered again with the control as its mark changes)
   const midi = React.useContext(MidiLearnContext);
   const midiItems = midi && midiTarget ? midi.menuItems(midiTarget) : null;
+  const context = React.useContext(ControlActionsContext);
+  const appActions = modulations !== undefined && midiTarget ? context : null;
+  const [, refresh] = React.useReducer((count: number) => count + 1, 0);
+  React.useEffect(() => appActions?.subscribe(refresh), [appActions]);
+  const actions = appActions && midiTarget ? appActions.items(midiTarget) : null;
+  // laid out again as its rows change while it is open: a route removed, an item of the app disabled with the line of
+  // why (or no more), an item of MIDI Learn more or less
+  const layout = [
+    rows,
+    actions?.map(({ id, disabled, why }) => (disabled && why ? `${id}:${why}` : id)).join(),
+    midiItems?.length,
+  ].join('|');
   const format = (shown: number) => formatValue?.(shown) ?? shown;
   const reset = defaultValue === undefined ? undefined : number.thresholds(defaultValue, min, max);
   return (
-    <MenuPanel anchor={anchor} onClose={onClose} name={name} value={format(value)} layout={rows}>
+    <MenuPanel anchor={anchor} onClose={onClose} name={name} value={format(value)} layout={layout}>
       {rows ? (
         <div>
           {modulations?.map((route) => (
@@ -544,6 +609,7 @@ const ControlMenu = ({
         </div>
       ) : null}
       {rows === 0 && <Hint>Drag a source tab here to add a modulation</Hint>}
+      {actions?.length ? <ControlActions items={actions} onClose={onClose} /> : null}
       {midiItems && <MidiMenuActions items={midiItems} onClose={onClose} />}
       {reset !== undefined && onChange && (
         <Action

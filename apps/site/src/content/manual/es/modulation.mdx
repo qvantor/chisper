@@ -3,7 +3,7 @@ title: 'Modulación: envolvente ADSR, LFO y velocidad en cualquier perilla'
 h1: 'Modulación: envolventes, LFO, macros y velocidad'
 description: 'Arrastra una envolvente, un LFO, un macro o la velocidad a cualquier perilla: ADSR con curvas, LFO a tempo, bombeo sidechain, formas dibujadas, 64 rutas.'
 nav: 'Modulación'
-updated: 2026-11-25
+updated: 2026-12-04
 preset: zesty-drive-bass
 image: modulation-drag
 ---
@@ -88,7 +88,7 @@ que un macro al 0 % deja la perilla donde está.
 | Arrastrar el punto de una perilla hacia arriba o hacia abajo | Fija la cantidad de la ruta de la pestaña seleccionada |
 | <kbd>Shift</kbd> + clic en el punto | Unipolar ↔ bipolar |
 | <kbd>Shift</kbd>+<kbd>Alt</kbd> + clic en la perilla | Unipolar ↔ bipolar |
-| Clic derecho en la perilla, o mantenerla pulsada en una pantalla táctil | El menú de la perilla: todas sus rutas, Default, Clear modulation |
+| Clic derecho en la perilla, o mantenerla pulsada en una pantalla táctil | El menú de la perilla: todas sus rutas, Automate in clip, Default, Clear modulation |
 
 ## El menú de una perilla: apagar, quitar, borrar
 
@@ -103,7 +103,8 @@ Cada ruta tiene su fuente, su cantidad (arrástrala a la derecha o hacia arriba 
 y **×**. La luz apaga la ruta sin perder su cantidad: así comparas el sonido con y sin ella. **×** la quita.
 **Default** devuelve la perilla a su valor por defecto y **Clear modulation** quita todas sus rutas. Una perilla
 sin rutas dice *Drag a source tab here to add a modulation* (arrastra aquí la pestaña de una fuente para añadir una
-modulación). **MIDI Learn** asigna la perilla a una perilla de tu controlador MIDI
+modulación). **Automate in clip** le da a la perilla una línea en el clip del piano roll
+([más abajo](#automate-in-clip)). **MIDI Learn** asigna la perilla a una perilla de tu controlador MIDI
 ([Teclados y dispositivos MIDI](/es/manual/teclado-midi/)).
 
 ## ¿Cuántas rutas hay y qué se puede modular?
@@ -275,6 +276,104 @@ En cuanto un macro tiene una ruta, aparece debajo un recuadro con su nombre: haz
 caracteres (Enter o Escape salen del recuadro). Mientras está vacío muestra MACRO 1 (2, 3, 4) en gris. El nombre se
 guarda en el preset, y el menú de cada perilla que mueve el macro muestra su ruta con ese nombre. Un macro sin rutas
 no tiene recuadro: su nombre vuelve con una nueva ruta mientras la página sigue abierta, pero el preset no lo guarda.
+
+## Líneas de los macros en el clip
+
+El clip del piano roll puede girar los macros por ti: cada macro puede tener una línea bajo las notas y, mientras el
+clip suena, la línea mueve el macro y todas las perillas a las que tiene una ruta. Un filtro que se abre a lo largo de
+cuatro compases, una onda que barre en cada acorde, un efecto que entra en el último compás.
+
+La línea es parte del clip; el macro, sus rutas, su nivel y su nombre son parte del preset. Guarda el clip (**Save**
+del piano roll, o **Default clip** al guardar el preset) para conservar la línea, y el preset para conservar las
+rutas.
+
+### Automate in clip
+
+<Figure name='automate-menu' alt='El menú de la perilla Wave de Osc 1: su ruta desde LFO 1, luego Automate in clip con MACRO 1 a su derecha, MIDI Learn, Default y Clear modulation' narrow>
+
+**Automate in clip** en el menú de una perilla, con el macro que va a usar a su derecha.
+
+</Figure>
+
+El camino más rápido a una línea: haz clic derecho en una perilla y elige **Automate in clip**.
+
+- Toma el primer macro libre, uno sin rutas, al 0 % y sin línea en el clip. Ese macro recibe una ruta a la
+  perilla a +50 %, unipolar, así que al 0 % la perilla se queda donde está, y toma el nombre de la perilla
+  (*Osc 1 Wave*; hasta 20 caracteres). El piano roll se abre en su línea, lista para dibujar.
+- Si un macro ya mueve la perilla, la opción muestra ese macro y abre su línea.
+- Está desactivada, y dice por qué debajo, cuando *Every macro has routes, a level or a line* (todos los macros
+  tienen rutas, un nivel o una línea), cuando *This knob has 4 sources* (la perilla tiene 4 fuentes)
+  o cuando *The preset has 64 routes* (el preset tiene 64 rutas).
+- La ruta nueva y el nombre cambian el preset, como cualquier giro de una perilla. Deshacer en el piano roll quita la
+  línea que dibujas, no la ruta: quítala con **×** en el menú de la perilla.
+- Solo está en el ordenador: un móvil no tiene carril para dibujar líneas (más abajo).
+
+### Dibujar y dar forma a una línea
+
+<Figure name='roll-lines' alt='El piano roll con las notas de un clip y, debajo, el carril de la línea de Osc 1 Wave: una línea que sube, baja y luego se mantiene, la perilla del macro en su esquina, las pestañas VEL y Osc 1 Wave con + al lado'>
+
+El carril bajo las notas, en la línea de un macro: la perilla del macro en su esquina.
+
+</Figure>
+
+Bajo las notas del piano roll hay un carril con pestañas: **VEL** (las velocidades de las notas) y una pestaña para
+la línea de cada macro. **+** añade la línea de un macro que no tiene pestaña: su menú los muestra con sus rutas. La
+pestaña de un macro sin rutas dice *no routes*: su línea no mueve nada hasta que le añadas una. La perilla de la
+esquina del carril es la perilla del macro.
+
+- **Draw notes** (el lápiz, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>B</kbd>): haz clic y arrastra para dibujar la línea
+  por los pasos de la cuadrícula. Mantén <kbd>Shift</kbd> para dibujar escalones, <kbd>⌘</kbd>/<kbd>Ctrl</kbd> para
+  una recta desde donde pulsaste y <kbd>Alt</kbd> (o Snap apagado) para dibujar fuera de la cuadrícula. Arrastra con
+  el botón derecho para borrar los puntos por los que pasas.
+- **Select notes**: haz clic en un punto para seleccionarlo y arrastra los puntos seleccionados
+  (<kbd>Shift</kbd>-clic añade uno), arrastra un segmento arriba o abajo, arrastra un rectángulo para seleccionar
+  los puntos que hay dentro. Un marco alrededor de los puntos seleccionados tiene tiradores: arrastra uno para
+  escalar sus niveles. Doble clic añade un punto; doble clic en un punto lo quita.
+- Clic derecho en un segmento para elegir su forma: **Line**, **Curve** (arrastra el tirador de su centro para
+  curvarla) o **Hold** (mantiene su nivel hasta el punto siguiente: un escalón). Clic derecho en un punto:
+  **Delete point**.
+- Las teclas actúan sobre el carril o las notas donde hiciste clic por última vez. En la línea: <kbd>Delete</kbd>,
+  la tecla <kbd>Esc</kbd>, las flechas (un paso de la cuadrícula a lo ancho, 1 % arriba o abajo, 10 % con
+  la tecla <kbd>Shift</kbd>) y <kbd>⌘</kbd>/<kbd>Ctrl</kbd> con A, C, X, V o D. La tecla <kbd>?</kbd> muestra
+  todas las teclas del piano roll.
+- Al señalar el carril ves la posición y el nivel en ese punto, de 0 a 100 %. Dos puntos en el mismo sitio hacen un
+  salto. Antes de su primer punto y después del último, la línea mantiene su nivel; donde el loop vuelve a empezar,
+  salta a su inicio.
+- Clic derecho en una pestaña: **Copy line**, **Paste line**, **Clear** (los puntos se van, la pestaña se queda) y
+  **Remove** (la pestaña y su línea).
+- La parte libre de la fila de pestañas es el separador: arrástralo arriba o abajo para un carril más alto o más
+  bajo; doble clic lo devuelve a la altura con la que se abre. El navegador guarda la altura.
+- Un clip guarda hasta 2048 puntos en todas sus líneas.
+
+### Grabar una línea con REC
+
+Pulsa **REC** y gira la perilla de un macro, con el ratón o con una perilla de tu controlador MIDI asignada a él: el
+giro entra en la línea del macro, desde tu primer movimiento hasta que sueltas la perilla (un CC: hasta que se queda
+quieto), y se abre su pestaña. Una parte que grabas solo reemplaza lo que recorrió. Cada grabación es un paso de
+Undo.
+
+- **Overdub** recorre el loop a su longitud, sobre lo que ya tiene.
+- **Extend** alarga el loop compás a compás cuando llega a su final, hasta 32 compases.
+- REC empieza en Overdub en un clip con notas o líneas y en Extend en uno vacío; el modo que elijas se mantiene hasta
+  que abras otro clip.
+
+### Reproducir, tomar el control, apagar
+
+- Mientras el clip suena, cada línea gira su macro: la perilla del macro y las perillas que mueve muestran dónde las
+  tiene la línea. **Stop** devuelve a cada macro su nivel del preset.
+- Gira la perilla de un macro (o su CC) mientras suena su línea, con REC apagado, y tomas el control del macro: su
+  línea espera hasta **Stop**. La flecha circular de su pestaña se lo devuelve a la línea al momento.
+- El botón de encendido de una pestaña apaga y enciende su línea. Apagada, conserva sus puntos y no mueve nada: el
+  macro se queda en su nivel del preset.
+- Un preset que abres mientras suena el clip deja las líneas sonando: giran los macros del preset nuevo.
+
+### WAV, archivos MIDI y móviles
+
+- La exportación a WAV toca las líneas como el clip ([Primeros pasos](/es/manual/primeros-pasos/)); la cola de
+  **Clip + tail** mantiene el nivel en el que terminan las líneas.
+- Un archivo MIDI (**.mid**) guarda solo las notas. **Import** de un archivo MIDI reemplaza las notas y las líneas
+  del clip (Undo las devuelve).
+- En un móvil las líneas suenan y REC graba los macros en ellas, pero no hay carril para dibujarlas ni cambiarlas.
 
 ## Tres ejercicios
 
