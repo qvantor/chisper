@@ -7,9 +7,11 @@ import { EnvelopeParams, envelopeValue } from '../envelope/envelope-curve';
 import {
   createLfoGlobal,
   createLfoRunner,
+  ENV,
   FREE,
   frac,
   LfoMods,
+  LfoPoints,
   LfosState,
   lfoTable,
   lfoTableFrom,
@@ -2848,6 +2850,141 @@ describe('the wavetable voice', () => {
       // sample), the glide half a cycle in 10 ms on top
       const fastest = Math.PI * (1 / (0.1 * RATE) + 0.5 / (0.01 * RATE)) * 1.01;
       for (let i = 4096; i < 12288; i++) expect(Math.abs(gain[i] - gain[i - 1])).toBeLessThan(fastest);
+    });
+
+    it('env: one pass of its shape from Phase, then the level at its end held as its smoothing left it', () => {
+      const ramp: LfoPoints = [
+        [0, 0, 0],
+        [1, 1, 0],
+      ];
+      const schedule = [
+        first([
+          {
+            mode: ENV,
+            phase: 0.25,
+            smooth: 0.005,
+            table: lfoTable('saw-up', ramp, undefined, true),
+            anchor: { time: 0, phase: 0.3, period: 0.1 },
+          },
+        ]),
+      ];
+      const { routed, direct, gain } = gainAgainstRunner(schedule, 16384, { start: 1000 });
+      expectClose(routed.left, direct.left);
+      // the pass over at 75 ms from the note, its smoothing behind the ramp (10 a second) by about 5 ms, held there
+      const end = 1000 + 0.075 * RATE;
+      const held = gain[end + 2000];
+      expect(held).toBeGreaterThan(0.94);
+      expect(held).toBeLessThan(0.97);
+      for (let i = end + 64; i < 16384; i++) expect(gain[i]).toBe(held);
+    });
+
+    it('env: from its loopback point to the end again and again, its pass again with the envelopes (mono)', () => {
+      const schedule = [
+        first([
+          {
+            mode: ENV,
+            loopback: 0.5,
+            delay: 0.01,
+            table: lfoTable('triangle', undefined, undefined, true),
+            anchor: { time: 0, phase: 0, period: 0.05 },
+          },
+        ]),
+      ];
+      const { routed, direct, gain } = gainAgainstRunner(schedule, 24000, {
+        params: { frequency: 220, gain1: 0, gate: (frame) => (frame < 12000 ? 1 : HELD_AGAIN_GATE) },
+        restarts: [12000],
+      });
+      expectClose(routed.left, direct.left);
+      // from the end of each Delay (10 ms) the pass, the rise of the triangle once, then its fall of 25 ms again and
+      // again: past the pass a level goes up only as it jumps back to the top
+      [480, 12480].forEach((tD) => {
+        const end = tD + 0.05 * RATE;
+        for (let i = tD + 32; i < end - 0.025 * RATE; i += 32)
+          expect(gain[i]).toBeGreaterThanOrEqual(gain[i - 32]);
+        let jumps = 0;
+        for (let i = end + 32; i < tD + 11000; i += 32) {
+          if (gain[i] > gain[i - 32]) {
+            expect(gain[i] - gain[i - 32]).toBeGreaterThan(0.5);
+            jumps++;
+          }
+        }
+        // (every 25 ms)
+        expect(jumps).toBeGreaterThanOrEqual(Math.floor((11000 - 0.05 * RATE) / (0.025 * RATE)) - 1);
+        expect(gain[tD + 0.02 * RATE]).toBeCloseTo(gain[480 + 0.02 * RATE], 5);
+      });
+      expect(gain[12000 + 0.005 * RATE]).toBe(0);
+    });
+
+    it('env: Phase at its top plays the whole pass, a new Phase glides to its place on the pass in a line', () => {
+      const ramp: LfoPoints = [
+        [0, 0, 0],
+        [1, 1, 0],
+      ];
+      const table = lfoTable('saw-up', ramp, undefined, true);
+      const anchor = { time: 0, phase: 0, period: 0.2 };
+      // Phase 1 is 0 (the cores take it within 0..1): a pass of 0.2 s from the note, half of it 0.1 s on
+      const top = gainAgainstRunner([first([{ mode: ENV, phase: 1, table, anchor }])], 16384, {
+        start: 1000,
+      });
+      expectClose(top.routed.left, top.direct.left);
+      expect(top.gain[1000 + 0.1 * RATE]).toBeCloseTo(0.5, 4);
+      // a pass from 0.95, at 0.975 of it Phase to 0.05: in a line back to 0.125 in 10 ms, then on (by the shortest
+      // arc through 0 it went through the end, the pass over at once)
+      const turned = gainAgainstRunner(
+        [
+          first([{ mode: ENV, phase: 0.95, table, anchor }]),
+          at(1152, [{ mode: ENV, phase: 0.05, anchor }], sec(1240)),
+        ],
+        16384,
+        { start: 1000 }
+      );
+      expectClose(turned.routed.left, turned.direct.left);
+      expect(turned.gain[1000 + 0.1 * RATE]).toBeCloseTo(0.55, 4);
+    });
+
+    it('env: a route moves Phase on its pass within 0..1, around the cycle in retrig; a switch back reads the pass', () => {
+      const { store } = core.storeWith({ a: [saw] });
+      const shared = core.createVoiceShared();
+      const ramp: LfoPoints = [
+        [0, 0, 0],
+        [1, 1, 0],
+      ];
+      const anchor = { time: 0, phase: 0, period: 0.1 };
+      const env = { mode: ENV, phase: 0.9, anchor };
+      // Env, Retrig from 2410 (its state taken two blocks before it: the routes of those blocks one value), Env again
+      // from 4500 (in the block of 4480)
+      const [toRetrig, toEnv] = [2410, 4500];
+      const schedule = [
+        first([{ ...env, table: lfoTable('saw-up', ramp, undefined, true) }]),
+        at(2048, [{ ...env, mode: RETRIG }], sec(toRetrig)),
+        at(4480, [env], sec(toEnv)),
+      ];
+      const frames = 8192;
+      // VELO at 1 on Phase: 0.9 + 0.15 (of the knob in f32, as the routes read it)
+      const routes = [lfoRoute('gain1'), lfoRoute('lfo1.phase', { source: 3, amount: 0.15 })];
+      const routed = render({
+        store,
+        shared,
+        frames,
+        routes,
+        velocity: { level: 1, amp: 1 },
+        params: { frequency: 220, gain1: 0 },
+        before: (frame) =>
+          schedule.filter((item) => item.frame === frame).forEach(({ state }) => shared.setLfos(state)),
+      });
+      const wrapped = Math.fround(frac(Math.fround(0.9) + 0.15));
+      const onPass = (frame: number) => frame < toRetrig || frame >= toEnv;
+      const gain = between(
+        runnerLevels(schedule, frames, { mods: (frame) => ({ phase: onPass(frame) ? 1 : wrapped }) }),
+        frames
+      );
+      const direct = render({ store, frames, params: { frequency: 220, gain1: (frame) => gain[frame] } });
+      expectClose(routed.left, direct.left);
+      // past the end of the pass: over at once, its end held (wrapped, the pass from 0.05 for 95 ms); in retrig at
+      // 0.05 past the phase of its cycle; Env again: its pass of the note long over, its end at once
+      for (let i = 0; i < 2400; i++) expect(gain[i]).toBe(1);
+      expect(gain[3008]).toBeCloseTo(frac(3008 / RATE / 0.1 + 0.05), 4);
+      for (let i = 4544; i < frames; i++) expect(gain[i]).toBe(1);
     });
 
     it('starts again with the envelopes (mono): retrig from 0, the Delay again', () => {

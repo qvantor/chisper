@@ -5,7 +5,7 @@
 use crate::envelope::{EnvelopeBlock, EnvelopeParams};
 use crate::filter::{self, Designs, FilterOptions, VoiceFilter};
 use crate::glided::{glide_length, Glided};
-use crate::lfo::{LfoBlock, LfoGlobal, DELAY, KNOBS, LFOS, RATE, RISE, SMOOTH};
+use crate::lfo::{LfoBlock, LfoGlobal, DELAY, ENV, KNOBS, LFOS, RATE, RISE, SMOOTH};
 use crate::macros::MACROS;
 use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO};
 use crate::noise::{pan_gains, Noise, NoiseOptions, PAN_CURVE};
@@ -2230,12 +2230,15 @@ impl BaseOf for VoiceBases<'_> {
     }
 }
 
-// the bases of the knobs of the LFOs in a block (one value each; per sample while one changes in it)
+// the bases of the knobs of the LFOs in a block (one value each; per sample while one changes in it), the LFOs (their
+// modes) at the rate of the voice
 struct LfoBases<'a> {
     one: &'a [f32],
     each: &'a [f32],
     changing: &'a [bool; LFOS * KNOBS],
     n: usize,
+    lfos: &'a [LfoGlobal],
+    rate: f64,
 }
 
 impl BaseOf for LfoBases<'_> {
@@ -2249,6 +2252,10 @@ impl BaseOf for LfoBases<'_> {
         } else {
             &self.one[j..j + 1]
         }
+    }
+
+    fn on_pass(&self, instance: usize, f: f64) -> bool {
+        self.lfos[instance].knobs(f / self.rate).mode == ENV
     }
 }
 
@@ -2584,6 +2591,8 @@ impl Voice {
                 each: &shared.scratch.lfo_bases,
                 changing: &changing,
                 n,
+                lfos: &shared.lfos,
+                rate,
             };
             let sources = Sources {
                 envelopes: &self.envelopes,

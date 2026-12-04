@@ -114,6 +114,14 @@ describe('midi targets', () => {
     });
   });
 
+  it('chooses the mode of an LFO among Retrig, Free and Env', () => {
+    const { target, lfos } = setup();
+    const mode = target<ChoiceTarget>('lfo2.mode');
+    expect(mode.options).toEqual(['Retrig', 'Free', 'Env']);
+    mode.set(2);
+    expect(lfos[0].$lfos.value.lfo2.mode).toBe('env');
+  });
+
   it('takes the ranges of the type of the filter, a knob it does not use in its default range', () => {
     const { target, filter } = setup();
     const res = target<KnobTarget>('filter.resonance');

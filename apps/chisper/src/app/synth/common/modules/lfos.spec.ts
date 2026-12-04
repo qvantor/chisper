@@ -3,7 +3,16 @@ import { divisionIndex, LFO_DEFAULTS, rateDivisions, TEMPO_DIVISIONS } from '@ch
 import { applySnapshot, getSnapshot } from '../../../app';
 import { createLfos, createSynthCore, createTransport } from '../../../../test-utils/models';
 import { voiceEvents } from '../../../../test-utils/voice-events';
-import { FREE, LFO_LEAD, LFO_STATE_INTERVAL, lfoTable, phaseAt, RETRIG } from '../lfo/lfo-curve';
+import {
+  ENV,
+  FREE,
+  LFO_LEAD,
+  LFO_STATE_INTERVAL,
+  lfoTable,
+  NO_LOOPBACK,
+  phaseAt,
+  RETRIG,
+} from '../lfo/lfo-curve';
 import { lfoDivision, rateStepsAt } from './lfos';
 
 // the wavetable oscillator loads its module asynchronously
@@ -65,7 +74,7 @@ describe('lfos', () => {
     expect(model.$lfos.value.lfo3.shape).toBe('square');
     applySnapshot({
       lfo: {
-        l1: { rate: 100, delay: 'x', smooth: 2, phase: 0, shape: 'noise', mode: 'env' },
+        l1: { rate: 100, delay: 'x', smooth: 2, phase: 0, shape: 'noise', mode: 'sync' },
         l2: null,
         l3: { points: [[0.1, 0, 0]] },
       },
@@ -94,6 +103,38 @@ describe('lfos', () => {
     expect(model.$lfos.value.lfo1).not.toHaveProperty('points');
   });
 
+  it('keeps the loopback point of env with its points: 0 too, none of no point, a shape chosen drops it', async () => {
+    const { model, actions } = await setup();
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [0.25, 1, 0],
+      [0.5, 0.3, 0],
+      [1, 0.8, 0],
+    ];
+    actions.setMode('lfo1', 'env');
+    actions.setPoints('lfo1', points, 0);
+    expect(model.$lfos.value.lfo1).toMatchObject({ mode: 'env', points, loop: 0 });
+    const snapshot = getSnapshot();
+    expect(snapshot['lfo']).toMatchObject({ l1: { mode: 'env', points, loop: 0 } });
+    applySnapshot({});
+    expect(model.$lfos.value.lfo1).toEqual(LFO_DEFAULTS);
+    applySnapshot(snapshot);
+    expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, mode: 'env', points, loop: 0 });
+    // a point that isn't one of them, a loop without points, one that is no index: none
+    actions.setPoints('lfo1', points, 4);
+    expect(model.$lfos.value.lfo1).not.toHaveProperty('loop');
+    applySnapshot({
+      lfo: { l1: { mode: 'env', loop: 1 }, l2: { points, loop: 1.5 }, l3: { points, loop: -1 } },
+    });
+    expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, mode: 'env' });
+    expect(model.$lfos.value.lfo2).toEqual({ ...LFO_DEFAULTS, points });
+    expect(model.$lfos.value.lfo3).toEqual({ ...LFO_DEFAULTS, points });
+    actions.setPoints('lfo1', points, 2);
+    expect(model.$lfos.value.lfo1.loop).toBe(2);
+    actions.setShape('lfo1', 'triangle');
+    expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, mode: 'env', shape: 'triangle' });
+  });
+
   it('sends the voices node every LFO at once with its table once it is ready', async () => {
     const { lfos } = await setup();
     const [first] = lfos();
@@ -120,6 +161,52 @@ describe('lfos', () => {
     expect(mode.lfos.every((wire) => !wire.table)).toBe(true);
     expect(shape.lfos[1].table).toEqual(lfoTable('saw-down'));
     expect(shape.lfos.filter((wire) => wire.table)).toHaveLength(1);
+  });
+
+  it('sends env with the table of its end and the x of its loopback point; a mode in or out of env a table', async () => {
+    const { actions, lfos, travel } = await setup();
+    travel(1);
+    expect(lfos()[0].lfos[0].loopback).toBe(NO_LOOPBACK);
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [0.25, 1, 0],
+      [0.5, 0.3, 0],
+      [1, 0.8, 0],
+    ];
+    actions.setPoints('lfo1', points);
+    actions.setMode('lfo2', 'env');
+    await interval();
+    let sent = lfos().length;
+    actions.setMode('lfo1', 'env');
+    await interval();
+    const [env] = lfos().slice(sent);
+    expect(env.lfos[0]).toMatchObject({ mode: ENV, loopback: NO_LOOPBACK });
+    // its table ends at the level of its end, 0.8 (a cycle's: back at the first one, 0)
+    const table = lfoTable('sine', points, undefined, true);
+    expect(env.lfos[0].table).toEqual(table);
+    expect(table.at(-1)).toBeCloseTo(0.8, 6);
+    expect(lfoTable('sine', points).at(-1)).toBe(0);
+    // a shape: its level at 1 (a saw up ends at its top)
+    expect(lfos().find((event) => event.lfos[1].mode === ENV)?.lfos[1].table).toEqual(
+      lfoTable('sine', undefined, undefined, true)
+    );
+    expect(lfoTable('saw-up', undefined, undefined, true).at(-1)).toBe(1);
+    sent = lfos().length;
+    actions.setPoints('lfo1', points, 2);
+    await interval();
+    const [looped] = lfos().slice(sent);
+    expect(looped.lfos[0].loopback).toBe(0.5);
+    expect(looped.lfos[0].table).toBeUndefined();
+    // a loop at the point at the end: none
+    sent = lfos().length;
+    actions.setPoints('lfo1', points, 3);
+    await interval();
+    expect(lfos().slice(sent)[0].lfos[0].loopback).toBe(NO_LOOPBACK);
+    sent = lfos().length;
+    actions.setMode('lfo1', 'free');
+    await interval();
+    const [free] = lfos().slice(sent);
+    expect(free.lfos[0]).toMatchObject({ mode: FREE, table: lfoTable('sine', points) });
   });
 
   it('a new period keeps the phase of the clock: an anchor at now + 10 ms there', async () => {

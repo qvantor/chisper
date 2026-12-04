@@ -3,11 +3,12 @@
 //! the counters (VoiceStats, the perf build); and the params and outputs of the block the wrapper copies in and out
 
 use crate::glided::glide_length;
-use crate::lfo::{frac, Anchor, LfoGlobal, LfoState, KNOBS, LFOS, TABLE};
+use crate::lfo::{LfoGlobal, LfoState, KNOBS, LFOS, STATE, TABLE};
 use crate::macros::{levels_of, Macros, MACROS};
 use crate::store::{FRAME_GUARD, MAX_LEVEL_LENGTH};
 use crate::sub::SubPhase;
 use alloc::{vec, vec::Vec};
+use dsp_core::finite;
 use jsmath::{ceil, max};
 
 /// the multiply-adds of mix builds a block may spend: the core builds a mix about twice as fast as the TS core did
@@ -208,9 +209,8 @@ impl Default for Shared {
     }
 }
 
-/// the values of a state of an LFO in the command buffer: mode, delay, rise, smooth, phase, the anchor (time,
-/// phase, period), a new table
-pub const LFO_STATE: usize = 9;
+/// the values of a state of an LFO in the command buffer (`lfo::STATE`)
+pub const LFO_STATE: usize = STATE;
 
 impl Shared {
     /// the levels of a new shape of LFO `lfo` (TABLE + 1, within 0..1), until a state takes them
@@ -231,25 +231,8 @@ impl Shared {
     /// the LFOs from `at` (seconds) on: LFO_STATE values each; `instantly`: there at once. A value that is not
     /// finite is 0, a period that is not one keeps the clock as it was
     pub fn set_lfos(&mut self, at: f64, instantly: bool, values: &[f64]) {
-        let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
         for (lfo, state) in values.chunks_exact(LFO_STATE).take(LFOS).enumerate() {
-            let period = state[7];
-            let anchor = (period.is_finite() && period > 0.0 && state[5].is_finite() && state[6].is_finite())
-                .then_some(Anchor {
-                    time: state[5],
-                    phase: state[6],
-                    period,
-                });
-            let state = LfoState {
-                mode: state[0] as u32,
-                delay: max(0.0, finite(state[1])),
-                rise: max(0.0, finite(state[2])),
-                smooth: max(0.0, finite(state[3])),
-                phase: frac(finite(state[4])),
-                anchor,
-                table: state[8] != 0.0,
-            };
-            self.lfos[lfo].set(finite(at), &state, instantly);
+            self.lfos[lfo].set(finite(at), &LfoState::from_values(state), instantly);
         }
         self.lfo_epoch = self.lfo_epoch.wrapping_add(1);
     }

@@ -570,7 +570,8 @@ const envSchema = z
 
 // the LFOs LFO 1–4: sources of the routes after the velocity, each a cycle of its shape repeated every `rate`
 // seconds (its period), per note: from the end of its Delay (retrig) or on a clock of its own all notes share
-// (free); its knobs are targets of the envelopes (lfo1.rate…), not of the LFOs
+// (free), or once from the end of its Delay (env); its knobs are targets of the envelopes (lfo1.rate…), not of the
+// LFOs
 export const LFOS = ['lfo1', 'lfo2', 'lfo3', 'lfo4'] as const;
 export type LfoId = (typeof LFOS)[number];
 // the key of each one in the preset: lfo: { l1, l2, l3, l4 }
@@ -578,8 +579,11 @@ export const LFO_KEYS: Record<LfoId, string> = { lfo1: 'l1', lfo2: 'l2', lfo3: '
 // the shapes a cycle of an LFO takes (levels 0..1, the left point is the level at its start), or points of its own
 export const LFO_SHAPES = ['sine', 'triangle', 'saw-up', 'saw-down', 'square'] as const;
 export type LfoShape = (typeof LFO_SHAPES)[number];
-// retrig: its phase starts with every note (at the end of its Delay), free: one phase of every note
-export const LFO_MODES = ['retrig', 'free'] as const;
+// retrig: its phase starts with every note (at the end of its Delay), free: one phase of every note, env: one pass
+// of its shape from every note (from Phase to the end of the cycle), then the level at its end held, or with a
+// loopback point (`loop`) the part from that point to the end again and again. Only grows (MIDI Learn chooses
+// among them in this order)
+export const LFO_MODES = ['retrig', 'free', 'env'] as const;
 export type LfoMode = (typeof LFO_MODES)[number];
 // seconds of the period: 10 ms (100 Hz) to 32 s; the knob goes by the frequency, right faster
 export const LFO_RATE_MIN = 0.01;
@@ -628,6 +632,14 @@ export type LfoPoint = [number, number, number];
 const startsAtZeroAscending = (points: LfoPoint[]) =>
   points[0][0] === 0 && points.every((point, i) => i === 0 || point[0] >= points[i - 1][0]);
 
+// the loopback point of env as the part of an LFO that has it: one of the points of its own (its index, 0 too) the
+// pass goes back to at the end; none, nothing, without them or out of them (not written: the presets without it keep
+// their hashes)
+export const lfoLoop = (points: readonly LfoPoint[] | undefined, loop: unknown): { loop?: number } =>
+  points && typeof loop === 'number' && Number.isInteger(loop) && loop >= 0 && loop < points.length
+    ? { loop }
+    : {};
+
 const lfoSchema = z
   .object({
     rate: range(LFO_RATE_MIN, LFO_RATE_MAX).default(LFO_DEFAULTS.rate),
@@ -650,6 +662,8 @@ const lfoSchema = z
       .max(LFO_POINTS_MAX)
       .refine(startsAtZeroAscending)
       .optional(),
+    // the loopback point of env (an index of `points`)
+    loop: intRange(0, LFO_POINTS_MAX - 1).optional(),
     bpm: z.boolean().default(LFO_DEFAULTS.bpm),
     div: intRange(0, DIVISION_MAX).default(LFO_DEFAULTS.div),
     trip: z.boolean().default(LFO_DEFAULTS.trip),
@@ -658,9 +672,10 @@ const lfoSchema = z
     delayDiv: intRange(0, DIVISION_MAX).default(LFO_DEFAULTS.delayDiv),
     riseDiv: intRange(0, DIVISION_MAX).default(LFO_DEFAULTS.riseDiv),
   })
-  // each division one of the steps of its knob (Rate by TRIP and DOT; no Off)
-  .transform((lfo) => ({
+  // each division one of the steps of its knob (Rate by TRIP and DOT; no Off); a loopback point of its points
+  .transform(({ loop, ...lfo }) => ({
     ...lfo,
+    ...lfoLoop(lfo.points, loop),
     div: divisionWithin(lfo.div, rateDivisions(lfo.trip, lfo.dot)),
     delayDiv: divisionWithin(lfo.delayDiv, TIME_DIVISIONS),
     riseDiv: divisionWithin(lfo.riseDiv, TIME_DIVISIONS),

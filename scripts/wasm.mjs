@@ -74,8 +74,10 @@ const CORES = [
   // own: pan_centre; one that moves, or off that way, in the mixes of the voices: mix_osc_panned, the pan of
   // mix_blend) and a voice at a gain of 0 (a side of a pan at its end) not rendered, its loops stepping its phase
   // alone (fixed_end, stepped_end: not inlined), mix_osc_panned in the lanes of doubles (one loop: a copy for each of
-  // a pan that moves and a width cost 0.5 KB more)
-  { crate: 'engine', name: 'engine', budget: 262900 },
+  // a pan that moves and a width cost 0.5 KB more); 264.3 KB with the Env of an LFO (lfo.rs of dsp-core, both
+  // halves: its pass counted at the points across the anchors of the clock, its end held or looped from a point,
+  // its Phase a place on the pass)
+  { crate: 'engine', name: 'engine', budget: 264400 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

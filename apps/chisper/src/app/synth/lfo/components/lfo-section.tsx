@@ -76,10 +76,17 @@ const KNOBS: Record<
   phase: {
     ...LFO_KNOB_DEFS.phase,
     formatValue: (phase) => `${Math.round(phase * 360)}°`,
-    // around the cycle: a route moves it past 360° to 0°
-    wrap: true,
   },
 };
+
+// the routes of Phase move it around the cycle (past 360° to 0°); in Env it is a place on the pass, as the cores take
+// it: 360° is 0, the routes within 0..1
+const PHASE_ON_PASS = (share: number) => share;
+const phaseTravel = (
+  env: boolean,
+  value: number
+): Pick<React.ComponentProps<typeof Handle>, 'wrap' | 'modTravel'> =>
+  env ? { modTravel: { position: value % 1, travel: PHASE_ON_PASS } } : { wrap: true };
 
 // in BPM Rate, Delay and Rise step through divisions (indexes into TEMPO_DIVISIONS): Rate right faster, by TRIP
 // and DOT, those of its steps at the tempo (`rateSteps`: as long as LFO_RATE_MIN at least), the times right longer
@@ -139,9 +146,21 @@ const LfoDivisionHandle = ({
 };
 
 // memoized: a drag of a point of the chart renders the section on every move, not its knobs. In BPM (`steps`) a time
-// knob is a division of them
+// knob is a division of them; Phase in Env (`env`) a place on the pass
 const LfoKnobHandle = React.memo(
-  ({ id, knob, value, steps }: { id: LfoId; knob: LfoKnob; value: number; steps?: number[] }) => {
+  ({
+    id,
+    knob,
+    value,
+    steps,
+    env,
+  }: {
+    id: LfoId;
+    knob: LfoKnob;
+    value: number;
+    steps?: number[];
+    env: boolean;
+  }) => {
     const [, { setLfoValue }] = useLfos();
     const modulation = useKnobModulation(`${id}.${knob}`);
     const rate = knob === 'rate';
@@ -153,6 +172,7 @@ const LfoKnobHandle = React.memo(
         value={rate ? 1 / value : value}
         defaultValue={rate ? 1 / LFO_DEFAULTS.rate : LFO_DEFAULTS[knob]}
         onChange={(next) => setLfoValue(id, knob, rate ? lfoPeriodOf(next) : next)}
+        {...(knob === 'phase' && phaseTravel(env, value))}
         {...modulation}
       />
     );
@@ -204,7 +224,8 @@ const acceptsLfo = (target: string) => !isLfoKnob(target);
 
 // LFO 1–4 right of ENV: their tabs (dragged onto a knob: a route), the cycle of the one shown with its points
 // (edited there: a shape of its own, Custom) and the dot of the last note, its shape (by category: lfo-shapes.ts)
-// and mode, the keys of the tempo on one plate (each with a tooltip): BPM (Rate, Delay and Rise in divisions of the
+// and mode (Env: a pass from the note, a right click on a point of the chart loops from it), the keys of the tempo
+// on one plate (each with a tooltip): BPM (Rate, Delay and Rise in divisions of the
 // tempo), the anchor (HOST: a free one on the beats of the transport, dimmed in Retrig, where it changes nothing),
 // the triplets and the dotted ones of Rate in BPM; Rate, Delay, Rise, Smooth and Phase (targets of the envelopes and
 // the velocity)
@@ -230,7 +251,7 @@ export const LfoSection = () => {
       name={<SourceTabs label='LFOs' sources={LFOS} shown={id} onSelect={select} accepts={acceptsLfo} />}
     >
       <Root>
-        <LfoChart id={id} lfo={lfo} onPointsChange={(points) => setPoints(id, points)} />
+        <LfoChart id={id} lfo={lfo} onPointsChange={(points, loop) => setPoints(id, points, loop)} />
         <Row>
           <Select
             value={shape}
@@ -263,7 +284,16 @@ export const LfoSection = () => {
                   ? lfoDivision(lfo, tempo)
                   : lfo[DIVISION_KEYS[knob]]
                 : lfo[knob];
-            return <LfoKnobHandle key={knob} id={id} knob={knob} value={value} steps={steps} />;
+            return (
+              <LfoKnobHandle
+                key={knob}
+                id={id}
+                knob={knob}
+                value={value}
+                steps={steps}
+                env={knob === 'phase' && lfo.mode === 'env'}
+              />
+            );
           })}
         </Knobs>
       </Root>

@@ -1,6 +1,6 @@
-import { MACROS } from '../chain/chain-params';
+import { LFO_STATE, MACROS } from '../chain/chain-params';
 import type { EnvelopeParams } from '../envelope/envelope-curve';
-import { LFO_TABLE_SIZE, LfosState } from '../lfo/lfo-curve';
+import { LFO_TABLE_SIZE, LfosState, lfoStateValues } from '../lfo/lfo-curve';
 import { CoreExports, createView } from '../wasm/wasm-core';
 import type {
   BuilderPortMessage,
@@ -137,8 +137,6 @@ export const VOICE_PARAM_ORDER: readonly VoiceParam[] = [
 const NO_ROUTE = 255;
 // the scales of the params in the core (LINEAR, LOG, POW of modulation.rs)
 const ROUTE_SCALES = ['linear', 'log', 'pow'];
-// the values of a state of an LFO in the command buffer (LFO_STATE of shared.rs)
-const LFO_STATE = 9;
 // the types of the filter by their index in the core (VOICE_FILTER_TYPES: FILTER_TYPES of the preset schema)
 const filterIndex = (type: VoiceFilterType) => VOICE_FILTER_TYPES.indexOf(type);
 
@@ -377,12 +375,7 @@ export const createVoiceSharedWasm = (scope: OscScope) => {
         scope.exports.osc_shared_lfo_table(handle, lfo);
       });
       const command = scope.command();
-      lfos.forEach(({ mode, delay, rise, smooth, phase, anchor, table }, lfo) =>
-        command.set(
-          [mode, delay, rise, smooth, phase, anchor.time, anchor.phase, anchor.period, table ? 1 : 0],
-          lfo * LFO_STATE
-        )
-      );
+      lfos.forEach((wire, lfo) => command.set(lfoStateValues(wire), lfo * LFO_STATE));
       scope.exports.osc_shared_lfos(handle, at, instantly ? 1 : 0);
     },
     // the levels of the macros of its voices from frame `at` on (0: the next block; null: that macro as it is;

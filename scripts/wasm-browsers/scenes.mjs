@@ -103,7 +103,7 @@ const noiseSample = (seed, seconds, channels = 1) =>
     })
   );
 // the LFOs of a scene: at once, the shapes as tables of 2049 levels (lfoTable of the app, built in Node: the page
-// gets their bits)
+// gets their bits; `points` of its own before the shape, in Env, mode 2, the last level the end of the cycle)
 const lfo = (shape, change = {}) => ({
   mode: 0,
   delay: 0,
@@ -345,6 +345,39 @@ const OSC_SCENES = [
           { source: 5, param: 'gain1', amount: 0.6, min: 0, max: 1, bipolar: true },
           { source: 6, param: 'cutoff', amount: 2, min: 20, max: 16000, scale: 'log' },
           { source: 1, param: 'lfo1.rate', amount: 1.5, min: 1 / 32, max: 100, scale: 'log' },
+        ],
+      }),
+    ],
+  }),
+  // LFOs in Env (lfo.rs: one pass of the shape from the note, its cycles counted at the points, then its end held as
+  // the pass left it, or the part from the loopback point on again and again): a pass on the wave, one of points of
+  // its own with a loopback on the gain, one late, rising and smoothed on the cutoff
+  oscScene('wavetable, LFOs in Env: a pass held, a loop', {
+    frames: OSC_RATE / 2,
+    tables: { a: [saw(2048, 200), saw(1024, 300, 0.7), saw(2048, 50)] },
+    lfos: [
+      lfo('saw-up', { mode: 2 }),
+      lfo('sine', {
+        mode: 2,
+        loopback: 0.5,
+        points: [
+          [0, 0, 0],
+          [0.25, 1, 2],
+          [0.5, 0.3, 0],
+          [1, 0.8, -1],
+        ],
+        anchor: { time: 0, phase: 0, period: 0.07 },
+      }),
+      lfo('triangle', { mode: 2, delay: 0.02, rise: 0.05, smooth: 0.01, phase: 0.25 }),
+      lfo('saw-down'),
+    ],
+    voices: [
+      note([{ table: 'a', unison: 3, phase: 0, phaseRand: 0 }, null], { frequency: 220, spread1: 12 }, [], {
+        filter: { type: 'lowpass', cutoff: 1500, resonance: 4, gain: 0 },
+        routes: [
+          { source: 4, param: 'position1', amount: 1, min: 0, max: 1 },
+          { source: 5, param: 'gain1', amount: 0.6, min: 0, max: 1, bipolar: true },
+          { source: 6, param: 'cutoff', amount: 2, min: 20, max: 16000, scale: 'log' },
         ],
       }),
     ],
@@ -885,7 +918,10 @@ export const sceneLfos = async (scene) => {
   return {
     at: 0,
     instantly: true,
-    lfos: scene.lfos.map(({ shape, ...wire }) => ({ ...wire, table: Array.from(dsp.lfoTable(shape)) })),
+    lfos: scene.lfos.map(({ shape, points, ...wire }) => ({
+      ...wire,
+      table: Array.from(dsp.lfoTable(shape, points, undefined, wire.mode === 2)),
+    })),
   };
 };
 

@@ -184,12 +184,19 @@ Every shape is a line through points, and you can edit any of them; the select t
 - **Move a point:** drag it. It stays between its neighbours; drop it onto a neighbour for a hard step.
 - **Remove a point:** double-click it. The first point can't be removed, and a shape keeps at least two.
 - **Bend a segment:** drag the point in its middle up or down; double-click it to make it straight again.
+- **Set the loop point** (in **Env** only): right-click a point (on a touch screen, hold it); a ring marks it. After
+  the first pass the LFO repeats the part from that point to the end of the cycle, shaded on the chart, for as long as
+  the note sounds. Right-click it again to remove it. The point at the very end of the cycle can't be one: dragged
+  there, it stops being the loop point.
 - Up to 64 points.
 
 ### Mode and knobs
 
 - **Retrig** (the default): every note starts the shape from the beginning, after its **Delay**.
 - **Free**: the LFO runs on its own and all notes share it.
+- **Env**: every note plays the shape once, like an envelope: after its **Delay**, from **Phase** to the end of the
+  cycle, then it stays at the level where the shape ends. If **Rise** hasn't finished by then, it stays where the
+  fade-in got to. A new note starts it again. With a loop point it repeats a part of the shape instead of stopping.
 
 | Knob | Range | Default | What it does |
 |---|---|---|---|

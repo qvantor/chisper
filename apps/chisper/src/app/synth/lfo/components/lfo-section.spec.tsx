@@ -18,7 +18,7 @@ import { SynthCoreContext } from '../../common/modules/synth-core';
 import { TransportContext } from '../../common/modules/transport';
 import { FilterContext } from '../../filter/modules';
 import { LFO_STATE_INTERVAL } from '../../common/lfo/lfo-curve';
-import { shapeOptionOf } from '../lfo-shapes';
+import { shapeOptionOf, shapePoints } from '../lfo-shapes';
 import { LfoSection } from './lfo-section';
 
 // the knobs are inspected by their props
@@ -144,6 +144,23 @@ describe('LfoSection', () => {
     expect(knob('Smooth')).toMatchObject({ min: 0, max: 0.5, mode: 'pow' });
     expect(knob('Phase')).toMatchObject({ min: 0, max: 1, wrap: true });
     expect(knob('Phase').formatValue?.(0.25)).toBe('90°');
+  });
+
+  it('in Env Phase is a place on the pass, as the cores take it: its routes within 0..1, 360° the start', () => {
+    const { lfos, knob } = setup();
+    act(() => lfos[1].setLfoValue('lfo1', 'phase', 0.9));
+    expect(knob('Phase')).toMatchObject({ value: 0.9, wrap: true });
+    expect(knob('Phase').modTravel).toBeUndefined();
+    act(() => lfos[1].setMode('lfo1', 'env'));
+    // (with a travel the routes are clamped to it, not around the cycle: past 1 the pass is over)
+    expect(knob('Phase')).toMatchObject({ value: 0.9, modTravel: { position: 0.9 } });
+    expect(knob('Phase').wrap).toBeUndefined();
+    expect(knob('Phase').modTravel?.travel(1.1)).toBe(1.1);
+    act(() => lfos[1].setLfoValue('lfo1', 'phase', 1));
+    expect(knob('Phase')).toMatchObject({ value: 1, modTravel: { position: 0 } });
+    act(() => lfos[1].setMode('lfo1', 'retrig'));
+    expect(knob('Phase')).toMatchObject({ value: 1, wrap: true });
+    expect(knob('Phase').modTravel).toBeUndefined();
   });
 
   it('switches BPM, HOST only in Free, TRIP and DOT only in BPM', () => {
@@ -279,6 +296,25 @@ describe('LfoSection', () => {
     fireEvent.change(shape, { target: { value: 'square' } });
     fireEvent.change(mode, { target: { value: 'free' } });
     expect(lfos[0].$lfos.value.lfo1).toMatchObject({ shape: 'square', mode: 'free' });
+    expect(
+      within(mode)
+        .getAllByRole('option')
+        .map((option) => option.textContent)
+    ).toEqual(['Retrig', 'Free', 'Env']);
+    fireEvent.change(mode, { target: { value: 'env' } });
+    expect(lfos[0].$lfos.value.lfo1).toMatchObject({ mode: 'env' });
+  });
+
+  it('in env a right click on a point of the chart makes it the loopback point, the shape points of its own', () => {
+    const { lfos } = setup();
+    act(() => lfos[1].setMode('lfo1', 'env'));
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 3' }));
+    expect(lfos[0].$lfos.value.lfo1).toMatchObject({ mode: 'env', points: shapePoints('sine'), loop: 2 });
+    expect(screen.getByTestId('lfo-loop')).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')[0]).toHaveValue('custom');
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 3, loopback' }));
+    expect(lfos[0].$lfos.value.lfo1).not.toHaveProperty('loop');
+    expect(screen.queryByTestId('lfo-loop')).toBeNull();
   });
 
   it('lists the shapes by category: one of Sidechain, Rhythm or Steps sets its points, a basic one drops them', () => {

@@ -198,12 +198,20 @@ a decir *Custom*.
 - **Quitar un punto:** haz doble clic en él. El primer punto no se puede quitar, y una forma conserva al menos dos.
 - **Curvar un tramo:** arrastra hacia arriba o hacia abajo el punto de su centro; con un doble clic vuelve a quedar
   recto.
+- **Poner el punto de loop** (solo en **Env**): haz clic derecho en un punto (en una pantalla táctil, mantenlo
+  pulsado); un anillo lo marca. Después de la primera pasada, el LFO repite la parte que va de ese punto al final del
+  ciclo, sombreada en el gráfico, mientras suena la nota. Haz clic derecho otra vez para quitarlo. El punto del final
+  mismo del ciclo no puede serlo: si lo arrastras hasta ahí, deja de ser el punto de loop.
 - Hasta 64 puntos.
 
 ### Modo y perillas
 
 - **Retrig** (por defecto): cada nota arranca la forma desde el principio, después de su **Delay**.
 - **Free**: el LFO va por su cuenta y todas las notas lo comparten.
+- **Env**: cada nota toca la forma una sola vez, como una envolvente: después de su **Delay**, desde **Phase** hasta
+  el final del ciclo, y luego se queda en el nivel en que termina la forma. Si **Rise** aún no ha terminado para
+  entonces, se queda donde llegó el fundido. Una nota nueva la vuelve a empezar. Con un punto de loop, el LFO repite
+  una parte de la forma en lugar de detenerse.
 
 | Perilla | Rango | Por defecto | Qué hace |
 |---|---|---|---|

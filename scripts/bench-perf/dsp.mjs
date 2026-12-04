@@ -176,8 +176,8 @@ const TABLE_256 = { frames: 256, harmonics: [1], lengths: [8], offsets: [0], len
 const CHUNK = new Float32Array(262144);
 
 // the LFOs of a shared or a node: sines of `period` seconds, retrig, at once with their tables (the lfoTable of the
-// app of `dsp`)
-export const lfoStateOf = (dsp, period) => ({
+// app of `dsp`); `change` other knobs of each (`mode` 2: Env, its table ends at the end of the cycle)
+export const lfoStateOf = (dsp, period, change = {}) => ({
   at: 0,
   instantly: true,
   lfos: [0, 1, 2, 3].map(() => ({
@@ -187,7 +187,8 @@ export const lfoStateOf = (dsp, period) => ({
     smooth: 0,
     phase: 0,
     anchor: { time: 0, phase: 0, period },
-    table: dsp.lfoTable('sine'),
+    ...change,
+    table: dsp.lfoTable('sine', undefined, undefined, change.mode === 2),
   })),
 });
 
@@ -485,7 +486,7 @@ const createCases = (dsp) => {
   const gliding = (frameAt) => glideBlocks[(frameAt / BLOCK) % glideBlocks.length];
   // the LFOs of a shared or a node: sines of `period` seconds, retrig, at once with their tables (a tree before
   // them: none)
-  const lfoState = (period) => lfoStateOf(dsp, period);
+  const lfoState = (period, change) => lfoStateOf(dsp, period, change);
   // a u8 voice LFO 1 moves a param of (a sine of 0.5 s on its position: the direct path, a frame at a time; on its
   // gain: the gain per sample, the voice on its mix tables; a vibrato of 5 Hz on its Fine: the pitch moves all
   // along, at 220 Hz over the flat of a level, `crossfade` over the middle of a crossfade)
@@ -589,7 +590,7 @@ const createCases = (dsp) => {
         if (block % ATTACK === 0) {
           voices?.free();
           voices = dsp.createVoiceScopeWasm(oscScope, RATE, wasmStore, shared);
-          shared.setLfos(lfoState(moves?.period ?? 0.25));
+          shared.setLfos(lfoState(moves?.period ?? 0.25, moves?.lfo));
           voices.apply(
             notes.map((params, voice) => ({
               kind: 'on',
@@ -632,6 +633,11 @@ const createCases = (dsp) => {
     routes: [{ source: 4, param: 'resonance', amount: 100, min: 0, max: 100 }],
     period: 0.01,
   };
+  // LFO 1 in Env on the cutoff (±1 octave): one pass of 50 ms from the chord, then its end held for the rest of the
+  // ATTACK blocks (107 ms) until it is struck again: a held one is a constant (lfo.rs `held`), its blocks flat, the
+  // coefficients of the voices at rest. Against a tree without Env the LFO is Retrig all along: the shift is what
+  // the held part saves
+  const ENV_PASS = { envelopes: scopeOptions.envelopes, period: 0.05, lfo: { mode: 2 } };
   const resFast = (type) => ({ type, cutoff: 1000, resonance: 12, gain: 0, drive: 0, variation: 0 });
   // LFO 1 of 100 Hz on the cutoff, ±1 octave: a line of about half an octave a span, over FINE (its saturating
   // sections worked out at every sample: the fine loops; a voice alone: `fine_line`)
@@ -1125,6 +1131,7 @@ const createCases = (dsp) => {
         }),
         'scope chord lfo cutoff, no filter': scopeChordLfoOf(false, true),
         'scope chord filter': scopeChordLfoOf(true, false),
+        'scope chord lfo env cutoff': scopeChordLfoOf(true, true, undefined, ENV_PASS),
         // the model types of the filter (a tree that has them): Low 12 next to the lowpass it replaces, Low 24, Ladder
         // 24 with Drive and FAT; at rest and under the LFO (their design every 32 samples). Low 12 at Res 60: its
         // resonance saturates, four voices in one loop at rest (`interleaves` of filter.rs)

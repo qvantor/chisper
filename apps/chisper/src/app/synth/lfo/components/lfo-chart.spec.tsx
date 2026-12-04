@@ -1,15 +1,16 @@
 import React from 'react';
 import { BehaviorSubject } from 'rxjs';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { drawn, withElementSize } from '@chisper/ui-kit/test-utils';
 import { NOTE_DOT_COLOR } from '@chisper/ui-kit';
 import { createLfos, createModulation, createSynthCore } from '../../../../test-utils/models';
-import { LfoContext } from '../../common/modules/lfos';
+import { LfoContext, LfoParams } from '../../common/modules/lfos';
 import { ModulationContext } from '../../common/modules/modulation';
 import { SynthContext, SynthModule } from '../../common/modules/synth';
 import { SynthCoreContext } from '../../common/modules/synth-core';
 import type { FxNote } from '../../fx/effects/fx-modulation';
 import { noteLfosOf } from '../../modulation/note-lfos';
+import { shapePoints } from '../lfo-shapes';
 import { LfoChart } from './lfo-chart';
 
 const RATE = 48000;
@@ -18,7 +19,7 @@ const [WIDTH, HEIGHT] = [300, 52];
 
 // the chart of LFO 1 with the models it reads: the routes, the LFOs, the last note of the synth and its voices, the
 // clock of a core (moved by the spec)
-const setup = () => {
+const setup = (change: Partial<LfoParams> = {}) => {
   const modulation = createModulation();
   const lfos = createLfos(createSynthCore());
   const $fxNote = new BehaviorSubject<FxNote | null>(null);
@@ -34,7 +35,11 @@ const setup = () => {
       <SynthContext.Provider value={synth}>
         <LfoContext.Provider value={lfos}>
           <ModulationContext.Provider value={modulation}>
-            <LfoChart id='lfo1' lfo={lfos[0].$lfos.value.lfo1} onPointsChange={onPointsChange} />
+            <LfoChart
+              id='lfo1'
+              lfo={{ ...lfos[0].$lfos.value.lfo1, ...change }}
+              onPointsChange={onPointsChange}
+            />
           </ModulationContext.Provider>
         </LfoContext.Provider>
       </SynthContext.Provider>
@@ -97,12 +102,46 @@ describe('LfoChart', () => {
     pointer('pointerdown', points[1], [75, 26]);
     pointer('pointermove', document, [75, 0]);
     pointer('pointerup', document, [75, 0]);
-    expect(onPointsChange).toHaveBeenCalledWith([
-      [0, 0, -1.7],
-      [0.25, 1, 1.7],
-      [0.5, 1, -1.7],
-      [0.75, 0.5, 1.7],
-    ]);
+    expect(onPointsChange).toHaveBeenCalledWith(
+      [
+        [0, 0, -1.7],
+        [0.25, 1, 1.7],
+        [0.5, 1, -1.7],
+        [0.75, 0.5, 1.7],
+      ],
+      undefined
+    );
+  });
+
+  it('in env shades the part its loopback point loops: from the point to the end of the cycle', () => {
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [0.25, 1, 0],
+      [0.5, 0.3, 0],
+      [1, 0.8, 0],
+    ];
+    setup({ mode: 'env', points, loop: 2 });
+    const rect = screen.getByTestId('lfo-loop').querySelector('rect');
+    expect([rect?.getAttribute('x'), rect?.getAttribute('width')]).toEqual(['150', '150']);
+    expect(screen.getByRole('button', { name: 'Point 3, loopback' })).toBeInTheDocument();
+  });
+
+  it('shades nothing out of env, nor without a loopback point', () => {
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [0.5, 1, 0],
+    ];
+    setup({ mode: 'retrig', points, loop: 1 });
+    expect(screen.queryByTestId('lfo-loop')).toBeNull();
+    expect(
+      screen.getAllByRole('button', { name: /^Point/ }).map((point) => point.getAttribute('aria-label'))
+    ).toEqual(['Point 1', 'Point 2']);
+  });
+
+  it('a right click on a point of a shape in env makes the shape points of its own and the point their loopback', () => {
+    const { onPointsChange } = setup({ mode: 'env' });
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 2' }));
+    expect(onPointsChange).toHaveBeenCalledWith(shapePoints('sine'), 1);
   });
 
   it('paints the dot of the last note on its cycle while a route reads the LFO and voices sound', () => {

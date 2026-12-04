@@ -64,8 +64,11 @@
 //   each type of Normal by the cutoff and the resonance (those of the filter of a voice, more droop), a fresh one, Pan
 //   (the cutoff of each channel), the laws of the mix and the level, Drive, FAT, the ring of a resonance, a route of a
 //   macro on the cutoff (`fxfilter-routes`), LFO 1 on the cutoff (`fxfilter-lfo`)
+// - lfo-env.json: LFO 1 in Envelope (one pass of its shape from the note) on the level of a sine of ours, its level
+//   every 5 ms: by its shape, Phase, Delay and Rise, Smooth, a note released, a new note of mono (legato or not), in
+//   BPM, a loopback point (and one in Trig), a Rise longer than the pass
 // Its knobs are 0..1: the times are 32 s · v⁵, the sustain v² (-12 dB at 0.5), the voices 1 + 15v.
-// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo`
+// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo,lfo-env`
 // renders some of them
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -168,7 +171,7 @@ const FLAT = { 'A Rand Phase': 0, 'A Phase': 0, 'Env 1 Attack': 0, 'Env 1 Sustai
 // in a file of its own
 const stateOf = (name, oscs, slots) => {
   const state = join(work, `state-${name}.bin`);
-  writeFileSync(state, editedState(init, oscs, slots));
+  writeFileSync(state, editedState(init, oscs, { slots }));
   return state;
 };
 // a table of ours (frames of 2048 samples, its mark) written into User of the tables of the Audio Unit, and the
@@ -193,6 +196,14 @@ const sines = (count) => Array.from({ length: count }, (_, j) => sine(j + 1));
 const median = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[sorted.length >> 1];
+};
+// the median of left / reference over `length` samples from `start` where the reference is louder than `floor`
+// (NaN: nowhere)
+const loudRatio = (left, reference, start, length, floor) => {
+  const ratios = [];
+  for (let i = start; i < start + length; i++)
+    if (Math.abs(reference[i]) > floor) ratios.push(left[i] / reference[i]);
+  return ratios.length ? median(ratios) : NaN;
 };
 
 // the magnitude spectrum of 2^18 samples from 0.2 s (Hann), the amplitude of a sine at its peak
@@ -313,10 +324,7 @@ if (runs('envelopes')) {
   const levels = (left, from, seconds) =>
     Array.from({ length: Math.round(seconds * 100) + 1 }, (_, k) => {
       const start = Math.round((from + k / 100) * RATE);
-      const ratios = [];
-      for (let i = start; i < start + 480; i++)
-        if (Math.abs(reference[i]) > 0.3 * loudest) ratios.push(left[i] / reference[i]);
-      return Number(median(ratios).toFixed(5));
+      return Number(loudRatio(left, reference, start, 480, 0.3 * loudest).toFixed(5));
     });
   const curves = {};
   for (const curve of [0.25, 0.5, 0.666, 0.75]) {
@@ -1343,12 +1351,14 @@ if (runs('noise')) {
     const state = join(work, `state-noise-${name}.bin`);
     writeFileSync(
       state,
-      editedState(init, [], [], {
-        path: `User/chisper-test-${name}.wav`,
-        frames: channels[0].length,
-        channels: channels.length,
-        rate: 44100,
-        params,
+      editedState(init, [], {
+        noise: {
+          path: `User/chisper-test-${name}.wav`,
+          frames: channels[0].length,
+          channels: channels.length,
+          rate: 44100,
+          params,
+        },
       })
     );
     return state;
@@ -1964,7 +1974,7 @@ const rackStand = (tag, rate = RACK_RATE, valid = () => true) => {
     const name = `${tag}-${renders++}`;
     const state = join(work, `state-${name}.bin`);
     const { slots = [], params = {}, ...rest } = more ?? {};
-    writeFileSync(state, editedState(init, [], slots, sample, fx && [fx]));
+    writeFileSync(state, editedState(init, [], { slots, noise: sample, fx: fx && [fx] }));
     const seconds = sample.frames / R + 0.3;
     const once = async (attempt) => {
       for (let again = 0; ; again++) {
@@ -4721,5 +4731,175 @@ if (runs('fxfilter-lfo')) {
     console.log('dsp/measurements: fxfilter lfo', JSON.stringify(result.lfo));
   } finally {
     stand.remove();
+  }
+}
+
+// --- lfo-env ---
+// LFO 1 in Envelope (one pass of its shape from the note, kParamMode of its plain params) and its loopback point
+// (`loop`: after the pass it goes back to that point of its curve): LFO 1 routed to A Level (a mod slot, 100 % from
+// the knob at 0) of a sine of ours at C4; the level of the LFO every `window` samples from the note on: the median of
+// the render over a render at A Level 1 without the route (the same notes) where that one is loud, as a level of the
+// LFO by a calibration (LFO 1 in Trig on a ramp from 0 to 1 over its first cycle: the gain of each window at the
+// share of the cycle at its middle). Into lfo-env.json
+if (runs('lfo-env')) {
+  const name = 'lfo-env-sine';
+  const file = join(tables(), 'User', `chisper-test-${name}.wav`);
+  writeTable(file, [sine()], '00000000');
+  written.push(file);
+  const oscs = [{ path: `User/chisper-test-${name}.wav`, frames: 1 }];
+  const ON = 0.1;
+  const W = 240;
+  const LEVEL = { source: 6, osc: 0, param: 1, name: 'kParamVolume', amount: 100 };
+  // [x, level, curveVals]: 0.5 a line
+  const RAMP = [
+    [0, 0, 0.5],
+    [1, 1, 0.5],
+  ];
+  const FALL = [
+    [0, 1, 0.5],
+    [1, 0, 0.5],
+  ];
+  const LOOPED = [
+    [0, 0, 0.5],
+    [0.25, 1, 0.5],
+    [0.5, 0.3, 0.5],
+    [1, 0.8, 0.5],
+  ];
+  const HZ = { kParamBeatSync: 0, kParamRate: 1 };
+  const ENV = { ...HZ, kParamMode: 'Envelope' };
+  const note = (on = ON, off = 3) => [{ note: 60, on, off }];
+  const MONO = [
+    { note: 60, on: ON, off: 3 },
+    { note: 64, on: 1.5, off: 3 },
+  ];
+  // name: the plain params of LFO 1, its points (none: the default triangle) and loopback, the notes, the params of
+  // the job, its length (s)
+  const SCENES = {
+    calibration: { params: HZ, points: RAMP },
+    up: { params: ENV, points: RAMP },
+    down: { params: ENV, points: FALL },
+    triangle: { params: ENV },
+    'up-phase90': { params: { ...ENV, kParamPhase: 90 }, points: RAMP },
+    'up-phase180': { params: { ...ENV, kParamPhase: 180 }, points: RAMP },
+    'up-delay-rise': { params: { ...ENV, kParamDelay: 0.3, kParamRise: 0.3 }, points: RAMP },
+    // a Rise longer than the pass (1 s): whether it rises on to the end level after the pass
+    'up-rise-long': { params: { ...ENV, kParamRise: 2 }, points: RAMP },
+    'down-rise-long': { params: { ...ENV, kParamRise: 2 }, points: FALL },
+    'up-smooth': { params: { ...ENV, kParamSmooth: 75 }, points: FALL },
+    'up-released': { params: ENV, points: RAMP, notes: note(ON, 0.5), job: { 'Env 1 Release': 0.6 } },
+    'mono-retrig': { params: ENV, points: RAMP, notes: MONO, job: { 'Mono Toggle': 1, Legato: 0 } },
+    'mono-legato': { params: ENV, points: RAMP, notes: MONO, job: { 'Mono Toggle': 1, Legato: 1 } },
+    // 1/4 at 120 BPM (kParamRate 100 v⁴ in BPM: 1/4 over 0.49..0.56 of v)
+    bpm: { params: { ...ENV, kParamBeatSync: 1, kParamRate: 100 * 0.52 ** 4 }, points: RAMP },
+    loop1: { params: ENV, points: LOOPED, loop: 1, seconds: 4 },
+    loop2: { params: ENV, points: LOOPED, loop: 2, seconds: 4 },
+    'loop-trig': { params: HZ, points: LOOPED, loop: 1, seconds: 4 },
+  };
+  const stateWith = (key, lfo) => {
+    const state = join(work, `state-lfo-env-${key}.bin`);
+    writeFileSync(state, editedState(init, oscs, lfo ? { slots: [LEVEL], lfos: [lfo] } : {}));
+    return state;
+  };
+  const play = (key, state, level, { notes, job, seconds }) =>
+    hostRender(`lfo-env-${key}`, {
+      seconds,
+      state,
+      params: { ...FLAT, 'A Level': level, ...job },
+      notes,
+    });
+  // two renders in a row that agree (now and then one is of another state)
+  const agreed = (key, render) =>
+    untilAgree(
+      key,
+      (attempt) => render(`${key}-${attempt}`),
+      ([a], [b]) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]) < 1e-4),
+      true
+    );
+  try {
+    const plain = stateWith('plain', null);
+    const references = new Map();
+    // the render without the route of the same notes and job (one each)
+    const referenceOf = (scene) => {
+      const key = JSON.stringify([scene.notes, scene.job, scene.seconds]);
+      if (!references.has(key)) {
+        const id = `ref-${references.size}`;
+        references.set(
+          key,
+          agreed(id, (job) => play(job, plain, 1, scene))
+        );
+      }
+      return references.get(key);
+    };
+    // (the notes, the params of the job and the length of a scene by default)
+    const entries = Object.entries(SCENES).map(([key, scene]) => [
+      key,
+      { notes: note(), job: {}, seconds: 3, ...scene },
+    ]);
+    const renders = await Promise.all(
+      entries.map(async ([key, scene]) => {
+        const state = stateWith(key, {
+          index: 0,
+          params: scene.params,
+          points: scene.points,
+          loop: scene.loop,
+        });
+        const [[left], [reference]] = await Promise.all([
+          agreed(key, (job) => play(job, state, 0, scene)),
+          referenceOf(scene),
+        ]);
+        return [left, reference];
+      })
+    );
+    // the gain of each window from the note on
+    const gains = ([left, reference], seconds) => {
+      const start = Math.round(ON * RATE);
+      let loudest = 0;
+      for (let i = start; i < start + RATE / 2; i++) loudest = Math.max(loudest, Math.abs(reference[i]));
+      const count = Math.floor(((seconds - ON - 0.02) * RATE) / W);
+      return Array.from({ length: count }, (_, k) =>
+        loudRatio(left, reference, start + k * W, W, 0.3 * loudest)
+      );
+    };
+    // the calibration: the gain of the windows of the first cycle of the ramp by the level at their middles
+    const calibration = gains(renders[0], 3)
+      .map((gain, k) => [gain, ((k + 0.5) * W) / RATE])
+      .filter(([, level]) => level < 1)
+      .sort(([a], [b]) => a - b);
+    const levelOf = (gain) => {
+      if (!(gain > calibration[0][0])) return 0;
+      for (let j = 1; j < calibration.length; j++) {
+        const [g1, l1] = calibration[j];
+        if (gain <= g1) {
+          const [g0, l0] = calibration[j - 1];
+          return l0 + ((l1 - l0) * (gain - g0)) / (g1 - g0);
+        }
+      }
+      return 1;
+    };
+    const scenes = Object.fromEntries(
+      entries.map(([key, scene], index) => [
+        key,
+        {
+          params: scene.params,
+          points: scene.points ?? null,
+          loop: scene.loop ?? null,
+          notes: scene.notes,
+          job: scene.job,
+          levels: gains(renders[index], scene.seconds).map((gain) => round(levelOf(gain), 4)),
+        },
+      ])
+    );
+    const about =
+      'LFO 1 of the init patch of the Audio Unit in Envelope (kParamMode) and Trig, routed to A Level (100 % from 0) of a sine of ours at C4, ENV 1 open: `scenes` each with the plain params of LFO 1 (kParamRate Hz, or 100 v⁴ in BPM at 120; kParamPhase degrees, kParamDelay and kParamRise s, kParamSmooth %), its points [x, level, curveVals] (null: its default triangle), its loopback point (an index of the points), the notes [note, on, off] (s), the params of the job, `levels`: the level of the LFO (0..1) every `window` samples at `rate` from the note on at `on` s (the median of the render over one at A Level 1 without the route where that one is loud, by the calibration of the scene `calibration`: Trig on the ramp, its first cycle); scripts/renders/run.mjs --only=lfo-env';
+    const lines = Object.entries(scenes).map(
+      ([key, scene]) => `  ${JSON.stringify(key)}: ${JSON.stringify(scene)}`
+    );
+    writeFileSync(
+      join(out, 'lfo-env.json'),
+      `{\n "about": ${JSON.stringify(about)},\n "rate": ${RATE},\n "window": ${W},\n "on": ${ON},\n "scenes": {\n${lines.join(',\n')}\n }\n}\n`
+    );
+    console.log('dsp/measurements: lfo-env', Object.keys(scenes).join(' '));
+  } finally {
+    removeTables();
   }
 }

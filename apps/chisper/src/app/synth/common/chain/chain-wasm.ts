@@ -1,4 +1,4 @@
-import type { LfosState } from '../lfo/lfo-curve';
+import { LfosState, lfoStateValues } from '../lfo/lfo-curve';
 import { UnitExports } from '../wasm/stereo-core';
 import { createView } from '../wasm/wasm-core';
 import {
@@ -183,12 +183,7 @@ export const createChainWasm = (
         exports.chain_lfo_table(handle, lfo);
       });
       const buffer = scratch(lfos.length * LFO_STATE);
-      lfos.forEach(({ mode, delay, rise, smooth, phase, anchor, table }, lfo) =>
-        buffer.set(
-          [mode, delay, rise, smooth, phase, anchor.time, anchor.phase, anchor.period, table ? 1 : 0],
-          lfo * LFO_STATE
-        )
-      );
+      lfos.forEach((wire, lfo) => buffer.set(lfoStateValues(wire), lfo * LFO_STATE));
       exports.chain_lfos(handle, at, instantly ? 1 : 0);
     },
     // a block at `frame` of the context: the inputs into the memory of the core, the block rendered, the outputs

@@ -18,6 +18,7 @@ import {
   LFO_SMOOTH_MAX,
   LfoId,
   LfoKnob,
+  lfoLoop,
   LfoMode,
   LfoPoint,
   LFOS,
@@ -34,6 +35,7 @@ import { urlSnapshotPlugin } from '../../../app';
 import { featureUsed } from '../../../common/services/analytics';
 import {
   createLfoGlobal,
+  ENV,
   frac,
   FREE,
   LfoAnchor,
@@ -42,6 +44,7 @@ import {
   LfoGlobal,
   lfoTable,
   LfoWire,
+  loopbackX,
   nextAnchor,
   phaseAt,
   RETRIG,
@@ -56,10 +59,10 @@ interface Deps {
 }
 
 // the knobs of an LFO: rate is its period (seconds, the knob goes by its frequency), the times seconds, phase a
-// share of the cycle; points: a shape of its own (before `shape`; the chart of the section edits it); in BPM Rate,
-// Delay and Rise are divisions at the tempo (LfoSync)
+// share of the cycle; points: a shape of its own (before `shape`; the chart of the section edits it), loop: the
+// loopback point of env (an index of its points); in BPM Rate, Delay and Rise are divisions at the tempo (LfoSync)
 export type LfoParams = Record<LfoKnob, number> &
-  LfoSync & { shape: LfoShape; mode: LfoMode; points?: LfoPoint[] };
+  LfoSync & { shape: LfoShape; mode: LfoMode; points?: LfoPoint[]; loop?: number };
 // the knobs that take a division in BPM, and the key of the division of each
 export type LfoTimeKnob = 'rate' | 'delay' | 'rise';
 export const DIVISION_KEYS: Record<LfoTimeKnob, 'div' | 'delayDiv' | 'riseDiv'> = {
@@ -146,7 +149,7 @@ const lfoFrom = (snap: unknown): LfoParams => {
   const divisions = { div: division('rate'), delayDiv: division('delay'), riseDiv: division('rise') };
   const points = pointsFrom(values['points']);
   const lfo = { ...knobs, ...sync, ...divisions, shape, mode };
-  return points ? { ...lfo, points } : lfo;
+  return points ? { ...lfo, points, ...lfoLoop(points, values['loop']) } : lfo;
 };
 
 const lfosFrom = (snap: Record<string, unknown>) =>
@@ -222,9 +225,14 @@ const samePhase = (a: number, b: number) => {
   return Math.min(d, 1 - d) < 1e-9;
 };
 
-const tableOf = ({ shape, points }: LfoParams) => lfoTable(shape, points);
+// the table of a shape: in env its last level is the one at its end (the level a pass holds)
+const tableOf = ({ shape, points, mode }: LfoParams) => lfoTable(shape, points, undefined, mode === 'env');
+// (points that aren't edited keep their array: a change of a knob compares no points)
 const sameShape = (a: LfoParams, b: LfoParams) =>
-  a.shape === b.shape && JSON.stringify(a.points) === JSON.stringify(b.points);
+  a.shape === b.shape &&
+  (a.mode === 'env') === (b.mode === 'env') &&
+  (a.points === b.points || JSON.stringify(a.points) === JSON.stringify(b.points));
+const MODES: Record<LfoMode, number> = { retrig: RETRIG, free: FREE, env: ENV };
 
 // the LFOs LFO 1–4, sources of the routes: the engine node runs one per note of each (the oscillators and the
 // filter), the engine node and the main thread one for the last note (the fx, the marks of the knobs). Every
@@ -254,16 +262,16 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
       const update = (id: LfoId, change: Partial<LfoParams>) => put(id, { ...$lfos.value[id], ...change });
       return {
         setLfoValue: (id: LfoId, key: LfoKnob, value: number) => update(id, { [key]: value }),
-        // a shape chosen replaces points of its own
+        // a shape chosen replaces points of its own (and their loopback point)
         setShape: (id: LfoId, shape: LfoShape) => {
-          const { points: _, ...lfo } = $lfos.value[id];
+          const { points: _, loop: __, ...lfo } = $lfos.value[id];
           put(id, { ...lfo, shape });
         },
-        // a shape of its own (none: its shape again)
-        setPoints: (id: LfoId, points: LfoPoint[] | undefined) => {
-          const { points: _, ...lfo } = $lfos.value[id];
+        // a shape of its own (none: its shape again), its loopback point (an index of them; none: none)
+        setPoints: (id: LfoId, points: LfoPoint[] | undefined, loop?: number) => {
+          const { points: _, loop: __, ...lfo } = $lfos.value[id];
           const valid = pointsFrom(points);
-          put(id, valid ? { ...lfo, points: valid } : lfo);
+          put(id, valid ? { ...lfo, points: valid, ...lfoLoop(valid, loop) } : lfo);
         },
         setMode: (id: LfoId, mode: LfoMode) => update(id, { mode }),
         // BPM: each knob of a time takes the division nearest to its seconds at the tempo (Rate of its steps
@@ -340,11 +348,12 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
           const changed = !before || !sameShape(before[id], lfo);
           if (changed) tables[id] = tableOf(lfo);
           const wire: LfoWire = {
-            mode: lfo.mode === 'free' ? FREE : RETRIG,
+            mode: MODES[lfo.mode],
             delay: seconds.delay,
             rise: seconds.rise,
             smooth: lfo.smooth,
             phase: lfo.phase,
+            loopback: loopbackX(lfo.points, lfo.loop),
             anchor,
             ...(changed && { table: tables[id] }),
           };
@@ -378,8 +387,8 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
     })
     .plugins(
       urlSnapshotPlugin({
-        // lfo: { l1, l2, l3, l4 }, each { rate, delay, rise, smooth, phase, shape, mode, points?, bpm, div, trip,
-        // dot, host, delayDiv, riseDiv }
+        // lfo: { l1, l2, l3, l4 }, each { rate, delay, rise, smooth, phase, shape, mode, points?, loop?, bpm, div,
+        // trip, dot, host, delayDiv, riseDiv }
         modelToSnap: ({ $lfos }) =>
           Object.fromEntries(LFOS.map((id) => [LFO_KEYS[id], $lfos.value[id]])) as Record<string, LfoParams>,
         applySnap: (snap, { $lfos }) => $lfos.next(lfosFrom(snap)),
