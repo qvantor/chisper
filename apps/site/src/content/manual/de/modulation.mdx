@@ -3,7 +3,7 @@ title: 'Synthesizer-Modulation erklärt: LFO, ADSR-Hüllkurve, Anschlagstärke'
 h1: 'Modulation: Hüllkurven, LFOs, Makros und Anschlagstärke'
 description: 'Modulation per Drag-and-drop: Hüllkurve, LFO, Makro oder Anschlagstärke auf jeden Regler, ADSR mit Kurven, LFO mit Tempo-Sync, Sidechain, 64 Routen.'
 nav: 'Modulation'
-updated: 2026-11-25
+updated: 2026-12-04
 preset: zesty-drive-bass
 image: modulation-drag
 ---
@@ -87,7 +87,7 @@ Makro auf 0 % lässt den Regler, wo er ist.
 | Punkt eines Reglers nach oben oder unten ziehen | Stellt die Stärke der Route des ausgewählten Tabs ein |
 | <kbd>Shift</kbd>-Klick auf den Punkt | Unipolar ↔ bipolar |
 | <kbd>Shift</kbd>+<kbd>Alt</kbd>-Klick auf den Regler | Unipolar ↔ bipolar |
-| Rechtsklick auf den Regler, oder auf dem Touchscreen gedrückt halten | Das Menü des Reglers: jede Route, Default, Clear modulation |
+| Rechtsklick auf den Regler, oder auf dem Touchscreen gedrückt halten | Das Menü des Reglers: jede Route, Automate in clip, Default, Clear modulation |
 
 ## Das Menü eines Reglers: ausschalten, entfernen, löschen
 
@@ -101,8 +101,9 @@ Reglers stehen in einer Liste.
 Jede Route zeigt ihre Quelle, ihre Stärke (nach rechts oder oben ziehen, um sie zu erhöhen), **Uni | Bi**, eine
 Lampe und **×**. Die Lampe schaltet die Route aus, ohne ihre Stärke zu verlieren: So vergleichst du den Sound mit
 und ohne sie. **×** entfernt sie. **Default** setzt den Regler auf seinen Standardwert zurück, **Clear modulation**
-entfernt alle seine Routen. Ein Regler ohne Routen sagt *Drag a source tab here to add a modulation*. **MIDI Learn**
-weist den Regler einem Regler deines MIDI-Controllers zu ([MIDI-Keyboards und Geräte](/de/anleitung/midi-keyboard/)).
+entfernt alle seine Routen. Ein Regler ohne Routen sagt *Drag a source tab here to add a modulation*. **Automate in
+clip** gibt dem Regler eine Linie im Clip der Piano Roll ([weiter unten](#automate-in-clip)). **MIDI Learn** weist den
+Regler einem Regler deines MIDI-Controllers zu ([MIDI-Keyboards und Geräte](/de/anleitung/midi-keyboard/)).
 
 ## Wie viele Routen gibt es, und was lässt sich modulieren?
 
@@ -273,6 +274,106 @@ Zeichen (Enter oder Escape verlässt das Feld). Solange es leer ist, zeigt es gr
 Preset gespeichert, und das Menü jedes Reglers, den das Makro bewegt, zeigt seine Route unter diesem Namen. Ein Makro
 ohne Routen hat kein Feld: Sein Name kehrt mit einer neuen Route zurück, solange die Seite offen bleibt, aber das
 Preset behält ihn nicht.
+
+## Linien der Makros im Clip
+
+Der Clip der Piano Roll kann die Makros für dich drehen: Jedes Makro kann unter den Noten eine Linie haben, und
+während der Clip spielt, bewegt die Linie das Makro und jeden Regler, zu dem es eine Route hat. Ein Filter, das sich
+über vier Takte öffnet, eine Wavetable-Position, die bei jedem Akkord wandert, ein Effekt, der im letzten Takt
+einsetzt.
+
+Die Linie gehört zum Clip; das Makro, seine Routen, sein Pegel und sein Name gehören zum Preset. Speichere den Clip
+(**Save** der Piano Roll, oder **Default clip** beim Speichern des Presets), um die Linie zu behalten, und das
+Preset, um die Routen zu behalten.
+
+### Automate in clip
+
+<Figure name='automate-menu' alt='Das Menü des Reglers Wave von Osc 1: seine Route von LFO 1, dann Automate in clip mit MACRO 1 rechts daneben, MIDI Learn, Default und Clear modulation' narrow>
+
+**Automate in clip** im Menü eines Reglers, rechts daneben das Makro, das es nehmen wird.
+
+</Figure>
+
+Der schnellste Weg zu einer Linie: Rechtsklick auf einen Regler und **Automate in clip** wählen.
+
+- Es nimmt das erste freie Makro, eines ohne Routen, bei 0 % und ohne Linie im Clip. Dieses Makro bekommt
+  eine Route zum Regler mit +50 %, unipolar, sodass der Regler bei 0 % bleibt, wo er ist, und den Namen des Reglers
+  (*Osc 1 Wave*; bis zu 20 Zeichen). Die Piano Roll öffnet sich auf seiner Linie, bereit zum Zeichnen.
+- Bewegt schon ein Makro den Regler, nennt der Eintrag dieses Makro und öffnet stattdessen seine Linie.
+- Der Eintrag ist aus und sagt darunter, warum: *Every macro has routes, a level or a line*, *This knob has
+  4 sources* oder *The preset has 64 routes*.
+- Die neue Route und der Name ändern das Preset, wie jeder Dreh an einem Regler. Undo in der Piano Roll nimmt die
+  Linie zurück, die du zeichnest, nicht die Route: Entferne sie mit **×** im Menü des Reglers.
+- Den Eintrag gibt es nur am Computer: Auf dem Smartphone lassen sich keine Linien zeichnen (siehe unten).
+
+### Eine Linie zeichnen und formen
+
+<Figure name='roll-lines' alt='Die Piano Roll mit den Noten eines Clips und darunter die Bahn der Linie von Osc 1 Wave: eine Linie, die steigt, fällt und dann hält, der Regler des Makros in ihrer Ecke, die Tabs VEL und Osc 1 Wave mit + daneben'>
+
+Die Bahn unter den Noten auf der Linie eines Makros: der Regler des Makros in ihrer Ecke.
+
+</Figure>
+
+Unter den Noten der Piano Roll liegt eine Bahn mit Tabs: **VEL** (die Anschlagstärken der Noten) und ein Tab für die
+Linie jedes Makros. **+** fügt die Linie eines Makros ohne Tab hinzu: Sein Menü listet sie mit ihren Routen. Der Tab
+eines Makros ohne Routen sagt *no routes*: Seine Linie bewegt nichts, bis du eine hinzufügst. Der Regler in der Ecke
+der Bahn ist der Regler des Makros.
+
+- **Draw notes** (der Stift, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>B</kbd>): Klick und zieh, um die Linie durch die
+  Schritte des Rasters zu zeichnen. Halte <kbd>Shift</kbd> für Stufen, <kbd>⌘</kbd>/<kbd>Ctrl</kbd> für eine Gerade
+  ab der Stelle, an der du gedrückt hast, <kbd>Alt</kbd> (oder Snap aus), um neben dem Raster zu zeichnen. Ziehen
+  mit der rechten Maustaste löscht die Punkte, über die du fährst.
+- **Select notes**: Ein Klick auf einen Punkt wählt ihn aus, Ziehen bewegt die ausgewählten Punkte
+  (<kbd>Shift</kbd>-Klick fügt einen hinzu); zieh ein Segment nach oben oder unten oder zieh ein Rechteck, um die
+  Punkte darin auszuwählen. Ein Rahmen um die ausgewählten Punkte hat Griffe: Zieh an einem, um ihre Pegel zu
+  skalieren. Ein Doppelklick fügt einen Punkt hinzu, ein Doppelklick auf einen Punkt entfernt ihn.
+- Rechtsklick auf ein Segment für seine Form: **Line**, **Curve** (zieh den Griff in seiner Mitte, um es zu biegen)
+  oder **Hold** (es hält seinen Pegel bis zum nächsten Punkt: eine Stufe). Rechtsklick auf einen Punkt für **Delete
+  point**.
+- Die Tasten wirken auf die Bahn oder die Noten, die du zuletzt angeklickt hast. Auf der Linie: <kbd>Delete</kbd>,
+  die Taste <kbd>Esc</kbd>, die Pfeile (ein Schritt des Rasters zur Seite, 1 % nach oben oder unten, 10 % mit der
+  Taste <kbd>Shift</kbd>) und <kbd>⌘</kbd>/<kbd>Ctrl</kbd> mit A, C, X, V oder D. Die Taste <kbd>?</kbd> zeigt alle
+  Tasten der Piano Roll.
+- Zeigst du auf die Bahn, siehst du die Position und den Pegel dort, 0 bis 100 %. Zwei Punkte an einer Stelle
+  ergeben einen Sprung. Vor ihrem ersten Punkt und nach ihrem letzten hält die Linie deren Pegel; wo der Loop von
+  vorn beginnt, springt sie zu ihrem Anfang zurück.
+- Rechtsklick auf einen Tab: **Copy line**, **Paste line**, **Clear** (die Punkte gehen, der Tab bleibt) und
+  **Remove** (der Tab und seine Linie).
+- Der freie Teil der Reihe der Tabs ist die Trennleiste: Zieh sie nach oben oder unten für eine höhere oder
+  niedrigere Bahn, ein Doppelklick gibt ihr die Höhe, mit der sie sich öffnet. Der Browser behält die Höhe.
+- Ein Clip fasst bis zu 2048 Punkte in allen seinen Linien.
+
+### Eine Linie mit REC aufnehmen
+
+Drück **REC** und dreh den Regler eines Makros, mit der Maus oder mit einem ihm zugewiesenen Regler deines
+MIDI-Controllers: Der Dreh geht in die Linie des Makros, von deiner ersten Bewegung, bis du den Regler loslässt (ein
+CC: bis er ruht), und ihr Tab öffnet sich. Ein aufgenommener Teil ersetzt nur, worüber er ging. Jede Aufnahme ist
+ein Schritt von Undo.
+
+- **Overdub** läuft in der Länge des Loops immer wieder durch ihn, über das, was er schon hat.
+- **Extend** verlängert den Loop um einen Takt, wenn er an sein Ende kommt, bis zu 32 Takte.
+- REC beginnt bei einem Clip mit Noten oder Linien in Overdub und bei einem leeren in Extend; der Modus, den du
+  wählst, bleibt, bis du einen anderen Clip öffnest.
+
+### Spielen, übernehmen, ausschalten
+
+- Während der Clip spielt, dreht jede Linie ihr Makro: Der Regler des Makros und die Regler, die es bewegt, zeigen,
+  wo die Linie sie hat. **Stop** gibt jedem Makro seinen Pegel aus dem Preset zurück.
+- Dreh den Regler eines Makros (oder seinen CC), während seine Linie spielt und REC aus ist, und du übernimmst das
+  Makro: Seine Linie wartet bis **Stop**. Der Kreispfeil auf seinem Tab gibt es sofort an die Linie zurück.
+- Die Ein-/Aus-Taste auf einem Tab schaltet seine Linie aus und ein. Ausgeschaltet behält sie ihre Punkte und bewegt
+  nichts: Das Makro bleibt bei seinem Pegel aus dem Preset.
+- Ein Preset, das du öffnest, während der Clip spielt, lässt die Linien weiterspielen: Sie drehen die Makros des
+  neuen Presets.
+
+### WAV, MIDI-Dateien und Smartphones
+
+- Der WAV-Export spielt die Linien so, wie der Clip sie spielt ([Erste Schritte](/de/anleitung/erste-schritte/));
+  der Ausklang von **Clip + tail** hält den Pegel, auf dem die Linien enden.
+- Eine MIDI-Datei (**.mid**) enthält nur die Noten. **Import** einer MIDI-Datei ersetzt die Noten und die Linien des
+  Clips (Undo bringt sie zurück).
+- Auf dem Smartphone spielen die Linien, und REC nimmt die Makros in sie auf, aber es gibt keine Bahn, um sie zu
+  zeichnen oder zu ändern.
 
 ## Drei Übungen
 

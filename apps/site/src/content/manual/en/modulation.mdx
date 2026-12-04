@@ -3,7 +3,7 @@ title: 'Synth Modulation: Envelopes, LFOs and Velocity on Any Knob'
 h1: 'Modulation: envelopes, LFOs, macros and velocity'
 description: 'Drag an envelope, an LFO, a macro or velocity onto any knob of Chisper: ADSR with curves, tempo-synced LFOs, sidechain pumps, drawn LFO shapes, 64 routes.'
 nav: 'Modulation'
-updated: 2026-11-25
+updated: 2026-12-04
 preset: zesty-drive-bass
 image: modulation-drag
 ---
@@ -82,7 +82,7 @@ the knob where it is.
 | Drag the dot of a knob up or down | Sets the amount of the selected tab's route |
 | <kbd>Shift</kbd>-click the dot | Unipolar ↔ bipolar |
 | <kbd>Shift</kbd>+<kbd>Alt</kbd>-click the knob | Unipolar ↔ bipolar |
-| Right-click the knob, or hold it on a touch screen | The menu of the knob: every route, Default, Clear modulation |
+| Right-click the knob, or hold it on a touch screen | The menu of the knob: every route, Automate in clip, Default, Clear modulation |
 
 ## The menu of a knob: switch off, remove, clear
 
@@ -95,8 +95,9 @@ Right-click a knob (on a touch screen, hold it, or hold its dot) and every route
 Each route has its source, its amount (drag it right or up to raise it), **Uni | Bi**, a lamp and **×**. The lamp
 switches the route off without losing its amount: compare the sound with and without it. **×** removes it.
 **Default** puts the knob back to its default value, **Clear modulation** removes all its routes. A knob without
-routes says *Drag a source tab here to add a modulation*. **MIDI Learn** binds the knob to a knob of your MIDI
-controller ([MIDI keyboards and devices](/manual/midi-keyboard-setup/)).
+routes says *Drag a source tab here to add a modulation*. **Automate in clip** gives the knob a line in the clip of
+the piano roll ([below](#automate-in-clip)). **MIDI Learn** binds the knob to a knob of your MIDI controller
+([MIDI keyboards and devices](/manual/midi-keyboard-setup/)).
 
 ## How many routes, and what can be modulated?
 
@@ -258,6 +259,99 @@ Once a macro has a route, a field under it holds its name: click it and type one
 Escape leaves the field). While it is empty it shows MACRO 1 (2, 3, 4) in grey. The name is saved in the preset, and
 the menu of every knob the macro moves shows its route under that name. A macro with no routes has no field: its
 name comes back with a new route while the page stays open, but the preset doesn't keep it.
+
+## Lines of the macros in the clip
+
+The clip of the piano roll can turn the macros for you: each macro can have a line under the notes, and as the clip
+plays, the line moves the macro and every knob it has a route to. A filter that opens over four bars, a wave that
+sweeps on every chord, an effect that comes in for the last bar.
+
+The line is part of the clip; the macro, its routes, its level and its name are part of the preset. Save the clip
+(**Save** of the piano roll, or **Default clip** when you save the preset) to keep the line, and the preset to keep
+the routes.
+
+### Automate in clip
+
+<Figure name='automate-menu' alt='The menu of the Wave knob of Osc 1: its route from LFO 1, then Automate in clip with MACRO 1 on its right, MIDI Learn, Default and Clear modulation' narrow>
+
+**Automate in clip** in the menu of a knob, with the macro it will take on its right.
+
+</Figure>
+
+The quickest way to a line: right-click a knob and choose **Automate in clip**.
+
+- It takes the first free macro, one with no routes, at 0 % and without a line in the clip. That macro
+  gets a route to the knob at +50 %, unipolar, so at 0 % the knob stays where it is, and takes the name of the knob
+  (*Osc 1 Wave*; up to 20 characters). The piano roll opens on its line, ready to draw.
+- If one macro already moves the knob, the item names that macro and opens its line instead.
+- It is off, and says why under it, when *Every macro has routes, a level or a line*, when *This knob has 4
+  sources* or when *The preset has 64 routes*.
+- The new route and the name change the preset, as any turn of a knob does. Undo in the piano roll takes back the
+  line you draw, not the route: remove it with **×** in the menu of the knob.
+- It is on the computer only: a phone has no lines to draw (below).
+
+### Draw and shape a line
+
+<Figure name='roll-lines' alt='The piano roll with the notes of a clip and, under them, the lane of the line of Osc 1 Wave: a line that rises, falls and then holds, the knob of the macro in its corner, the tabs VEL and Osc 1 Wave with + beside them'>
+
+The lane under the notes on the line of a macro: the knob of the macro in its corner.
+
+</Figure>
+
+Under the notes of the piano roll is a lane with tabs: **VEL** (the velocities of the notes) and a tab for the line
+of each macro. **+** adds the line of a macro without a tab: its menu lists them with their routes. A tab of a macro
+without routes says *no routes*: its line moves nothing until you add one. The knob in the corner of the lane is the
+knob of the macro.
+
+- **Draw notes** (the pencil, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>B</kbd>): click and drag to draw the line through
+  the steps of the grid. Hold <kbd>Shift</kbd> to draw steps, <kbd>⌘</kbd>/<kbd>Ctrl</kbd> for a straight line from
+  where you pressed, <kbd>Alt</kbd> (or Snap off) to draw off the grid. Drag with the right button to erase the
+  points you pass.
+- **Select notes**: click a point to select it and drag the selected points (<kbd>Shift</kbd>-click adds one), drag
+  a segment up or down, drag a rectangle to select the points in it. A frame around the selected points has grips:
+  drag one to scale their levels. Double-click to add a point, double-click a point to remove it.
+- Right-click a segment for its shape: **Line**, **Curve** (drag the handle in its middle to bend it) or **Hold**
+  (it keeps its level up to the next point: a step). Right-click a point for **Delete point**.
+- The keys act on the lane or the notes you clicked last: on the line <kbd>Delete</kbd>, <kbd>Esc</kbd>, the arrows
+  (a step of the grid across, 1 % up or down, 10 % with <kbd>Shift</kbd>) and <kbd>⌘</kbd>/<kbd>Ctrl</kbd> with A,
+  C, X, V or D. <kbd>?</kbd> lists all the keys of the piano roll.
+- Pointing at the lane shows the position and the level there, 0 to 100 %. Two points at one place make a jump.
+  Before its first point and after its last the line keeps their level; where the loop starts again it jumps back to
+  its start.
+- Right-click a tab: **Copy line**, **Paste line**, **Clear** (the points go, the tab stays) and **Remove** (the tab
+  and its line).
+- The free part of the row of tabs is the separator: drag it up or down for a taller or shorter lane, double-click
+  it for the height it opens with. The browser keeps the height.
+- A clip holds up to 2048 points in all its lines.
+
+### Record a line with REC
+
+Press **REC** and turn the knob of a macro, with the mouse or with a knob of your MIDI controller bound to it: the
+turn goes into the line of the macro, from your first move until you let go of the knob (a CC: until it rests), and
+its tab opens. A part you record replaces only what it went over. Each recording is one step of Undo.
+
+- **Overdub** goes round the loop at its length, over what it has.
+- **Extend** runs the loop on a bar at a time as it comes to its end, up to 32 bars.
+- REC starts in Overdub on a clip with notes or lines and in Extend on an empty one; the mode you choose stays until
+  you open another clip.
+
+### Play, take over, switch off
+
+- As the clip plays, each line turns its macro: the knob of the macro and the knobs it moves show where the line
+  has them. **Stop** gives every macro back its level of the preset.
+- Turn the knob of a macro (or its CC) while its line plays, REC off, and you take the macro over: its line waits
+  until **Stop**. The circular arrow on its tab gives it back to the line at once.
+- The power key on a tab switches its line off and on. Off, it keeps its points and moves nothing: the macro stays at
+  its level of the preset.
+- A preset you open while the clip plays keeps the lines playing: they turn the macros of the new preset.
+
+### WAV, MIDI files and phones
+
+- The WAV export plays the lines as the clip does ([Getting started](/manual/getting-started/)); the tail of
+  **Clip + tail** keeps the level the lines end at.
+- A MIDI file (**.mid**) holds the notes only. **Import** of a MIDI file replaces the notes and the lines of the clip
+  (Undo brings them back).
+- On a phone the lines play and REC records the macros into them, but there is no lane to draw or change them.
 
 ## Three exercises
 

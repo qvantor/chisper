@@ -51,6 +51,7 @@ import { midiToNote, noteToMidi } from '../../services';
 import { sourceKey } from '../../common/modules/input-controller';
 import { focusTakesKeys } from '../../common/modules/keyboard-controller';
 import type { InputControllerModule, NoteSource } from '../../common/modules/input-controller';
+import { DEFAULT_AMOUNT } from '../../common/modules/modulation';
 import type { ModulationModule } from '../../common/modules/modulation';
 import type { SynthCoreModule } from '../../common/modules/synth-core';
 import type { SynthModule } from '../../common/modules/synth';
@@ -87,6 +88,7 @@ import { ClipBody, ClipHistory, emptyHistory, record, redo, undo } from '../trac
 import { LinePart, replaceSpan, THIN_ERROR, thinPoints, tidyPoints } from '../auto-edit';
 import { finishNote, HeldNote, insertNotes, loopLength, withLength } from '../track-edit';
 import { MidiImport, MidiPart, parseMidiFile } from '../midi-file';
+import { automatePlan, macroNameOf } from '../automate-knob';
 import { fetchClip } from '../services/clips-api';
 
 // seconds: a note of the track goes to the synth this long before its time, in the order of their times (a note of
@@ -274,7 +276,10 @@ export const track = ({
   ],
   inputController: [{ $onPress, $onRelease }, { onPress, onRelease }],
   synth: [, { followFx }],
-  modulation: [, { automate, releaseMacros, setAutomation, setLinesPlaying, endWritten }],
+  modulation: [
+    { $routes, $macros },
+    { automate, releaseMacros, setAutomation, setLinesPlaying, endWritten, addRoute, setMacroName },
+  ],
   createClock = createTrackClock,
   loadClip = fetchClip,
 }: Dependencies) =>
@@ -290,6 +295,9 @@ export const track = ({
     const $history = new BehaviorSubject<ClipHistory>(emptyHistory());
     // the piano roll is open (desktop: over the synth, the keys and the preview stay)
     const $rollOpen = new PrimitiveBS<boolean>(false);
+    // the line of a macro the roll is asked to show (Automate in clip): its tab opened and chosen, the keys on it, as
+    // it opens or while it is open; taken by it (null: none waits)
+    const $shownLine = new PrimitiveBS<MacroId | null>(null);
     // a .mid of several parts imported: the dialog chooses its parts (null: none)
     const $midiImport = new BehaviorSubject<PendingMidi | null>(null);
     // the pitches of the track the output plays now (the keys light them in their own color)
@@ -436,6 +444,7 @@ export const track = ({
       $playing,
       $history,
       $rollOpen,
+      $shownLine,
       $midiImport,
       $sounding,
       $recording,
@@ -502,6 +511,7 @@ export const track = ({
         $armed,
         $history,
         $rollOpen,
+        $shownLine,
         $midiImport,
         $recording,
         $recordMode,
@@ -774,10 +784,16 @@ export const track = ({
           return false;
         }
       };
-      // the roll closed: a file waiting for its parts goes
+      // the roll closed: a file waiting for its parts goes, so does a line it was to show
       const setRollOpen = (open: boolean) => {
         if (!open && $midiImport.value) $midiImport.next(null);
+        if (!open) $shownLine.next(null);
         $rollOpen.next(open);
+      };
+      // the roll open on the line of a macro
+      const showLine = (id: MacroId) => {
+        $shownLine.next(id);
+        setRollOpen(true);
       };
       // a step of the undo (undo, redo) from the clip as it is
       const stepHistory = (take: typeof undo) => {
@@ -998,6 +1014,31 @@ export const track = ({
         extendLoop,
         setRollOpen,
         toggleRoll: () => setRollOpen(!$rollOpen.value),
+        showLine,
+        // the roll took the line it was to show
+        takeShownLine: () => $shownLine.next(null),
+        // Automate in clip (the menu of a knob): the roll open on the line of the one macro on the knob, else of the
+        // first free macro, routed to the knob (half its range, uni: at its level of 0 the knob stays where it is) and
+        // named by it (`name`). The route and the name are of the preset (it is changed), the line it draws of the
+        // clip: an undo of the clip leaves them. False when it can't be (automatePlan: why)
+        automateKnob: (target: string, name: string) => {
+          const plan = automatePlan(
+            {
+              routes: $routes.value,
+              levels: $macros.value,
+              auto: $clip.value.auto,
+            },
+            target
+          );
+          if ('blocked' in plan) return false;
+          featureUsed('track', 'automate');
+          if (plan.add) {
+            addRoute(plan.macro, target, DEFAULT_AMOUNT, false);
+            setMacroName(plan.macro, macroNameOf(name), false);
+          }
+          showLine(plan.macro);
+          return true;
+        },
       };
     })
     .subscriptions((model, actions) => {

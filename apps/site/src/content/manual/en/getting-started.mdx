@@ -3,7 +3,7 @@ title: 'How to Use Chisper: Getting Started with the Online Synth'
 h1: 'Getting started with Chisper'
 description: 'Play the free online synth with your computer keyboard, a MIDI keyboard or touch, open presets, learn the screen and save a sound to share, no account.'
 nav: 'Getting started'
-updated: 2026-11-24
+updated: 2026-12-04
 preset: biting-brass-keys
 image: synth-map
 ---
@@ -254,18 +254,19 @@ it for a minute. From then on it stays.
 ## How do I export a clip as a WAV?
 
 **.wav** in the header of the piano roll saves the clip as an audio file: the notes of the clip played by the sound
-as it is now, with its effects, at the tempo of the piano roll. On a phone the same key, without its label, is
-beside **Save** on the **CLIP** screen. The dialog asks for:
+as it is now, with its effects and the lines of its macros, at the tempo of the piano roll. On a phone the same key,
+without its label, is beside **Save** on the **CLIP** screen. The dialog asks for:
 
 - **Format**: **16-bit** (the default), **24-bit** or **32-bit float**.
 - **Sample rate**: **44.1 kHz** (the default) or **48 kHz**.
 - **Length**: **Clip** (the default) is exactly as long as the clip and starts from silence; what still sounds at its
   end fades out quickly, so the file loops in any player without a click, its tail cut off. **Clip + tail** plays the
-  clip once and keeps what still sounds after its end (a long **Release**, **Reverb**, the echoes of **Delay**) for up
-  to a minute after the last note, a tail that still sounds then fading out; the silence at the end is cut off at the
-  next beat, so that the file lasts a whole number of beats. **Seamless loop** is exactly as long as the clip, its end
-  sounding on into its start, so a DAW or a sampler that loops it sample-accurately plays it without a gap. Its loop
-  point lies in the middle of the sound: a player that pauses or fades there clicks.
+  clip once and keeps what still sounds after its end (a long **Release**, **Reverb**, the echoes of **Delay**; the
+  lines of the macros stay at the level they end at) for up to a minute after the last note, a tail that still
+  sounds then fading out; the silence at the end is cut off at the next beat, so that the file lasts a whole number
+  of beats. **Seamless loop** is exactly as long as the clip, its end sounding on into its start, so a DAW or a
+  sampler that loops it sample-accurately plays it without a gap. Its loop point lies in the middle of the sound: a
+  player that pauses or fades there clicks.
 - **Level**: **As played** (the default) is as loud as the sound plays: at the volume of **Master**, through the limiter
   of the synth. **Headroom** leaves the limiter out (**Master** still counts): a sound that would go over it is turned
   down as a whole until its peaks reach −0.5 dBTP, so the file is quieter but its peaks are not squashed. A sound that
@@ -302,6 +303,10 @@ header has the same presets, **Save** and **Share**, the screens **OSC**, **FX**
   upright and two on its side. Each row has octave keys of its own; the pitch wheel is at the side.
 - **Synth**: the parts of the synth one under the other (Sub, Osc 1, Osc 2, Noise, Filter, Macros, ENV, LFO, VELO,
   Voicing) to scroll through; **CLIP** opens the piano roll on the whole screen.
+
+The piano roll of a phone plays the
+[lines of the macros](/manual/modulation-envelopes-lfo/#lines-of-the-macros-in-the-clip) and **REC** records the
+macros into them, but it has no lane to draw them: draw them on a computer.
 
 On an iPhone or iPad the sound plays even with the silent switch on.
 

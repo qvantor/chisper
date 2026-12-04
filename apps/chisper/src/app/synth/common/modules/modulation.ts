@@ -39,9 +39,9 @@ export const readsSource = (routes: ModRoute[], source: ModSource) =>
 export const DEFAULT_AMOUNT = 0.5;
 
 // no route can be added (MOD_ROUTES_MAX): the knobs take no tab
-export const routesFull = (routes: ModRoute[]) => routes.length >= MOD_ROUTES_MAX;
+export const routesFull = (routes: readonly ModRoute[]) => routes.length >= MOD_ROUTES_MAX;
 // the knob takes no other source (MOD_KNOB_SOURCES_MAX)
-export const knobFull = (routes: ModRoute[], target: string) =>
+export const knobFull = (routes: readonly ModRoute[], target: string) =>
   routes.filter((route) => route.target === target).length >= MOD_KNOB_SOURCES_MAX;
 // a source can move the knob: a knob of the app, no LFO on a knob of an LFO
 export const takesSource = (source: ModSource, target: string) =>
@@ -242,11 +242,12 @@ export const modulation = () =>
         setLinesPlaying: (playing: readonly boolean[]) => {
           if (!isEqual(playing, $linesPlaying.value)) $linesPlaying.next([...playing]);
         },
-        // the name of a macro as typed (its field under it; the snapshot keeps it trimmed)
-        setMacroName: (id: MacroId, name: string) => {
+        // the name of a macro as typed (its field under it; the snapshot keeps it trimmed); `typed` false: the app
+        // named it (Automate in clip: the name of its knob), no use of the feature
+        setMacroName: (id: MacroId, name: string, typed = true) => {
           const index = MACROS.indexOf(id);
           if (index < 0 || $macroNames.value[index] === name) return;
-          featureUsed('macro_name', id);
+          if (typed) featureUsed('macro_name', id);
           $macroNames.next($macroNames.value.map((other, k) => (k === index ? name : other)));
         },
       };

@@ -114,93 +114,113 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 
 ## On the screen
 
-| en                                              | es                                         | de                                          | Not                                                             |
-| ----------------------------------------------- | ------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------- |
-| knob                                            | la perilla                                 | der Regler                                  | es: control (but Control Change); de: Knopf, Poti               |
-| button                                          | el botón                                   | die Taste, with its name: die Taste **BPM** | de: Button, Schaltfläche                                        |
-| tab (of a source)                               | la pestaña                                 | der Tab                                     | de: Reiter                                                      |
-| dot (of a route)                                | el punto                                   | der Punkt                                   |                                                                 |
-| field (a box with a value)                      | el recuadro                                | das Feld                                    |                                                                 |
-| shape menu                                      | el selector de forma                       | die Formauswahl                             | en: shape select; de: Formen-Select                             |
-| mode                                            | el modo                                    | der Modus                                   |                                                                 |
-| wavetable browser                               | el navegador de tablas                     | der Wavetable-Browser                       | es: navegador alone, navegador de wavetables; de: Browser alone |
-| web browser                                     | el navegador                               | der Browser                                 |                                                                 |
-| library                                         | la biblioteca                              | die Bibliothek                              |                                                                 |
-| folder                                          | la carpeta                                 | der Ordner                                  |                                                                 |
-| circular arrow (of _Init_)                      | la flecha circular                         | der Kreispfeil                              |                                                                 |
-| on-screen piano                                 | el piano en pantalla                       | das Bildschirmklavier                       |                                                                 |
-| pitch wheel                                     | la rueda de pitch                          | das Pitch-Rad                               |                                                                 |
-| piano roll                                      | el piano roll                              | die Piano Roll                              |                                                                 |
-| clip                                            | el clip                                    | der Clip                                    |                                                                 |
-| track (of a DAW)                                | la pista                                   | die Spur                                    |                                                                 |
-| audio file                                      | el archivo de audio                        | die Audiodatei                              | es: fichero                                                     |
-| MIDI file (.mid)                                | el archivo MIDI                            | die MIDI-Datei                              |                                                                 |
-| bar (of 4 beats)                                | el compás                                  | der Takt                                    |                                                                 |
-| length (of a clip)                              | la longitud                                | die Länge                                   | es: duración                                                    |
-| duration (of a file)                            | la duración                                | die Dauer                                   |                                                                 |
-| size (of a file)                                | el tamaño                                  | die Größe                                   |                                                                 |
-| to export, an export                            | exportar, la exportación                   | exportieren, der Export                     |                                                                 |
-| header (the top bar of the synth)               | la cabecera                                | die Kopfzeile                               | de: Header                                                      |
-| screen (OSC, FX or CLIP of the header)          | la pantalla                                | der Bildschirm                              | de: Screen                                                      |
-| display (in a panel: a curve, the taps)         | la pantalla                                | das Display                                 | de: Screen                                                      |
-| title bar (of a panel)                          | la barra de título                         | die Titelleiste                             |                                                                 |
-| chart (a curve beside the knobs)                | el gráfico                                 | das Diagramm                                |                                                                 |
-| response (of a filter, on its display)          | la respuesta                               | der Frequenzgang                            |                                                                 |
-| lane (of a tap, on the chorus display)          | el carril                                  | die Bahn                                    | de: Spur (that is a track of a DAW)                             |
-| bar (of a tap, on the chorus display)           | la barra                                   | der Balken                                  | es: compás; de: Takt (those are a bar of 4 beats)               |
-| trail (of a moving tap, on the chorus display)  | la estela                                  | der Schweif                                 | es: cola; de: Ausklang, Spur                                    |
-| glow (behind the lanes, on the chorus display)  | el resplandor                              | der Lichtschein                             |                                                                 |
-| triplet key, dotted key (under **BPM**)         | el botón de tresillo, el botón de puntillo | die Triolentaste, die Punktierungstaste     | en: T, D                                                        |
-| high-pass key (beside **Cutoff** of the chorus) | el botón de paso alto                      | die Hochpass-Taste                          | en: Filter key                                                  |
-| checkbox (in a title bar)                       | la casilla                                 | das Kästchen                                |                                                                 |
-| lamp (of an effect, of a route)                 | la luz                                     | die Lampe                                   | es: lámpara                                                     |
-| tail (what sounds on after the last note)       | la cola                                    | der Ausklang                                | de: Fahne (of a reverb alone)                                   |
-| seamless loop                                   | el loop sin cortes                         | der nahtlose Loop                           | es: bucle                                                       |
-| loop point (where a loop starts again)          | el punto de loop                           | der Loop-Punkt                              | es: punto de bucle                                              |
-| pass (the shape of an LFO in **Env** once)      | la pasada                                  | der Durchlauf                               | es: ciclo; de: Zyklus (a cycle repeats)                         |
-| player (of audio files)                         | el reproductor                             | der Player                                  | de: Abspieler                                                   |
-| click (a short noise in the sound)              | el chasquido                               | der Knackser                                | es: clic (of the mouse); de: Klick                              |
-| to fade out                                     | desvanecerse                               | ausblenden                                  | de: ausfaden                                                    |
-| limiter                                         | el limitador                               | der Limiter                                 | es: limiter                                                     |
-| peak (of the level)                             | el pico                                    | die Spitze                                  | de: Peak                                                        |
-| to turn down (as a whole)                       | bajar (entero)                             | leiser machen (als Ganzes)                  | es: atenuar; de: absenken                                       |
-| beat (a quarter of a bar)                       | el pulso                                   | der Schlag                                  |                                                                 |
-| project (of a DAW)                              | el proyecto                                | das Projekt                                 |                                                                 |
-| sampler                                         | el sampler                                 | der Sampler                                 | es: muestreador                                                 |
-| tags (of a file: its name, artist…)             | las etiquetas                              | die Tags                                    | es: metadatos; de: Metadaten                                    |
-| artist (a tag)                                  | el artista                                 | der Interpret                               | de: Künstler                                                    |
-| cover picture (a tag)                           | la imagen de portada                       | das Coverbild                               | es: carátula; de: Cover                                         |
-| icon (of Chisper)                               | el icono                                   | das Icon                                    | de: Symbol                                                      |
-| preset                                          | el preset                                  | das Preset                                  |                                                                 |
-| category (of a preset: Bass, Pad…)              | la categoría                               | die Kategorie                               | de: Sparte                                                      |
-| subcategory (of a preset)                       | la subcategoría                            | die Unterkategorie                          |                                                                 |
-| tag (of a preset: Dark, Warm…)                  | la etiqueta                                | das Tag                                     | es: tag; de: Schlagwort                                         |
-| description (of a preset)                       | la descripción                             | die Beschreibung                            |                                                                 |
-| filter (of the list of presets)                 | el filtro                                  | der Filter                                  |                                                                 |
-| favorites (a list of the browser)               | los favoritos                              | die Favoriten                               |                                                                 |
-| star (that adds a favorite)                     | la estrella                                | der Stern                                   |                                                                 |
-| to listen to (a clip from the list)             | escuchar                                   | anhören                                     | es: oír                                                         |
-| icon (of a row: what a preset does)             | el icono                                   | das Icon                                    | de: Symbol                                                      |
+| en                                                  | es                                         | de                                          | Not                                                             |
+| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------- |
+| knob                                                | la perilla                                 | der Regler                                  | es: control (but Control Change); de: Knopf, Poti               |
+| button                                              | el botón                                   | die Taste, with its name: die Taste **BPM** | de: Button, Schaltfläche                                        |
+| tab (of a source, of a lane)                        | la pestaña                                 | der Tab                                     | de: Reiter                                                      |
+| dot (of a route)                                    | el punto                                   | der Punkt                                   |                                                                 |
+| field (a box with a value)                          | el recuadro                                | das Feld                                    |                                                                 |
+| shape menu                                          | el selector de forma                       | die Formauswahl                             | en: shape select; de: Formen-Select                             |
+| mode                                                | el modo                                    | der Modus                                   |                                                                 |
+| wavetable browser                                   | el navegador de tablas                     | der Wavetable-Browser                       | es: navegador alone, navegador de wavetables; de: Browser alone |
+| web browser                                         | el navegador                               | der Browser                                 |                                                                 |
+| library                                             | la biblioteca                              | die Bibliothek                              |                                                                 |
+| folder                                              | la carpeta                                 | der Ordner                                  |                                                                 |
+| circular arrow (of _Init_)                          | la flecha circular                         | der Kreispfeil                              |                                                                 |
+| on-screen piano                                     | el piano en pantalla                       | das Bildschirmklavier                       |                                                                 |
+| pitch wheel                                         | la rueda de pitch                          | das Pitch-Rad                               |                                                                 |
+| piano roll                                          | el piano roll                              | die Piano Roll                              |                                                                 |
+| clip                                                | el clip                                    | der Clip                                    |                                                                 |
+| track (of a DAW)                                    | la pista                                   | die Spur                                    |                                                                 |
+| audio file                                          | el archivo de audio                        | die Audiodatei                              | es: fichero                                                     |
+| MIDI file (.mid)                                    | el archivo MIDI                            | die MIDI-Datei                              |                                                                 |
+| bar (of 4 beats)                                    | el compás                                  | der Takt                                    |                                                                 |
+| length (of a clip)                                  | la longitud                                | die Länge                                   | es: duración                                                    |
+| duration (of a file)                                | la duración                                | die Dauer                                   |                                                                 |
+| size (of a file)                                    | el tamaño                                  | die Größe                                   |                                                                 |
+| to export, an export                                | exportar, la exportación                   | exportieren, der Export                     |                                                                 |
+| header (the top bar of the synth)                   | la cabecera                                | die Kopfzeile                               | de: Header                                                      |
+| screen (OSC, FX or CLIP of the header)              | la pantalla                                | der Bildschirm                              | de: Screen                                                      |
+| display (in a panel: a curve, the taps)             | la pantalla                                | das Display                                 | de: Screen                                                      |
+| title bar (of a panel)                              | la barra de título                         | die Titelleiste                             |                                                                 |
+| chart (a curve beside the knobs)                    | el gráfico                                 | das Diagramm                                |                                                                 |
+| response (of a filter, on its display)              | la respuesta                               | der Frequenzgang                            |                                                                 |
+| lane (of a tap, on the chorus display)              | el carril                                  | die Bahn                                    | de: Spur (that is a track of a DAW)                             |
+| lane (under the piano roll: VEL or a line)          | el carril                                  | die Bahn                                    | de: Spur (that is a track of a DAW)                             |
+| line (of a macro, in the clip)                      | la línea                                   | die Linie                                   | es: curva, envolvente; de: Kurve, Hüllkurve                     |
+| point (of a line)                                   | el punto                                   | der Punkt                                   |                                                                 |
+| segment (of a line, between two points)             | el segmento                                | das Segment                                 | de: Abschnitt                                                   |
+| curve (the shape of a segment)                      | la curva                                   | die Kurve                                   |                                                                 |
+| jump (two points at one place)                      | el salto                                   | der Sprung                                  |                                                                 |
+| strip (of the piano roll: its keys over it)         | la tira                                    | der Streifen                                | es: barra de herramientas; de: Werkzeugleiste                   |
+| separator (between the notes and the lane)          | el separador                               | die Trennleiste                             | de: Trenner, Splitter                                           |
+| pencil (the draw mode)                              | el lápiz                                   | der Stift                                   | de: Bleistift                                                   |
+| grid (of the piano roll, of the editor)             | la cuadrícula                              | das Raster                                  | es: rejilla; de: Gitter                                         |
+| frame (around the selected points)                  | el marco                                   | der Rahmen                                  | es: frame (that is a wave); de: Frame                           |
+| grip (of the frame of a selection)                  | el tirador                                 | der Griff                                   | es: asa                                                         |
+| power key (of a line: on and off)                   | el botón de encendido                      | die Ein-/Aus-Taste                          |                                                                 |
+| tooltip (a text shown while you point at a control) | el texto emergente                         | der Tooltip                                 | es: tooltip; de: Hinweis                                        |
+| bar (of a tap, on the chorus display)               | la barra                                   | der Balken                                  | es: compás; de: Takt (those are a bar of 4 beats)               |
+| trail (of a moving tap, on the chorus display)      | la estela                                  | der Schweif                                 | es: cola; de: Ausklang, Spur                                    |
+| glow (behind the lanes, on the chorus display)      | el resplandor                              | der Lichtschein                             |                                                                 |
+| triplet key, dotted key (under **BPM**)             | el botón de tresillo, el botón de puntillo | die Triolentaste, die Punktierungstaste     | en: T, D                                                        |
+| high-pass key (beside **Cutoff** of the chorus)     | el botón de paso alto                      | die Hochpass-Taste                          | en: Filter key                                                  |
+| checkbox (in a title bar)                           | la casilla                                 | das Kästchen                                |                                                                 |
+| lamp (of an effect, of a route)                     | la luz                                     | die Lampe                                   | es: lámpara                                                     |
+| tail (what sounds on after the last note)           | la cola                                    | der Ausklang                                | de: Fahne (of a reverb alone)                                   |
+| seamless loop                                       | el loop sin cortes                         | der nahtlose Loop                           | es: bucle                                                       |
+| loop point (where a loop starts again)              | el punto de loop                           | der Loop-Punkt                              | es: punto de bucle                                              |
+| pass (the shape of an LFO in **Env** once)          | la pasada                                  | der Durchlauf                               | es: ciclo; de: Zyklus (a cycle repeats)                         |
+| player (of audio files)                             | el reproductor                             | der Player                                  | de: Abspieler                                                   |
+| click (a short noise in the sound)                  | el chasquido                               | der Knackser                                | es: clic (of the mouse); de: Klick                              |
+| to fade out                                         | desvanecerse                               | ausblenden                                  | de: ausfaden                                                    |
+| limiter                                             | el limitador                               | der Limiter                                 | es: limiter                                                     |
+| peak (of the level)                                 | el pico                                    | die Spitze                                  | de: Peak                                                        |
+| to turn down (as a whole)                           | bajar (entero)                             | leiser machen (als Ganzes)                  | es: atenuar; de: absenken                                       |
+| beat (a quarter of a bar)                           | el pulso                                   | der Schlag                                  |                                                                 |
+| project (of a DAW)                                  | el proyecto                                | das Projekt                                 |                                                                 |
+| sampler                                             | el sampler                                 | der Sampler                                 | es: muestreador                                                 |
+| tags (of a file: its name, artist…)                 | las etiquetas                              | die Tags                                    | es: metadatos; de: Metadaten                                    |
+| artist (a tag)                                      | el artista                                 | der Interpret                               | de: Künstler                                                    |
+| cover picture (a tag)                               | la imagen de portada                       | das Coverbild                               | es: carátula; de: Cover                                         |
+| icon (of Chisper)                                   | el icono                                   | das Icon                                    | de: Symbol                                                      |
+| preset                                              | el preset                                  | das Preset                                  |                                                                 |
+| category (of a preset: Bass, Pad…)                  | la categoría                               | die Kategorie                               | de: Sparte                                                      |
+| subcategory (of a preset)                           | la subcategoría                            | die Unterkategorie                          |                                                                 |
+| tag (of a preset: Dark, Warm…)                      | la etiqueta                                | das Tag                                     | es: tag; de: Schlagwort                                         |
+| description (of a preset)                           | la descripción                             | die Beschreibung                            |                                                                 |
+| filter (of the list of presets)                     | el filtro                                  | der Filter                                  |                                                                 |
+| favorites (a list of the browser)                   | los favoritos                              | die Favoriten                               |                                                                 |
+| star (that adds a favorite)                         | la estrella                                | der Stern                                   |                                                                 |
+| to listen to (a clip from the list)                 | escuchar                                   | anhören                                     | es: oír                                                         |
+| icon (of a row: what a preset does)                 | el icono                                   | das Icon                                    | de: Symbol                                                      |
 
 ## Playing
 
-| en                                              | es                       | de                   | Not                                          |
-| ----------------------------------------------- | ------------------------ | -------------------- | -------------------------------------------- |
-| key                                             | la tecla                 | die Taste            |                                              |
-| Space (the key)                                 | Espacio                  | die Leertaste        | es: barra espaciadora                        |
-| note                                            | la nota                  | die Note             |                                              |
-| chord                                           | el acorde                | der Akkord           |                                              |
-| computer keyboard                               | el teclado del ordenador | die Computertastatur | es: teclado de la computadora                |
-| MIDI keyboard                                   | el teclado MIDI          | das MIDI-Keyboard    | de: MIDI-Tastatur                            |
-| MIDI controller (knobs and faders that send CC) | el controlador MIDI      | der MIDI-Controller  | es: control MIDI; de: MIDI-Steuergerät       |
-| CC (Control Change)                             | el CC                    | der CC               | es: el control; de: die CC                   |
-| to bind (a CC to a control: MIDI Learn)         | asignar                  | zuweisen             | es: vincular, mapear; de: verknüpfen, mappen |
-| binding                                         | la asignación            | die Zuweisung        | es: el mapeo; de: das Mapping                |
-| control (a knob, switch or choice of the synth) | el control               | das Bedienelement    | es: el mando; de: die Steuerung              |
-| to play                                         | tocar                    | spielen              |                                              |
-| to hold                                         | mantener (pulsada)       | halten               |                                              |
-| to turn (a knob)                                | girar                    | drehen               |                                              |
-| to drag                                         | arrastrar                | ziehen               |                                              |
-| to click                                        | hacer clic               | klicken              |                                              |
-| to load                                         | cargar                   | laden                |                                              |
-| latency                                         | la latencia              | die Latenz           |                                              |
+| en                                              | es                             | de                                      | Not                                          |
+| ----------------------------------------------- | ------------------------------ | --------------------------------------- | -------------------------------------------- |
+| key                                             | la tecla                       | die Taste                               |                                              |
+| Space (the key)                                 | Espacio                        | die Leertaste                           | es: barra espaciadora                        |
+| note                                            | la nota                        | die Note                                |                                              |
+| chord                                           | el acorde                      | der Akkord                              |                                              |
+| computer keyboard                               | el teclado del ordenador       | die Computertastatur                    | es: teclado de la computadora                |
+| MIDI keyboard                                   | el teclado MIDI                | das MIDI-Keyboard                       | de: MIDI-Tastatur                            |
+| MIDI controller (knobs and faders that send CC) | el controlador MIDI            | der MIDI-Controller                     | es: control MIDI; de: MIDI-Steuergerät       |
+| CC (Control Change)                             | el CC                          | der CC                                  | es: el control; de: die CC                   |
+| to bind (a CC to a control: MIDI Learn)         | asignar                        | zuweisen                                | es: vincular, mapear; de: verknüpfen, mappen |
+| binding                                         | la asignación                  | die Zuweisung                           | es: el mapeo; de: das Mapping                |
+| control (a knob, switch or choice of the synth) | el control                     | das Bedienelement                       | es: el mando; de: die Steuerung              |
+| to play                                         | tocar                          | spielen                                 |                                              |
+| to hold                                         | mantener (pulsada)             | halten                                  |                                              |
+| to turn (a knob)                                | girar                          | drehen                                  |                                              |
+| to drag                                         | arrastrar                      | ziehen                                  |                                              |
+| to click                                        | hacer clic                     | klicken                                 |                                              |
+| to load                                         | cargar                         | laden                                   |                                              |
+| to record, a recording (REC)                    | grabar, la grabación           | aufnehmen, die Aufnahme                 | es: registrar                                |
+| loop (the clip as it plays again and again)     | el loop                        | der Loop                                | es: bucle; de: Schleife                      |
+| to automate, automation (a line moves a knob)   | automatizar, la automatización | automatisieren, die Automation          | de: Automatisierung                          |
+| to take over (a macro from its line)            | tomar el control de            | übernehmen                              |                                              |
+| to give back (a macro to its line)              | devolver                       | zurückgeben                             |                                              |
+| to undo, a step of Undo                         | deshacer, un paso de Undo      | rückgängig machen, ein Schritt von Undo | de: Undo-Schritt                             |
+| latency                                         | la latencia                    | die Latenz                              |                                              |
