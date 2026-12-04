@@ -18,6 +18,7 @@ export const CUSTOM_SHAPE = 'custom';
 export const LFO_MODE_OPTIONS: { name: string; value: LfoMode }[] = [
   { name: 'Retrig', value: 'retrig' },
   { name: 'Free', value: 'free' },
+  { name: 'Env', value: 'env' },
 ];
 
 // a step is two points at one x; the last segment of the points goes to the first one over the end of the cycle,

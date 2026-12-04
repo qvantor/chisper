@@ -1,4 +1,4 @@
-import { lfoTable, LfosState, RETRIG } from '../lfo/lfo-curve';
+import { ENV, lfoTable, LfoShapeName, LfosState, RETRIG } from '../lfo/lfo-curve';
 import type {
   VoiceEvent,
   VoiceFilterOptions,
@@ -43,7 +43,7 @@ export type WarmVoicesFactory = (store: TableStoreWasm, shared: VoiceSharedWasm)
 // moves as its pitch sweeps (`WARM_CUT`: its levels cut), its pan moved by ENV 2 (the mix of a pan that moves); then
 // the same voice in a scope of voices, its params from events (a step, a target and
 // ramps: the curves of the timelines), its velocity gliding to another one, bent (the pitch bend of the node,
-// gliding), stolen at its end. Its noise: a stereo loop of silence of two levels and the pair under Pitch Track, its
+// gliding), its LFO switched into Env (`WARM_ENV`), stolen at its end. Its noise: a stereo loop of silence of two levels and the pair under Pitch Track, its
 // pitch moved by ENV 2 (the steps at the points, a change of kernel and of level crossfading), then in the scope a
 // mono one-shot an octave down (the pair), its knobs changed (up: into the bank, crossfading). Its sub: frame 0 of
 // the table of the oscillators, panned, its Coarse moved by ENV 2 (its levels read alone and blended, of one length
@@ -131,20 +131,32 @@ const WARM_CUT: VoiceOptions = {
   ],
 };
 // LFO 1 a square of 50 ms in its Delay for a block (a flat block), its Rise and Smooth; then another Phase (it
-// glides: the bases of its knobs per sample) and another shape (a crossfade)
-const warmLfos = (at: number, phase: number, shape: 'square' | 'triangle', instantly = false): LfosState => ({
+// glides: the bases of its knobs per sample) and another shape (a crossfade); in the scope then Env (of a `loopback`
+// point), its shape kept
+const warmLfos = (
+  at: number,
+  phase: number,
+  shape: LfoShapeName | null,
+  instantly = false,
+  loopback?: number
+): LfosState => ({
   at,
   instantly,
   lfos: [0, 1, 2, 3].map((lfo) => ({
-    mode: RETRIG,
+    mode: loopback === undefined ? RETRIG : ENV,
     delay: lfo === 0 ? 0.003 : 0,
     rise: 0.005,
     smooth: 0.002,
     phase,
+    loopback,
     anchor: { time: 0, phase: 0, period: 0.05 },
-    ...(lfo === 0 && { table: lfoTable(shape) }),
+    ...(lfo === 0 && shape && { table: lfoTable(shape) }),
   })),
 });
+// the LFO of the voice of the scope into Env in block 3, a loopback point at the middle: the note switched into it
+// counts its pass from its Delay, over at once at Phase 0.9 (ENV 2 on it takes it to 1, the end), then the loop
+// (`LfoBlock::pass` of lfo.rs, out of line: compiled on the first note of an LFO in Env otherwise)
+const WARM_ENV = { block: 3, phase: 0.9, loopback: 0.5 };
 // the filters of the voices after it, by the paths of a node: a Biquad (a pair of them with it in the lanes of one),
 // two of a model type of one layout with Drive (a pair), four wide ones (a Ladder that saturates: two pairs in one
 // loop, `interleaves` of filter.rs), then those swept (`WARM_SWEPT`) and a Biquad after them. The cutoff of the
@@ -254,6 +266,7 @@ export const prewarmVoices = (
     const at = (block: number) => (block * 128) / sampleRate;
     warmShared.setLfos(warmLfos(0, 0, 'square', true));
     warmShared.setLfos(warmLfos(at(2), 0.5, 'triangle'));
+    warmShared.setLfos(warmLfos(at(WARM_ENV.block), WARM_ENV.phase, null, false, WARM_ENV.loopback));
     const events: VoiceEvent[] = [
       {
         kind: 'on',

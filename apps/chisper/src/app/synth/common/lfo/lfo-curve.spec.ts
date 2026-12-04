@@ -2,6 +2,8 @@ import { curveShape } from '../envelope/envelope-curve';
 import {
   createLfoGlobal,
   createLfoRunner,
+  endLevel,
+  ENV,
   FREE,
   frac,
   lateState,
@@ -9,10 +11,13 @@ import {
   LFO_SEGMENT,
   LFO_TABLE_SIZE,
   LfoGlobal,
+  LfoMods,
   lfoTable,
   lfoTableFrom,
   LfoWire,
+  movedPhase,
   nextAnchor,
+  NO_LOOPBACK,
   phaseAt,
   RETRIG,
   segmentAt,
@@ -128,6 +133,31 @@ describe('lfoTable', () => {
     const table = lfoTable('saw-up');
     expect(tableLevel(table, 0.3)).toBeCloseTo(0.3, 6);
     expect(tableLevel(table, 1 - 1e-17)).toBeCloseTo(0, 6);
+  });
+});
+
+describe('lfoTable of env', () => {
+  it('ends at the level of the end of its cycle: of its last point at 1, else of the first, of a shape at 1', () => {
+    const table = (shape: 'sine', points?: [number, number, number][]) =>
+      lfoTable(shape, points, LFO_TABLE_SIZE, true);
+    const ending: [number, number, number][] = [
+      [0, 0.2, 0],
+      [0.5, 1, 0],
+      [1, 0.7, 0],
+    ];
+    expect(table('sine', ending)[LFO_TABLE_SIZE]).toBe(Math.fround(0.7));
+    // the same levels before it
+    expect(table('sine', ending).subarray(0, LFO_TABLE_SIZE)).toEqual(
+      lfoTable('sine', ending).subarray(0, LFO_TABLE_SIZE)
+    );
+    // its last segment goes to the first point over the end
+    expect(endLevel('sine', ending.slice(0, 2))).toBe(0.2);
+    expect(table('sine', ending.slice(0, 2))[LFO_TABLE_SIZE]).toBe(Math.fround(0.2));
+    expect(
+      (['sine', 'triangle', 'saw-up', 'saw-down', 'square'] as const).map((shape) => endLevel(shape))
+    ).toEqual([0, 0, 1, 0, 0]);
+    // read linearly up to it: a saw up rises to 1 at the end
+    expect(tableLevel(lfoTable('saw-up', undefined, LFO_TABLE_SIZE, true), 1 - 1e-6)).toBeCloseTo(1, 5);
   });
 });
 
@@ -346,6 +376,358 @@ describe('createLfoRunner', () => {
     level = pointed.point(1000, lfo);
     expect(stepped.at(1000, lfo)).toBe(level);
     expect(stepped.at(900, lfo)).toBe(level);
+  });
+});
+
+describe('createLfoRunner in env', () => {
+  // a saw up of 0.25 s in env (a loopback point at `loopback` of the cycle)
+  const envOf = (
+    change: Partial<LfoWire> = {},
+    table = lfoTable('saw-up', undefined, LFO_TABLE_SIZE, true)
+  ) => {
+    const lfo = createLfoGlobal();
+    lfo.set(
+      0,
+      { ...wire({ mode: ENV, anchor: { time: 0, phase: 0.3, period: 0.25 }, ...change }), table },
+      true
+    );
+    return lfo;
+  };
+
+  it('is one pass of its shape from the note, then its end held', () => {
+    const lfo = envOf();
+    const runner = createLfoRunner(RATE);
+    pointsOf(lfo, 1000, 1000, 1000 + 24000, runner).forEach(([f, level]) => {
+      const x = (f - 1000) / RATE / 0.25;
+      expect(level).toBeCloseTo(Math.min(x, 1), 5);
+    });
+    expect(runner.position).toBe(1);
+  });
+
+  it('starts at its Phase and ends at the end of the cycle; Delay and Rise before it', () => {
+    const lfo = envOf({ phase: 0.5 });
+    pointsOf(lfo, 0, 0, 12000).forEach(([f, level]) =>
+      expect(level).toBeCloseTo(Math.min(0.5 + f / RATE / 0.25, 1), 5)
+    );
+    const late = envOf({ delay: 0.1, rise: 0.1 });
+    pointsOf(late, 0, 0, 24000).forEach(([f, level]) => {
+      const t = f / RATE;
+      if (t < 0.1) expect(level).toBe(0);
+      else expect(level).toBeCloseTo(Math.min((t - 0.1) / 0.25, 1) * Math.min((t - 0.1) / 0.1, 1), 5);
+    });
+  });
+
+  it('holds the level its smoothing had at the end of the pass', () => {
+    const lfo = envOf({ smooth: 0.01 });
+    const levels = pointsOf(lfo, 0, 0, 48000);
+    const end = levels.findIndex(([f]) => f / RATE >= 0.25);
+    const held = levels[end][1];
+    expect(held).toBeLessThan(0.97);
+    expect(held).toBeGreaterThan(0.94);
+    expect(levels.slice(end).every(([, level]) => level === held)).toBe(true);
+  });
+
+  it('plays the part from its loopback point to the end again and again after the pass', () => {
+    const lfo = envOf({ loopback: 0.5 });
+    pointsOf(lfo, 0, 0, 48000).forEach(([f, level]) => {
+      const x = f / RATE / 0.25;
+      const loop = frac((x - 1) / 0.5);
+      // (at a jump the rounding of the clock decides which side a point is on)
+      if (x >= 1 && Math.min(loop, 1 - loop) < 1e-6) return;
+      expect(level).toBeCloseTo(x < 1 ? x : 0.5 + loop * 0.5, 4);
+    });
+    // from the end of the pass a jump down to it every half a cycle: 0.125 s (at the first point past it)
+    const jumps = pointsOf(lfo, 0, 0, 48000).filter(
+      ([, level], i, all) => i > 0 && level < all[i - 1][1] - 0.25
+    );
+    expect(jumps).toHaveLength(6);
+    jumps.forEach(([f], i) => {
+      expect(f / RATE).toBeGreaterThanOrEqual(0.25 + i * 0.125);
+      expect(f / RATE).toBeLessThanOrEqual(0.25 + i * 0.125 + LFO_SEGMENT / RATE);
+    });
+    // a loopback at the end, or none: held
+    expect(
+      pointsOf(envOf({ loopback: NO_LOOPBACK }), 0, 24000, 24128).every(([, level]) => level === 1)
+    ).toBe(true);
+  });
+
+  it('starts its pass again at a retrigger', () => {
+    const lfo = envOf();
+    const runner = createLfoRunner(RATE);
+    runner.start(0);
+    for (let f = 0; f < 24000; f += 32) runner.point(f, lfo);
+    expect(runner.point(24000, lfo)).toBe(1);
+    runner.retrigger(24000 + 32);
+    expect(runner.point(24000 + 32, lfo)).toBe(0);
+    expect(runner.point(24000 + 32 + 6000, lfo)).toBeCloseTo(0.5, 5);
+  });
+
+  it('without a note is at its end, or on its loop by the clock', () => {
+    const runner = createLfoRunner(RATE);
+    runner.free();
+    expect(runner.at(4800, envOf())).toBe(1);
+    const looped = envOf({ loopback: 0.5 });
+    // the clock at 0.3 + 0.1 / 0.25 = 0.7 of the cycle: 0.2 past the end, 0.4 of the loop
+    const free = createLfoRunner(RATE);
+    free.free();
+    expect(free.at(4800, looped)).toBeCloseTo(0.5 + 0.5 * frac(0.7 / 0.5), 5);
+  });
+
+  // the levels of a runner without a note at the points of 8 s (a route on its Rate: `rate`)
+  const notelessOf = (lfo: LfoGlobal, rate?: number) => {
+    const runner = createLfoRunner(RATE);
+    runner.free();
+    const levels: [number, number][] = [];
+    for (let f = 0; f < 8 * RATE; f += LFO_SEGMENT) levels.push([f, runner.point(f, lfo, { rate })]);
+    return levels;
+  };
+  // the share of the loop `share` is at, or null at its jump (the rounding of the clock decides the side there)
+  const onLoop = (loopback: number, share: number) =>
+    Math.min(share, 1 - share) < 1e-6 ? null : loopback + (1 - loopback) * share;
+
+  it('without a note loops a whole number of times a cycle of the clock: no jump where the clock wraps', () => {
+    // one loop of 0.75 a cycle, three of 0.3 (as many as a note plays, the nearest whole number)
+    [
+      [0.25, 1],
+      [0.7, 3],
+    ].forEach(([loopback, loops]) => {
+      const lfo = envOf({ loopback, anchor: { time: 0, phase: 0, period: 1 } });
+      notelessOf(lfo).forEach(([f, level]) => {
+        const x = onLoop(loopback, frac(loops * frac(f / RATE)));
+        if (x !== null) expect(level).toBeCloseTo(x, 5);
+      });
+    });
+  });
+
+  it('without a note loops on under a macro that slows its Rate', () => {
+    // the knob at 1 Hz, the route at 0.25 Hz: the phase it adds falls 0.75 a second (its pass was held at 0 under -2)
+    const lfo = envOf({ loopback: 0.5, anchor: { time: 0, phase: 0, period: 1 } });
+    const levels = notelessOf(lfo, 0.25);
+    levels.forEach(([f, level]) => {
+      const t = f / RATE;
+      const x = onLoop(0.5, frac(2 * (frac(t) - 0.75 * t)));
+      if (x !== null) expect(level).toBeCloseTo(x, 5);
+    });
+    const late = levels.filter(([f]) => f >= 4 * RATE).map(([, level]) => level);
+    expect(Math.max(...late) - Math.min(...late)).toBeGreaterThan(0.4);
+  });
+
+  it('a first point after its pass holds its end, smoothed or not', () => {
+    // (the chain from a route set after the pass, the marks of a pass shorter than a frame: the smoothing from the
+    // left point held the start of the shape)
+    const lfo = envOf({ smooth: 0.04 });
+    const runner = createLfoRunner(RATE);
+    runner.start(0);
+    expect(runner.at(24000, lfo)).toBe(1);
+    expect(runner.at(36000, lfo)).toBe(1);
+  });
+
+  it('a new Phase glides in a line: across 0 its pass goes on', () => {
+    // a pass from 0.95, at 20 ms Phase to 0.05: by the shortest arc it went through the end of the pass
+    const anchor = { time: 0, phase: 0, period: 1 };
+    const lfo = envOf({ phase: 0.95, anchor });
+    lfo.set(0.02, wire({ mode: ENV, phase: 0.05, anchor }));
+    pointsOf(lfo, 0, 0, 48000).forEach(([f, level]) => {
+      const t = f / RATE;
+      if (t <= 0.02) expect(level).toBeCloseTo(t + 0.95, 6);
+      else if (t >= 0.03) expect(level).toBeCloseTo(Math.min(t + 0.05, 1), 6);
+    });
+  });
+
+  it('Phase at its top is 0, as the cores take it: the whole pass', () => {
+    expect(pointsOf(envOf({ phase: 1 }), 0, 0, 24000)).toEqual(pointsOf(envOf({ phase: 0 }), 0, 0, 24000));
+    expect(envOf({ phase: 1 }).phase(0)).toBe(0);
+  });
+
+  it('a hidden tab, a first point late: a jump of many cycles lands where its points one by one would be', () => {
+    const lfo = envOf({ loopback: 0.25, anchor: { time: 0, phase: 0.3, period: 0.37 } });
+    const jumped = createLfoRunner(RATE);
+    jumped.start(0);
+    jumped.at(96, lfo);
+    const stepped = createLfoRunner(RATE);
+    stepped.start(0);
+    const frame = 7.3 * RATE;
+    for (let f = 0; f < frame; f += 32) stepped.point(f, lfo);
+    const level = stepped.point(frame, lfo);
+    expect(jumped.at(frame, lfo)).toBeCloseTo(level, 5);
+    expect(jumped.position).toBeCloseTo(stepped.position, 9);
+    const late = createLfoRunner(RATE);
+    late.start(0);
+    expect(late.at(frame, lfo)).toBeCloseTo(level, 5);
+  });
+});
+
+describe('createLfoRunner in env, switched, moved and late', () => {
+  const ramp = lfoTable('saw-up', undefined, LFO_TABLE_SIZE, true);
+  const envOf = (change: Partial<LfoWire> = {}) => {
+    const lfo = createLfoGlobal();
+    lfo.set(0, { ...wire({ mode: ENV, ...change }), table: ramp }, true);
+    return lfo;
+  };
+  const steppedTo = (lfo: LfoGlobal, frame: number) => {
+    const runner = createLfoRunner(RATE);
+    runner.start(0);
+    for (let f = 0; f < frame; f += LFO_SEGMENT) runner.point(f, lfo);
+    return runner.point(frame, lfo);
+  };
+
+  it('switched into on a note reads its pass from its Delay: over, its end at once; else on along it', () => {
+    // a ramp of 0.2 s, its pass over at 0.2 s; Retrig from 0.5 s, Env again from 0.75 s
+    [0, 0.02].forEach((smooth) => {
+      const anchor = { time: 0, phase: 0, period: 0.2 };
+      const lfo = envOf({ smooth, anchor });
+      const runner = createLfoRunner(RATE);
+      runner.start(0);
+      for (let f = 0; f < 24000; f += LFO_SEGMENT) runner.point(f, lfo);
+      lfo.set(0.5, wire({ mode: RETRIG, smooth, anchor }));
+      for (let f = 24000; f < 36000; f += LFO_SEGMENT) runner.point(f, lfo);
+      expect(runner.point(35968, lfo)).toBeLessThan(0.9);
+      lfo.set(0.75, wire({ mode: ENV, smooth, anchor }));
+      for (let f = 36000; f < 48000; f += LFO_SEGMENT) expect(runner.point(f, lfo)).toBe(1);
+    });
+    // Env from 0.3 s of a note in Retrig, a ramp of 1 s: on along its pass to its end
+    const young = envOf({ mode: RETRIG, anchor: { time: 0, phase: 0, period: 1 } });
+    young.set(0.3, wire({ mode: ENV, anchor: { time: 0, phase: 0, period: 1 } }));
+    pointsOf(young, 0, 0, 96000).forEach(([f, level]) => expect(level).toBeCloseTo(Math.min(f / RATE, 1), 5));
+  });
+
+  it('a route moves its Phase on the pass within 0..1, past the end the pass over (around the cycle else)', () => {
+    expect([movedPhase(false, 1.25), movedPhase(false, -0.25)]).toEqual([0.25, 0.75]);
+    expect([
+      movedPhase(true, 1.25),
+      movedPhase(true, -0.25),
+      movedPhase(true, 0.4),
+      movedPhase(true, NaN),
+    ]).toEqual([1, 0, 0.4, 0]);
+    const lfo = envOf({ phase: 0.9, anchor: { time: 0, phase: 0, period: 1 } });
+    const over = createLfoRunner(RATE);
+    over.start(0);
+    expect(over.point(0, lfo, { phase: movedPhase(true, 1.05) })).toBe(1);
+    const short = createLfoRunner(RATE);
+    short.start(0);
+    expect(short.point(0, lfo, { phase: movedPhase(true, 0.95) })).toBeCloseTo(0.95, 6);
+    expect(short.point(4800, lfo, { phase: movedPhase(true, 0.95) })).toBe(1);
+  });
+
+  it('counts the cycles of a gap at the period of each anchor in it', () => {
+    // a ramp of 1 s, of 0.1 s from 0.1 s on: at 0.15 s 0.6 of its pass, a first point late too
+    const lfo = envOf({ anchor: { time: 0, phase: 0, period: 1 } });
+    lfo.set(0.1, wire({ mode: ENV, anchor: { time: 0.1, phase: 0.1, period: 0.1 } }));
+    const level = steppedTo(lfo, 0.15 * RATE);
+    expect(level).toBeCloseTo(0.6, 6);
+    const late = createLfoRunner(RATE);
+    late.start(0);
+    expect(late.point(0.15 * RATE, lfo)).toBeCloseTo(level, 9);
+    // a loop of 0.1 s, of 1 s from 0.25 s on: points at 0.05 and 0.45 s, two cycles of 0.1 s between them
+    const looped = envOf({ loopback: 0.25, anchor: { time: 0, phase: 0, period: 0.1 } });
+    looped.set(0.25, wire({ mode: ENV, loopback: 0.25, anchor: { time: 0.25, phase: 0.5, period: 1 } }));
+    const apart = createLfoRunner(RATE);
+    apart.start(0);
+    apart.point(0.05 * RATE, looped);
+    expect(apart.point(0.45 * RATE, looped)).toBeCloseTo(steppedTo(looped, 0.45 * RATE), 9);
+    expect(looped.cycles(0.05, 0.45)).toBeCloseTo(2.2, 12);
+  });
+
+  // its level at `frame` worked out at the points of 32 samples from `start` on, as a voice works it out
+  const steppedFrom = (lfo: LfoGlobal, start: number, frame: number, mods?: LfoMods) => {
+    const runner = createLfoRunner(RATE);
+    runner.start(start);
+    for (let f = start; f < frame; f += LFO_SEGMENT) runner.point(f, lfo, mods);
+    return runner.point(frame, lfo, mods);
+  };
+
+  it('freezes its Rise at the end of its pass, however late a point tells it', () => {
+    // a ramp of 0.25 s under a Rise of 1 s: over at 0.25 s, a quarter of the way up (a route of Rate at twice the
+    // knob: at 0.125 s); the first point late, one after a gap, one that switches it into Env hold the same
+    const anchor = { time: 0, phase: 0, period: 0.25 };
+    const lfo = envOf({ rise: 1, anchor });
+    (
+      [
+        [undefined, 0.25],
+        [8, 0.125],
+      ] as const
+    ).forEach(([rate, held]) => {
+      const mods = { rate };
+      const level = steppedFrom(lfo, 0, 0.6 * RATE, mods);
+      expect(level).toBeCloseTo(held, 9);
+      const late = createLfoRunner(RATE);
+      late.start(0);
+      expect(late.point(0.6 * RATE, lfo, mods)).toBeCloseTo(level, 9);
+      const apart = createLfoRunner(RATE);
+      apart.start(0);
+      apart.point(0.1 * RATE, lfo, mods);
+      expect(apart.point(0.6 * RATE, lfo, mods)).toBeCloseTo(level, 9);
+    });
+    const switched = envOf({ mode: RETRIG, rise: 1, anchor });
+    switched.set(0.5, wire({ mode: ENV, rise: 1, anchor }));
+    pointsOf(switched, 0, 24000, 48000).forEach(([, level]) => expect(level).toBeCloseTo(0.25, 7));
+  });
+
+  it('counts a gap of whole periods as its points one by one do, the anchor of the clock anywhere', () => {
+    const start = 1000;
+    [0.37, 0.29, 0.123, 0.7, 1.1].forEach((period) =>
+      [0.31, 0.77, 0.05].forEach((phase) => {
+        const lfo = envOf({ loopback: 0.25, anchor: { time: 0.0123, phase, period } });
+        for (let k = 1; k <= 8; k++) {
+          const frame = start + k * period * RATE;
+          const late = createLfoRunner(RATE);
+          late.start(start);
+          expect(late.point(frame, lfo)).toBeCloseTo(steppedFrom(lfo, start, frame), 6);
+          const apart = createLfoRunner(RATE);
+          apart.start(start);
+          apart.point(start + 0.5 * period * RATE, lfo);
+          const later = start + (k + 0.5) * period * RATE;
+          expect(apart.point(later, lfo)).toBeCloseTo(steppedFrom(lfo, start, later), 6);
+        }
+      })
+    );
+  });
+
+  it('a loopback set in its hold loops from the end of the pass on, as if it had looped all along', () => {
+    // a ramp of 0.1 s, over at 0.1 s, then held; a loopback from 0.5 s on (a loop that doesn't divide the cycle), a
+    // route of Rate or none: stepped all along, its first point at 0.62 s (the chain from a route set late) or looped
+    // from the start, the same
+    const anchor = { time: 0, phase: 0, period: 0.1 };
+    [0.25, 0.7].forEach((loopback) =>
+      [undefined, 14].forEach((rate) => {
+        const mods = { rate };
+        const lfo = envOf({ anchor });
+        lfo.set(0.5, wire({ mode: ENV, loopback, anchor }));
+        const always = envOf({ loopback, anchor });
+        const stepped = createLfoRunner(RATE);
+        stepped.start(0);
+        const allAlong = createLfoRunner(RATE);
+        allAlong.start(0);
+        const late = createLfoRunner(RATE);
+        late.start(0);
+        for (let f = 0; f < RATE; f += LFO_SEGMENT) {
+          const level = stepped.point(f, lfo, mods);
+          const looping = allAlong.point(f, always, mods);
+          if (f < 0.62 * RATE) continue;
+          const first = late.point(f, lfo, mods);
+          // (at a jump of the loop the rounding of the clock decides which side a point is on)
+          const near = (x: number) => Math.min(x - loopback, 1 - x) < 1e-3;
+          if (near(level) || near(first)) continue;
+          expect(first).toBeCloseTo(level, 6);
+          expect(looping).toBeCloseTo(level, 6);
+        }
+      })
+    );
+  });
+
+  it('a loopback taken away on its loop holds the end at once, smoothed or not, as a runner from its Delay does', () => {
+    // a ramp of 1 s looped from 0.5, its loopback taken away at 2.3 s: the end (1), not the level of the loop there
+    const anchor = { time: 0, phase: 0, period: 1 };
+    [0, 0.01].forEach((smooth) => {
+      const lfo = envOf({ loopback: 0.5, smooth, anchor });
+      lfo.set(2.3, wire({ mode: ENV, smooth, anchor }));
+      pointsOf(lfo, 0, 0, 4 * RATE).forEach(([f, level]) => {
+        if (f >= 2.3 * RATE) expect(level).toBe(1);
+      });
+      const late = createLfoRunner(RATE);
+      late.start(0);
+      expect(late.point(2.5 * RATE, lfo)).toBe(1);
+    });
   });
 });
 

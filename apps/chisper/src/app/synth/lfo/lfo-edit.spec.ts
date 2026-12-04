@@ -1,7 +1,17 @@
 import { LFO_POINTS_MAX, LfoPoint } from '@chisper/preset-schema';
 import { lfoTable } from '../common/lfo/lfo-curve';
 import { LFO_SHAPE_OPTIONS } from './lfo-shapes';
-import { insertPoint, movePoint, nearestSpot, removePoint, setCurve } from './lfo-edit';
+import {
+  draggedLoop,
+  insertPoint,
+  loopAfterInsert,
+  loopAfterRemove,
+  movePoint,
+  nearestSpot,
+  removePoint,
+  setCurve,
+  toggleLoop,
+} from './lfo-edit';
 
 // a curved rise to 0.5, a line down to 0.2, a step to 0 at 0.6, then the wrap to 0 at 1
 const points: LfoPoint[] = [
@@ -83,6 +93,37 @@ describe('insertPoint', () => {
     expect(insertPoint(points, 1)).toBeNull();
     expect(gate16).toHaveLength(LFO_POINTS_MAX);
     expect(insertPoint(gate16, 0.01)).toBeNull();
+  });
+});
+
+describe('the loopback point', () => {
+  it('stays on its point as points are added or taken out before it, goes with its own', () => {
+    expect(loopAfterInsert(2, 1)).toBe(3);
+    expect(loopAfterInsert(2, 2)).toBe(3);
+    expect(loopAfterInsert(2, 3)).toBe(2);
+    expect(loopAfterInsert(undefined, 1)).toBeUndefined();
+    expect(loopAfterRemove(2, 1)).toBe(1);
+    expect(loopAfterRemove(2, 2)).toBeUndefined();
+    expect(loopAfterRemove(2, 3)).toBe(2);
+    expect(loopAfterRemove(0, 1)).toBe(0);
+    expect(loopAfterRemove(undefined, 1)).toBeUndefined();
+  });
+
+  it('is set on a point and taken off it again; none at the end of the cycle', () => {
+    expect(toggleLoop(points, undefined, 0)).toEqual({ loop: 0 });
+    expect(toggleLoop(points, 0, 2)).toEqual({ loop: 2 });
+    expect(toggleLoop(points, 2, 2)).toEqual({});
+    const ending: LfoPoint[] = [...points, [1, 0.5, 0]];
+    expect(toggleLoop(ending, undefined, 4)).toBeNull();
+    expect(toggleLoop(ending, 1, 4)).toBeNull();
+  });
+
+  it('is none while a drag has its point at the end of the cycle, again once it is back', () => {
+    expect(draggedLoop(points, 2)).toBe(2);
+    expect(draggedLoop(points, undefined)).toBeUndefined();
+    const atTheEnd = movePoint(points, 3, 1, 0) as LfoPoint[];
+    expect(draggedLoop(atTheEnd, 3)).toBeUndefined();
+    expect(draggedLoop(atTheEnd, 2)).toBe(2);
   });
 });
 

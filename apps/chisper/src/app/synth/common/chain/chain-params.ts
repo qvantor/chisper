@@ -57,7 +57,7 @@ export const MAX_PARAMS = 16;
 export const ROUTE = 7;
 export const ENVELOPES = 3;
 export const NOTE = 7 + ENVELOPES * 8;
-export const LFO_STATE = 9;
+export const LFO_STATE = 10;
 export const LFO_TABLE = 2049;
 
 // the params a chain is made with before it is told its own (a module that prewarms itself, a node made before the

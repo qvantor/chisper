@@ -21,7 +21,9 @@ use dsp_core::blocks::smooth;
 use dsp_core::envelope::{envelope_value, EnvelopeParams};
 use dsp_core::finite;
 use dsp_core::glided::glide_length;
-use dsp_core::lfo::{frac, Anchor, LfoBlock, LfoGlobal, LfoState, KNOBS, LFOS, PHASE, RATE, TABLE};
+use dsp_core::lfo::{
+    moved_phase, LfoBlock, LfoGlobal, LfoState, ENV, KNOBS, LFOS, PHASE, RATE, STATE, TABLE,
+};
 use dsp_core::macros::{levels_of, Macros};
 // the sources: ENV 1–3, VELO, LFO 1–4, MACRO 1–4 (those of the voices: MOD_SOURCES of the app)
 use dsp_core::sources::{is_lfo, is_macro, SOURCES};
@@ -47,8 +49,8 @@ pub const ROUTE: usize = 7;
 /// the values of a note: start, release (seconds of the context; NaN: held), velo, whether it starts its
 /// envelopes from levels, those levels, then attack, hold, decay, sustain, release and three curves of each
 pub const NOTE: usize = 7 + ENVELOPES * 8;
-/// the values of a state of an LFO: mode, delay, rise, smooth, phase, the anchor (time, phase, period), a new table
-pub const LFO_STATE: usize = 9;
+/// the values of a state of an LFO (`lfo::STATE`)
+pub const LFO_STATE: usize = STATE;
 
 /// the lines: the knobs of the units that are lines (`KNOB_LINES`: of the delay, the frequency, the resonance and
 /// the gain of each band of the EQ, the cutoff, the resonance, Drive, Var and Pan of the filter), then the dry and the
@@ -525,23 +527,7 @@ impl Modulation {
     /// the LFOs from `at` (seconds) on: LFO_STATE values each; `instantly`: there at once
     pub fn set_lfos(&mut self, at: f64, instantly: bool, values: &[f64]) {
         for (lfo, state) in values.chunks_exact(LFO_STATE).take(LFOS).enumerate() {
-            let period = state[7];
-            let anchor = (period.is_finite() && period > 0.0 && state[5].is_finite() && state[6].is_finite())
-                .then_some(Anchor {
-                    time: state[5],
-                    phase: state[6],
-                    period,
-                });
-            let state = LfoState {
-                mode: state[0] as u32,
-                delay: max(0.0, finite(state[1])),
-                rise: max(0.0, finite(state[2])),
-                smooth: max(0.0, finite(state[3])),
-                phase: frac(finite(state[4])),
-                anchor,
-                table: state[8] != 0.0,
-            };
-            self.globals[lfo].set(finite(at), &state, instantly);
+            self.globals[lfo].set(finite(at), &LfoState::from_values(state), instantly);
         }
     }
 
@@ -656,7 +642,7 @@ impl Modulation {
             }
             let value = moved_by(base, sum, &routes[0]);
             mods[knob] = Some(if knob == PHASE {
-                frac(value)
+                moved_phase(knobs.mode == ENV, value)
             } else {
                 clamp_to(value, &routes[0])
             });

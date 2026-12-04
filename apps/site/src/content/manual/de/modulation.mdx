@@ -196,12 +196,20 @@ Jede Form ist eine Linie durch Punkte, und du kannst jeden davon bearbeiten; die
   mindestens zwei.
 - **Segment biegen:** Zieh den Punkt in seiner Mitte nach oben oder unten; ein Doppelklick darauf macht es wieder
   gerade.
+- **Loop-Punkt setzen** (nur in **Env**): Rechtsklick auf einen Punkt (auf dem Touchscreen: ihn gedrückt halten);
+  ein Ring markiert ihn. Nach dem ersten Durchlauf wiederholt der LFO den Teil von diesem Punkt bis zum Ende des
+  Zyklus, im Diagramm schattiert, solange die Note klingt. Ein weiterer Rechtsklick entfernt ihn. Der Punkt ganz am
+  Ende des Zyklus kann keiner sein: Dorthin gezogen, ist er kein Loop-Punkt mehr.
 - Bis zu 64 Punkte.
 
 ### Modus und Regler
 
 - **Retrig** (Standard): Jede Note startet die Form von vorn, nach ihrem **Delay**.
 - **Free**: Der LFO läuft für sich, und alle Noten teilen ihn.
+- **Env**: Jede Note spielt die Form ein einziges Mal, wie eine Hüllkurve: nach ihrem **Delay**, von **Phase** bis
+  zum Ende des Zyklus, und bleibt dann auf dem Pegel, mit dem die Form endet. Ist **Rise** bis dahin nicht fertig,
+  bleibt er dort, wo die Einblendung angekommen ist. Eine neue Note startet sie von vorn. Mit einem Loop-Punkt
+  wiederholt der LFO einen Teil der Form, statt anzuhalten.
 
 | Regler | Bereich | Standard | Was er bewirkt |
 |---|---|---|---|

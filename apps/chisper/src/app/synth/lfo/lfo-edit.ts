@@ -1,6 +1,6 @@
 import { number } from '@chisper/math';
 import { envelopeCurve, LFO_POINTS_MAX, LfoPoint } from '@chisper/preset-schema';
-import { pointsLevel, segmentAt, segmentEnd } from '../common/lfo/lfo-curve';
+import { loopbackX, NO_LOOPBACK, pointsLevel, segmentAt, segmentEnd } from '../common/lfo/lfo-curve';
 
 // the edits of the points of an LFO on its chart (lfo-points.tsx), pure: each gives the new list, or null when
 // nothing changes. The points start at x 0 and go up (two at one x: a step), the last segment goes to the first
@@ -60,6 +60,25 @@ export const insertPoint = (points: Points, x: number): { points: LfoPoint[]; in
     index: j + 1,
   };
 };
+
+// the loopback point of env (an index of the points) as the points change: past a point added at `index` it moves
+// on; a point taken out at `index` takes it with it, one before it moves it back
+export const loopAfterInsert = (loop: number | undefined, index: number) =>
+  loop !== undefined && loop >= index ? loop + 1 : loop;
+export const loopAfterRemove = (loop: number | undefined, index: number) =>
+  loop === undefined || loop < index ? loop : loop === index ? undefined : loop - 1;
+
+// point i as the loopback point, or none again (it was): one at the end of the cycle has nothing to loop. Null when
+// nothing changes
+export const toggleLoop = (points: Points, loop: number | undefined, i: number): { loop?: number } | null => {
+  if (loop === i) return {};
+  return loopbackX(points, i) < NO_LOOPBACK ? { loop: i } : null;
+};
+
+// the loopback point as a drag leaves the points: none while the drag has its point at the end of the cycle (it loops
+// nothing there), again once the same drag takes it back
+export const draggedLoop = (points: Points, loop: number | undefined) =>
+  loopbackX(points, loop) < NO_LOOPBACK ? loop : undefined;
 
 // the spot of the line (its points in px) nearest to (x, y) within `radius` px: the projection on the nearest of
 // its segments (a step is a vertical one), or null farther away

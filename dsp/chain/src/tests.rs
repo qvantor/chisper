@@ -10,7 +10,7 @@ use crate::modulation::{
 };
 use crate::units::*;
 use crate::{delay, eq, fxfilter};
-use dsp_core::lfo::RATE;
+use dsp_core::lfo::{PHASE, RATE};
 use dsp_core::sources::VELO;
 
 const BLOCK: usize = 128;
@@ -428,6 +428,17 @@ fn a_rest_is_the_blocks_it_skipped() {
 // so with routes: the routes are worked out at rest too (the time and the offsets of the delay through their pole,
 // the lines that glide from where they were on a new note, a knob of a unit a macro moves in the silence; a route on
 // Time holds the delay awake for the length of its line)
+// the states of the LFOs (LFO_STATE values each, their tables the default one): `mode`, `phase`, the period of each,
+// the loopback point of ENV (1: none)
+fn lfo_states(mode: f64, phase: f64, periods: [f64; 4], loopback: f64) -> Vec<f64> {
+    let states: Vec<f64> = periods
+        .into_iter()
+        .flat_map(|period| [mode, 0.0, 0.0, 0.0, phase, 0.0, 0.0, period, 0.0, loopback])
+        .collect();
+    assert_eq!(states.len(), 4 * LFO_STATE);
+    states
+}
+
 #[test]
 fn a_rest_with_routes_is_the_blocks_it_skipped() {
     let rate = 44100.0;
@@ -483,11 +494,7 @@ fn a_rest_with_routes_is_the_blocks_it_skipped() {
         let mut chain = chain_of(rate, &kinds, 0.5, true);
         chain.restless = restless;
         // sines of 10 and of 7.7 Hz on the clock (free)
-        let mut lfos = vec![0.0; 4 * LFO_STATE];
-        for (lfo, period) in [0.1, 0.13, 0.1, 0.1].into_iter().enumerate() {
-            lfos[lfo * LFO_STATE..(lfo + 1) * LFO_STATE]
-                .copy_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, period, 0.0]);
-        }
+        let lfos = lfo_states(1.0, 0.0, [0.1, 0.13, 0.1, 0.1], 1.0);
         chain.written(0).0.set_lfos(0.0, true, &lfos);
         chain.written(0).0.set_routes(&routes);
         let first = note(0.0, 0.05, 1.0);
@@ -1199,11 +1206,7 @@ fn a_macro_moves_the_rate_of_an_lfo_without_a_note() {
         let mut chain = chain_of(rate, &[DISTORTION], 0.5, false);
         chain.push(event(CLEAR, 0.0, 0.0, &[]));
         // a sine on the clock (free), its table the default one
-        let mut values = vec![0.0; 4 * LFO_STATE];
-        for lfo in 0..4 {
-            values[lfo * LFO_STATE..(lfo + 1) * LFO_STATE]
-                .copy_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, period, 0.0]);
-        }
+        let values = lfo_states(1.0, 0.0, [period; 4], 1.0);
         chain.written(0).0.set_lfos(0.0, true, &values);
         let mut routes = Vec::new();
         route(
@@ -1244,11 +1247,7 @@ fn a_route_of_the_note_moves_a_knob_of_an_lfo_only_with_a_note() {
         let mut chain = chain_of(rate, &[DISTORTION], 0.5, false);
         chain.push(event(CLEAR, 0.0, 0.0, &[]));
         // a sine on the clock (free), its table the default one
-        let mut values = vec![0.0; 4 * LFO_STATE];
-        for lfo in 0..4 {
-            values[lfo * LFO_STATE..(lfo + 1) * LFO_STATE]
-                .copy_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, period, 0.0]);
-        }
+        let values = lfo_states(1.0, 0.0, [period; 4], 1.0);
         chain.written(0).0.set_lfos(0.0, true, &values);
         let mut routes = Vec::new();
         route(
@@ -1281,6 +1280,88 @@ fn a_route_of_the_note_moves_a_knob_of_an_lfo_only_with_a_note() {
         &run(0.1, false, false),
         "no note: the knob its own",
     );
+}
+
+// an LFO in ENV of the last note on a knob: one pass of its shape, then its end held (the default sine ends at 0, on a
+// bipolar route the knob down by half its amount: the mix 0.5 - 0.3), or the part from its loopback point on again
+// and again
+#[test]
+fn an_lfo_in_env_moves_a_knob_once_then_holds_its_end_or_loops() {
+    let rate = 48000.0;
+    let frames = 100 * BLOCK;
+    let input = [vec![0.5f32; frames], vec![0.5f32; frames]];
+    let run = |mode: f64, loopback: f64, mix: f64, routed: bool| {
+        let mut chain = chain_of(rate, &[DISTORTION], mix, false);
+        chain.push(event(CLEAR, 0.0, 0.0, &[]));
+        // a sine of 50 ms, its table the default one
+        let values = lfo_states(mode, 0.0, [0.05; 4], loopback);
+        chain.written(0).0.set_lfos(0.0, true, &values);
+        let mut routes = Vec::new();
+        if routed {
+            route(
+                &mut routes,
+                DISTORTION as usize * KEYS + MIX_KEY,
+                LFO_SOURCE,
+                0.6,
+                0.0,
+                1.0,
+            );
+            routes[6] = 1.0;
+        }
+        chain.written(0).0.set_routes(&routes);
+        chain.written(0).0.set_note(true, &note(0.0, 0.0, 1.0));
+        render(&mut chain, &input, |_, _| {})
+    };
+    let env = 2.0;
+    let still = run(env, 1.0, 0.2, false);
+    let held = run(env, 1.0, 0.5, true);
+    let looped = run(env, 0.5, 0.5, true);
+    let retrig = run(0.0, 1.0, 0.5, true);
+    let apart = |a: &[Vec<f32>], range: core::ops::Range<usize>| {
+        range.fold(0.0f32, |worst, i| worst.max((a[0][i] - still[0][i]).abs()))
+    };
+    // the pass: 50 ms, its gains 10 ms after it
+    let after = 40 * BLOCK;
+    assert!(apart(&held, 0..2400) > 0.01);
+    assert!(
+        apart(&held, after..frames) < 1e-6,
+        "{}",
+        apart(&held, after..frames)
+    );
+    assert!(apart(&looped, after..frames) > 0.01);
+    assert!(apart(&retrig, after..frames) > 0.01);
+}
+
+// VELO on Phase of an LFO in ENV (the default sine, its knob 0.4) moves the start of its pass on it, within 0..1: past
+// the end the pass over at once, however far (wrapped, +0.65 started it at 0.05: the longer pass of a harder note)
+#[test]
+fn a_route_on_the_phase_of_an_lfo_in_env_moves_it_on_its_pass_not_around_the_cycle() {
+    let rate = 48000.0;
+    let frames = 100 * BLOCK;
+    let input = [vec![0.5f32; frames], vec![0.5f32; frames]];
+    let run = |amount: f64| {
+        let mut chain = chain_of(rate, &[DISTORTION], 0.5, false);
+        chain.push(event(CLEAR, 0.0, 0.0, &[]));
+        let values = lfo_states(2.0, 0.4, [0.1; 4], 1.0);
+        chain.written(0).0.set_lfos(0.0, true, &values);
+        let mut routes = Vec::new();
+        route(
+            &mut routes,
+            DISTORTION as usize * KEYS + MIX_KEY,
+            LFO_SOURCE,
+            0.6,
+            0.0,
+            1.0,
+        );
+        routes[6] = 1.0;
+        route(&mut routes, LFO_TARGET + PHASE, VELO, amount, 0.0, 1.0);
+        chain.written(0).0.set_routes(&routes);
+        chain.written(0).0.set_note(true, &note(0.0, 0.0, 1.0));
+        render(&mut chain, &input, |_, _| {})
+    };
+    same(&run(0.65), &run(0.7), "past the end: the pass over");
+    let (over, short) = (run(0.65), run(0.3));
+    assert!((0..frames).any(|i| (over[0][i] - short[0][i]).abs() > 0.01));
 }
 
 // a switch of a unit with lines (the mode of the delay, the types of the bands of the EQ) is no knob a route moves:
@@ -1349,11 +1430,7 @@ fn an_lfo_moves_the_lines_of_the_mix_and_of_the_delay() {
     let input = [vec![0.5f32; frames], vec![0.5f32; frames]];
     let lfos = |chain: &mut Chain| {
         // a sine of 10 Hz on the clock (free), its table the default one
-        let mut values = vec![0.0; 4 * LFO_STATE];
-        for lfo in 0..4 {
-            values[lfo * LFO_STATE..(lfo + 1) * LFO_STATE]
-                .copy_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0]);
-        }
+        let values = lfo_states(1.0, 0.0, [0.1; 4], 1.0);
         chain.written(0).0.set_lfos(0.0, true, &values);
     };
 

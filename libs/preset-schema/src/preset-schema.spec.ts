@@ -411,6 +411,24 @@ describe('normalizePreset', () => {
     expect(normalizePreset({}).lfo.l1).not.toHaveProperty('points');
   });
 
+  it('keeps an LFO in env and its loopback point, one of its points (0 too), none without them', () => {
+    const points = [
+      [0, 0, 0],
+      [0.25, 1, 0],
+      [1, 0.8, 0],
+    ];
+    expect(normalizePreset({ lfo: { l1: { mode: 'env', points, loop: 1 } } }).lfo.l1).toMatchObject({
+      mode: 'env',
+      points,
+      loop: 1,
+    });
+    expect(normalizePreset({ lfo: { l1: { points, loop: 0 } } }).lfo.l1.loop).toBe(0);
+    // out of the points, without points: none, not written
+    expect(normalizePreset({ lfo: { l1: { points, loop: 3 } } }).lfo.l1).not.toHaveProperty('loop');
+    expect(normalizePreset({ lfo: { l2: { mode: 'env', loop: 1 } } }).lfo.l2).not.toHaveProperty('loop');
+    expect(normalizePreset({}).lfo.l1).not.toHaveProperty('loop');
+  });
+
   it('keeps a bipolar route as an object, a uni one as its amount', () => {
     const mod = { 'lfo1:filter.gain': { a: 0.5, bi: true }, 'lfo2:osc1.wave': -0.25, 'env2:lfo1.rate': 1 };
     expect(normalizePreset({ mod }).mod).toEqual(mod);
@@ -965,7 +983,7 @@ describe('normalizePreset', () => {
     ['an LFO smooth over 0.5 s', { ...preset, lfo: { l2: { smooth: 0.6 } } }],
     ['an LFO phase over 1', { ...preset, lfo: { l2: { phase: 1.1 } } }],
     ['an unknown LFO shape', { ...preset, lfo: { l3: { shape: 'noise' } } }],
-    ['an unknown LFO mode', { ...preset, lfo: { l3: { mode: 'env' } } }],
+    ['an unknown LFO mode', { ...preset, lfo: { l3: { mode: 'sync' } } }],
     ['an LFO division out of the list', { ...preset, lfo: { l1: { div: 44 } } }],
     ['an LFO division not whole', { ...preset, lfo: { l1: { delayDiv: 1.5 } } }],
     ['an LFO BPM not a flag', { ...preset, lfo: { l1: { bpm: 1 } } }],

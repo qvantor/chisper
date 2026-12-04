@@ -73,8 +73,8 @@ export const fxPresetParams = (file, module = 'FXReverb') => {
 const uint = (n) => (n < 24 ? n : { uint: n, info: 24 });
 
 // the init state (`host state`) with oscillator i of `oscs` (A, B: `Oscillator<i>`) on `Tables/<path>` (a table of
-// `frames` frames of 2048 samples) and with its plain params `params`; one not listed keeps the init's. Mod slot i
-// of `slots` routes `source` (LFO 1..10: 6..15, Macro 1: 25) to `param` (its id) named `name` of `Oscillator<osc>`
+// `frames` frames of 2048 samples) and with its plain params `params`; one not listed keeps the init's. The rest are
+// options, each none by default. Mod slot i of `slots` routes `source` (LFO 1..10: 6..15, Macro 1: 25) to `param` (its id) named `name` of `Oscillator<osc>`
 // by `amount` (%), `bipolar`; of an effect of the main rack `type` is its module (FXDelay: kParamWet 1, kParamFreq
 // 2, kParamBW 3, kParamTimeL 6, kParamTimeR 7, kParamFeedback 9) and `osc` its index in the rack (0 the first).
 // `noise` puts the noise oscillator (`Oscillator3`, its `NoiseOsc3`) on the sample at `path` (under the noises of
@@ -83,8 +83,11 @@ const uint = (n) => (n < 24 ? n : { uint: n, info: 24 });
 // { module, type, params, kept } an item { <module>: { plainParams, ...kept }, type } (a compressor is `FXComp`,
 // type 5, a chorus `FXChorus`, type 3), its plain params not listed at their defaults; their values are floats of
 // 32 bits (the host renders silence on some written as doubles). `kept` is what the module keeps beside its
-// params, floats too (the chorus the phase of its LFO, `lfophasor`: 0..1 of a cycle)
-export const editedState = (initFile, oscs, slots = [], noise = null, fx = null) => {
+// params, floats too (the chorus the phase of its LFO, `lfophasor`: 0..1 of a cycle). `lfos` edits LFO modules
+// (`LFO<index>`): each { index, params, points, loop } its plain params (a name, kParamMode 'Envelope', as it is,
+// the others floats) and its curve: `points` [x, level, c] (c its curveVals: 0.5 a line), written as the presets
+// have it (yVals 1 - the level, a point more at x 1 at the level of the first), `loop` its loopbackPointNum
+export const editedState = (initFile, oscs, { slots = [], noise = null, fx = null, lfos = [] } = {}) => {
   const init = readFileSync(initFile);
   const length = Number(init.readBigUInt64LE(9));
   const header = JSON.parse(init.subarray(17, 17 + length).toString());
@@ -106,15 +109,12 @@ export const editedState = (initFile, oscs, slots = [], noise = null, fx = null)
     set(sampler, 'sampleRate', noise.rate);
     if (noise.params) set(sampler, 'plainParams', { map: Object.entries(noise.params) });
   }
+  // (a param that is a name, the Type of a reverb or of a filter, kParamMode of an LFO, is written as it is)
+  const floats = (values) =>
+    Object.entries(values).map(([key, value]) => [key, typeof value === 'string' ? value : { f32: value }]);
   if (fx)
     set(get(doc, 'FXRack0'), 'FX', {
       array: fx.map(({ module, type, params = {}, kept = {} }) => {
-        // (a param that is a name, the Type of a reverb or of a filter, is written as it is)
-        const floats = (values) =>
-          Object.entries(values).map(([key, value]) => [
-            key,
-            typeof value === 'string' ? value : { f32: value },
-          ]);
         const plain = floats(params);
         return {
           map: [
@@ -125,6 +125,23 @@ export const editedState = (initFile, oscs, slots = [], noise = null, fx = null)
         };
       }),
     });
+  lfos.forEach(({ index, params = {}, points, loop }) => {
+    const lfo = get(doc, `LFO${index}`);
+    const plain = floats(params);
+    if (plain.length) set(lfo, 'plainParams', { map: plain, info: plain.length });
+    if (points) {
+      const all = [...points, [1, points[0][1], 0.5]];
+      const array = (values) => ({ array: values.map((value) => ({ f32: value })), info: values.length });
+      const curve = [
+        ['curveVals', array(all.map(([, , c]) => c))],
+        ...(loop === undefined ? [] : [['loopbackPointNum', uint(loop)]]),
+        ['numPoints', uint(points.length)],
+        ['xVals', array(all.map(([x]) => x))],
+        ['yVals', array(all.map(([, level]) => 1 - level))],
+      ];
+      set(lfo, 'curveData', { map: curve, info: curve.length });
+    }
+  });
   slots.forEach(({ source, osc, param, name, amount, bipolar, type = 'Oscillator' }, i) => {
     const params = [['kParamAmount', { f64: amount }], ...(bipolar ? [['kParamBipolar', { f32: 1 }]] : [])];
     set(doc, `ModSlot${i}`, {

@@ -1,6 +1,7 @@
 import { wasmCore } from '../../../../test-utils/wasm';
-import { FX_KINDS, neutralState } from '../chain/chain-params';
+import { FX_KINDS, LFO_STATE, neutralState } from '../chain/chain-params';
 import { createEngineWasm, EngineExports } from '../engine/engine-wasm';
+import { ENV, lfoStateValues, NO_LOOPBACK } from '../lfo/lfo-curve';
 import type { VoiceEvent, VoicesReportMessage } from './voice-options';
 import { prewarmVoices, WarmVoices, WarmVoicesFactory } from './voices-prewarm';
 import {
@@ -303,6 +304,75 @@ describe('the warm-up of the voices', () => {
     expect(flags[0]).toBe(1);
     flags.forEach((flag) => expect([0, 1]).toContain(flag));
     store.free();
+  });
+
+  // the voices of the scope, LFO 1 heard on the gain of the sine of the first one (the table of the warm-up is
+  // silent) and the last state of the LFOs changed by `change` (its values as the shared is told them, LFO 1 first)
+  const heard = (change: (values: Float64Array) => void = () => undefined) => {
+    const states: { at: number; values: number[] }[] = [];
+    const scope = createOscScope({
+      ...core,
+      osc_shared_lfos: (handle: number, at: number, instantly: number) => {
+        const values = scope.command().subarray(0, 4 * LFO_STATE);
+        states.push({ at, values: Array.from(values) });
+        if (states.length === 5) change(values);
+        return core.osc_shared_lfos(handle, at, instantly);
+      },
+    } as EngineExports);
+    const store = createTableStoreWasm(scope);
+    const blocks: Float32Array[] = [];
+    prewarmVoices(scope, store, RATE, (warmStore, warmShared) => {
+      const voices = createVoiceScopeWasm(scope, RATE, warmStore, warmShared);
+      return {
+        ...voices,
+        apply: (events) =>
+          voices.apply(
+            events.map((event) =>
+              event.kind === 'on' && event.voice === 0
+                ? {
+                    ...event,
+                    options: {
+                      ...event.options,
+                      routes: [
+                        ...event.options.routes,
+                        { source: 4, param: 'gain2', amount: -0.5, min: 0, max: 1 },
+                      ],
+                    },
+                  }
+                : event
+            )
+          ),
+        process: (frame, outL, outR) => {
+          voices.process(frame, outL, outR);
+          blocks.push(outL.slice());
+        },
+      };
+    });
+    store.free();
+    return { states, blocks };
+  };
+
+  it('switches the LFO of the voice of the scope into Env with a loopback point: its pass over at once, it loops', () => {
+    const { states, blocks } = heard();
+    // (two states of the voices alone, three of the scope: the last one Env in block 3, the shape kept)
+    expect(states).toHaveLength(5);
+    const last = states[4];
+    expect(last.at).toBe((3 * 128) / RATE);
+    expect(last.values.slice(0, LFO_STATE)).toEqual(
+      lfoStateValues({
+        mode: ENV,
+        delay: 0.003,
+        rise: 0.005,
+        smooth: 0.002,
+        phase: 0.9,
+        loopback: 0.5,
+        anchor: { time: 0, phase: 0, period: 0.05 },
+      })
+    );
+    // the same with no loopback (the end held): the blocks before it alike, those from it not, the loop plays
+    const held = heard((values) => values.set([NO_LOOPBACK], LFO_STATE - 1));
+    const apart = blocks.map((block, k) => block.some((value, i) => value !== held.blocks[k][i]));
+    expect(apart).toEqual([false, false, false, true, true, true]);
   });
 
   it('throws what its factory throws: the kernels it built by then go to the store of the scope all the same', () => {

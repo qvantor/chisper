@@ -13,9 +13,10 @@ export {
   strokePath,
 } from './line-chart';
 export { Handle } from './handle';
-export { AmountDot } from './amount-dot';
+export { AmountDot, LONG_PRESS } from './amount-dot';
 export { startModDrag, MOD_DWELL_ATTR } from './mod-drag';
 export { CONTROL_MENU_ATTR, MenuPanel, MidiMenuActions } from './control-menu';
+export { useLongPress } from './control-menu/long-press';
 export {
   MIDI_INSET_ATTR,
   MIDI_LEARN_CLASS,

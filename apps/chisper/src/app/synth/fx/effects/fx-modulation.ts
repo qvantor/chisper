@@ -10,10 +10,11 @@ import { EnvelopeParams, envelopeValue } from '../../common/envelope/envelope-cu
 import {
   createLfoGlobal,
   createLfoRunner,
-  frac,
+  ENV,
   LfoGlobal,
   LfoMods,
   LfosState,
+  movedPhase,
 } from '../../common/lfo/lfo-curve';
 
 // the modulation of the fx knobs: there is one fx for the whole synth, so its knobs follow the envelopes and the
@@ -209,7 +210,8 @@ export const createNoteLfos = (
         else if (note) sum += routeTerm(list[r], noteLevel(note, source, t - note.start));
       }
       const value = movedBy(base, sum, list[0]);
-      mods[knob] = knob === 'phase' ? frac(value) : clampTo(value, list[0]);
+      mods[knob] =
+        knob === 'phase' ? movedPhase(global.knobs(t).mode === ENV, value) : clampTo(value, list[0]);
     }
     return mods;
   });

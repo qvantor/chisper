@@ -9,6 +9,7 @@ import {
   NOTE_DOT_RADIUS,
   onFrame,
   POINT_RADIUS,
+  theme,
   useLineChartContext,
   useLiveCanvas,
   XAxis,
@@ -19,7 +20,7 @@ import { LfoId, LFOS, LfoPoint } from '@chisper/preset-schema';
 import { ModRoute, ModulationContext, readsSource } from '../../common/modules/modulation';
 import { SynthContext } from '../../common/modules/synth';
 import { SynthCoreContext } from '../../common/modules/synth-core';
-import { lfoTable } from '../../common/lfo/lfo-curve';
+import { lfoTable, loopbackX, NO_LOOPBACK } from '../../common/lfo/lfo-curve';
 import type { LfoParams } from '../../common/modules/lfos';
 import { shapePoints } from '../lfo-shapes';
 import { LfoPoints } from './lfo-points';
@@ -109,24 +110,50 @@ const NoteDot = ({ id }: { id: LfoId }) => {
   return canvas;
 };
 
+// the part of the cycle the pass of env plays again and again: from its loopback point to the end, shaded, a dashed
+// line at its start
+const LoopPart = ({ x }: { x: number }) => {
+  const { scaleX, scaleY } = useLineChartContext();
+  const [left, right] = [scaleX(x), scaleX(1)];
+  const [top, bottom] = scaleY.range();
+  return (
+    <g data-testid='lfo-loop' pointerEvents='none'>
+      <rect
+        x={left}
+        y={Math.min(top, bottom)}
+        width={right - left}
+        height={Math.abs(bottom - top)}
+        fill={theme.colors.accent}
+        fillOpacity={0.08}
+      />
+      <line x1={left} x2={left} y1={top} y2={bottom} stroke={theme.colors.accent} strokeDasharray='2 2' />
+    </g>
+  );
+};
+
 interface Props {
   id: LfoId;
   lfo: LfoParams;
-  // the points edited on the chart (a shape of the LFO as points from its first change on)
-  onPointsChange: (points: LfoPoint[]) => void;
+  // the points edited on the chart (a shape of the LFO as points from its first change on) and the loopback point of
+  // env (an index of them)
+  onPointsChange: (points: LfoPoint[], loop: number | undefined) => void;
 }
 
 // a cycle of the shape of an LFO with its points on it (those of its own, or the shape as points: LfoPoints
-// drags, curves, adds and takes them out), the dot of the last note on it
-export const LfoChart = ({ id, lfo: { shape, points }, onPointsChange }: Props) => {
+// drags, curves, adds and takes them out), the dot of the last note on it. In env its line ends at the level its
+// pass holds, its loopback point is set there (the part it loops shaded)
+export const LfoChart = ({ id, lfo: { shape, points, mode, loop }, onPointsChange }: Props) => {
+  const env = mode === 'env';
   const data = React.useMemo(
     () =>
-      Array.from(lfoTable(shape, points, POINTS - 1), (level, i): [number, number] => [
+      Array.from(lfoTable(shape, points, POINTS - 1, env), (level, i): [number, number] => [
         i / (POINTS - 1),
         level,
       ]),
-    [shape, points]
+    [shape, points, env]
   );
+  const shown = points ?? shapePoints(shape);
+  const looped = env ? loopbackX(points, loop) : NO_LOOPBACK;
   return (
     <Chart
       domainX={DOMAIN_X}
@@ -137,8 +164,9 @@ export const LfoChart = ({ id, lfo: { shape, points }, onPointsChange }: Props) 
     >
       <Grid />
       {/* as thin as the line of an envelope */}
+      {looped < NO_LOOPBACK && <LoopPart x={looped} />}
       <Line data={data} style={{ strokeWidth: 1 }} />
-      <LfoPoints points={points ?? shapePoints(shape)} line={data} onChange={onPointsChange} />
+      <LfoPoints points={shown} loop={loop} env={env} line={data} onChange={onPointsChange} />
     </Chart>
   );
 };

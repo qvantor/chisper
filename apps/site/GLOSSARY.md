@@ -157,6 +157,7 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | tail (what sounds on after the last note)       | la cola                                    | der Ausklang                                | de: Fahne (of a reverb alone)                                   |
 | seamless loop                                   | el loop sin cortes                         | der nahtlose Loop                           | es: bucle                                                       |
 | loop point (where a loop starts again)          | el punto de loop                           | der Loop-Punkt                              | es: punto de bucle                                              |
+| pass (the shape of an LFO in **Env** once)      | la pasada                                  | der Durchlauf                               | es: ciclo; de: Zyklus (a cycle repeats)                         |
 | player (of audio files)                         | el reproductor                             | der Player                                  | de: Abspieler                                                   |
 | click (a short noise in the sound)              | el chasquido                               | der Knackser                                | es: clic (of the mouse); de: Klick                              |
 | to fade out                                     | desvanecerse                               | ausblenden                                  | de: ausfaden                                                    |

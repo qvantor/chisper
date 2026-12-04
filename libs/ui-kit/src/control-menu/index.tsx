@@ -11,9 +11,10 @@ import { text10, text12, textBold12 } from '../common/styles';
 import { singlePointerTracker } from '../common/utils';
 import { OFF_OPACITY } from '../common/utils/mod-routes';
 import { Lamp } from '../lamp';
-import { AMOUNT_TRAVEL, amountText, LONG_PRESS, stepAmount, STILL } from '../amount-dot';
+import { AMOUNT_TRAVEL, amountText, stepAmount } from '../amount-dot';
 import type { HandleModulation } from '../handle';
 import { midiAttrs, MidiLearnContext, MidiMenuItem, useMidiMark } from '../midi-learn';
+import { useLongPress } from './long-press';
 
 // what the menu of a control shows and changes
 export interface ControlMenuProps {
@@ -588,16 +589,16 @@ export const useControlMenu = (props: ControlMenuProps) => {
     midi !== null;
   const anchorRef = React.useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = React.useState<DOMRect | null>(null);
-  const [trackPointer] = React.useState(singlePointerTracker);
   // the press of the control while it is held: taken once the menu opens
-  const held = React.useRef<{ taken: boolean } | null>(null);
+  const press = useLongPress();
+  const { take } = press;
 
   const open = React.useCallback(() => {
     const element = anchorRef.current;
     if (!element) return;
-    if (held.current) held.current.taken = true;
+    take();
     setAnchor(element.getBoundingClientRect());
-  }, []);
+  }, [take]);
   const close = React.useCallback(() => setAnchor(null), []);
 
   const onContextMenu = React.useCallback(
@@ -623,31 +624,8 @@ export const useControlMenu = (props: ControlMenuProps) => {
       shown.onPolarity(!shown.bipolar);
       return false;
     }
-    const { clientX, clientY } = e;
     const waits = enabled && (e.pointerType === 'touch' || e.pointerType === 'pen');
-    const press = { taken: false };
-    let still = waits;
-    let timer: number | undefined;
-    const tracked = trackPointer(
-      e,
-      (move) => {
-        if (press.taken) return;
-        if (still && Math.hypot(move.clientX - clientX, move.clientY - clientY) > STILL) {
-          still = false;
-          window.clearTimeout(timer);
-        }
-        if (!still) onMove(move);
-      },
-      (lost) => {
-        window.clearTimeout(timer);
-        if (held.current === press) held.current = null;
-        onEnd?.(!lost && still && !press.taken);
-      }
-    );
-    if (!tracked) return false;
-    held.current = press;
-    if (waits) timer = window.setTimeout(() => still && open(), LONG_PRESS);
-    return { waits };
+    return press.track(e, { waits, onLongPress: open, onMove, onEnd }) && { waits };
   };
 
   return {

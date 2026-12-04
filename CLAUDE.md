@@ -74,7 +74,8 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   rendered by the cores of the tree and of `<ref>`, their difference in dB under the signal (a half of the engine
   against the core `<ref>` has it in, `chain.wasm` or `wavetable-osc.wasm` before the engine; a scene of a core
   `<ref>` has not, the chain: against the scene of that name as `<ref>` renders it, ours without the limiter; so are
-  those of its chain of other kinds and of its voices of other options, the warp: `hasOscWarp`).
+  those of its chain of other kinds, of its voices of other options, the warp: `hasOscWarp`, and with LFOs of
+  another state, `LFO_STATE`).
 - `node scripts/renders/run.mjs` — renders of the reference Audio Unit (macOS, `.env` `RENDERS_*`) into
   `dsp/measurements/*.json`, which the specs compare the engine with. An effect of its rack goes into its state
   (`state.mjs`), a signal of ours through it as a one-shot sample of its noise oscillator; renders of different
@@ -142,7 +143,8 @@ time).
   place in a chain by default is `FX_ORDER`), the knob ids of `targets.rs` / `VOICE_MODULES` (a new module goes last;
   `voice-modules.spec` holds them), `WARP_MODES` (the modes of `warp.rs` by their index; `warp-model.spec` holds the
   order), `MOD_SOURCES` (the index of a source in both cores: 0–2 ENV, 3 VELO, 4–7 LFO, 8–11 MACRO;
-  `dsp-core/src/sources.rs` for both, `isLfoSource`/`isMacroSource` of `chain-params.ts`), `CHAIN_EVENT` (`SET_MACROS` 8 last).
+  `dsp-core/src/sources.rs` for both, `isLfoSource`/`isMacroSource` of `chain-params.ts`), `CHAIN_EVENT` (`SET_MACROS` 8 last),
+  the modes of an LFO (`LFO_MODES` of the schema: RETRIG 0, FREE 1, ENV 2 of `lfo.rs` and `lfo-curve.ts`).
 - **Analytics** (`common/services/analytics.ts`: PostHog Cloud EU, its slim SDK bundled, through `ANALYTICS_PATH`
   rewritten by `netlify.toml`): `feature_used` only from what a user does (a handler of the UI or an action it calls,
   never a state set by `applySnap`, a preset, an undo or a restore: `analytics-features.spec`); a failure the user
@@ -465,8 +467,9 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   reads the levels of its pitch); a bend of a < 0 on a ramp at 0.9 and 1 is within 8 dB a third of an octave of it
   (its harmonics a comb from 5 kHz on).
 - Behaviour checked against the reference AU measurements (`dsp/measurements/`: unison, blend, spread, phases,
-  frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp; `compressor`, `chorus`, `delay`,
-  `eq` and `reverb` for the effects). Aliasing −70 dB, spurs −80 dB.
+  frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp, the Env of an LFO (`lfo-env`,
+  `lfo-env-measured.spec.ts`); `compressor`, `chorus`, `delay`, `eq` and `reverb` for the effects). Aliasing −70 dB,
+  spurs −80 dB.
 - The filter of a voice (`filter.rs`): the types of a BiquadFilterNode (a TPT SVF, bit for bit as before) and the
   model types of the AU (`dsp-core/src/filter_model.rs`, measured: `filter-types.json`, `filter-types-measured.spec.ts`;
   the resonance by the cutoff: `filter-resonance.json`, `filter-resonance-measured.spec.ts`):
@@ -603,7 +606,22 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 - `sound-switch.ts` — a preset switch fades the output, waits for voices to end, applies the preset, clears FX tails
   and the limiter, then unmutes; held keys restart on the new preset.
 - `envelopes.ts` (ENV 1–3, velocity curve; curves shared via `envelope/envelope-curve.ts`), `lfos.ts` (LFO 1–4,
-  shapes as 2048-point tables, `lfo/lfo-curve.ts` shared by main thread, worklets and specs, mirrored in `lfo.rs`),
+  shapes as 2048-point tables, `lfo/lfo-curve.ts` shared by main thread, worklets and specs, mirrored in `lfo.rs`;
+  Env: one pass of the shape from Phase to the end of the cycle after its Delay, its wraps counted at the points (the
+  cycles between two at the period of each anchor between them, `cycles`, less what its phase moved, a whole number:
+  points a period apart or more too, a hidden tab, a first point late), then the end held as it was, the smoothing and
+  a Rise longer than the pass frozen (the Rise at the time the pass ended, between the shares of the pass at two
+  points, however late a point tells it) and nothing of it worked out, its blocks flat: the Audio Unit freezes them too; the end level is the last level of the table of Env, of the points at x 1 or
+  the first one, a mode into or out of Env sends a table. A loopback point, `loop` of the snapshot an index of the
+  points (a right click in Env, a ring, the part shaded), loops the part from its x to the end; it goes as `loopback`
+  in the state, `LFO_STATE` 10, 1 none. One set in the hold loops as if from the end of the pass (its cycles from the
+  last point that counted them, `at` of `EnvPass`; a route of Rate goes on in the hold), one taken away on the loop
+  holds the end at once (`looping`): whenever a runner began, the same level. Its Phase is a place on the pass: a new one glides there in a line (by the
+  shortest arc across 0 it ended the pass), a route moves it within 0..1, past the end the pass over (`moved_phase`;
+  the voices know the mode at a point by `BaseOf::on_pass`); a note switched into Env from another mode reads its
+  pass from its Delay as if it had played it all along (over: its end at once, `counted`); a first point after the
+  pass (the chain from a route set late) starts its smoothing at the end. Without a note the end, or the loop by the
+  phase of the clock alone, a whole number of loops a cycle, the nearest to a note's: no jump where the clock wraps),
   `modulation.ts` (routes `<source>:<knob>`, targets in `modulation-targets.ts`, at most 64 routes and 4 per knob;
   the levels of MACRO 1–4 of the preset, `$macros` (snapshot, dirty, Save, WAV, what MIDI Learn reads),
   `setMacro(id, level, at?, source?)`: every move with its time in `$macroMoves`, the moves of a task in one list

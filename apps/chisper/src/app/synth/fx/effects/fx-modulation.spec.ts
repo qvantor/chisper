@@ -1,5 +1,5 @@
 import { EnvelopeParams } from '../../common/envelope/envelope-curve';
-import { FREE, frac, lfoTable, LfoWire, RETRIG } from '../../common/lfo/lfo-curve';
+import { ENV as ENV_MODE, FREE, frac, lfoTable, LfoWire, RETRIG } from '../../common/lfo/lfo-curve';
 import { createFxModulator, createNoteLfos, FxNote, FxRoute, routedValue } from './fx-modulation';
 
 const RATE = 48000;
@@ -220,6 +220,26 @@ describe('createNoteLfos', () => {
     // a level of 0: at the rate of its knob again, from where it is
     levels[1] = 0;
     expect(lfos.level(0, at(0.4))).toBeCloseTo(0.5, 4);
+  });
+
+  it('a route moves Phase of Env on its pass within 0..1: past the end the pass over at once', () => {
+    const env: Partial<LfoWire> = {
+      mode: ENV_MODE,
+      phase: 0.9,
+      table: lfoTable('saw-up', undefined, undefined, true),
+    };
+    const flat = { attack: 0, hold: 0, decay: 0, sustain: 1, release: 0 };
+    // ENV 1 at 1 on Phase of a saw of 1 s, 10 ms after the note
+    const levelAt = (first: Partial<LfoWire>, amount: number) => {
+      const lfos = setup(first);
+      lfos.follow({ envelopes: [flat, flat, flat], start: 1, release: null });
+      lfos.setRoutes([{ param: 'lfo1.phase', source: 0, amount, min: 0, max: 1 }]);
+      return lfos.level(0, at(1.01));
+    };
+    expect(levelAt(env, 0.15)).toBe(1);
+    expect(levelAt(env, 0.05)).toBeCloseTo(0.96, 5);
+    // retrig: around the cycle
+    expect(levelAt({ phase: 0.9 }, 0.15)).toBeCloseTo(0.06, 5);
   });
 
   it('the routes of the note move its knobs: ENV 2 on Rate (an octave: twice as fast)', () => {
