@@ -16,6 +16,14 @@ license = "PolyForm-Noncommercial-1.0.0"
 needless_range_loop = "allow"
 too_many_arguments = "allow"
 
+# cargo test (CI, `npm run dsp:check`; test is dev): the DSP of the tests at opt-level 0 ran tens of times slower
+# (in CI dsp-core 272 s, the workspace ~6 min). Built and run from scratch at 4 jobs on a laptop: opt-level 2 80 s,
+# 1 68 s, 1 with the line tables alone 56 s; debug assertions and overflow checks stay. The cores build with
+# --release (scripts/wasm.mjs), clippy generates no code
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = "fat"

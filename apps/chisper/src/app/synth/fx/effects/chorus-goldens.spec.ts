@@ -12,7 +12,7 @@ import {
   Signal,
   withSpecials,
 } from '../../../../test-utils/fuzz-signals';
-import { createGoldens, expectFinite, FUZZ_SCALE, runStereo } from '../../../../test-utils/parity';
+import { createGoldens, expectFinite, FUZZ_SCALE, fuzzSeeds, runStereo } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
 import { ChorusDspParams } from './chorus-params';
 import { CHORUS_KEYS, createChorusWasm } from './chorus-wasm';
@@ -197,7 +197,7 @@ describe('chorus wasm core', () => {
 
   const count = 600 * FUZZ_SCALE;
   it(`renders ${count} random scenarios, finite`, () => {
-    for (let seed = 1; seed <= count; seed++) run(`seed ${seed}`, randomScenario(seeded(seed)));
+    for (const seed of fuzzSeeds(count)) run(`seed ${seed}`, randomScenario(seeded(seed)));
   });
 
   it('takes NaN and the infinities as 0: finite all along, idle after the sound', () => {

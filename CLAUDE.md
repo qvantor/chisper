@@ -61,7 +61,8 @@ Checks:
   `npm run test:scripts` (`node --test` over `scripts/**/*.test.mjs`).
 - `npm run dsp:check` — `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test`, size budgets.
 - `npm run precheck` — everything CI (`.github/workflows/ci.yml`) runs. `nightly.yml` runs fuzzers × 250
-  (`FUZZ_SCALE`) and jsmath against Node.
+  (`FUZZ_SCALE`) in 8 jobs, each the seeds of its shard (`FUZZ_SHARD=k/n`, `fuzzSeeds` of `test-utils/parity.ts`:
+  a new fuzzer loops over them), and jsmath against Node.
 
 Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@1.50.1 node <script>`):
 

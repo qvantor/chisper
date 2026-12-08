@@ -12,7 +12,7 @@ import {
   Signal,
   withSpecials,
 } from '../../../../test-utils/fuzz-signals';
-import { createGoldens, expectFinite, FUZZ_SCALE, runStereo } from '../../../../test-utils/parity';
+import { createGoldens, expectFinite, FUZZ_SCALE, fuzzSeeds, runStereo } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
 import type { DelayDspParams } from './delay-params';
 import { createDelayWasm, DELAY_KEYS } from './delay-wasm';
@@ -160,7 +160,7 @@ describe('delay wasm core', () => {
 
   const count = 300 * FUZZ_SCALE;
   it(`renders ${count} random scenarios, finite`, () => {
-    for (let seed = 1; seed <= count; seed++) run(`seed ${seed}`, randomScenario(seeded(seed)));
+    for (const seed of fuzzSeeds(count)) run(`seed ${seed}`, randomScenario(seeded(seed)));
   });
 
   const idleScenario = () => (GOLDEN.find(([name]) => name.startsWith('idle')) as [string, Scenario])[1];

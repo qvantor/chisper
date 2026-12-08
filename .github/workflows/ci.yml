@@ -17,15 +17,43 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
+      # node_modules as npm ci leaves it, by the Node of .nvmrc and the lock; no restore-keys: never that of another lock
+      - id: node-modules
+        name: Restore node_modules
+        uses: actions/cache/restore@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      # the downloads of npm, only for an install
+      - name: Cache of npm
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+      # over node_modules restored only the check npm ci starts with: package.json and its lock agree
       - id: install
-        run: npm ci
+        name: npm ci
+        env:
+          RESTORED: ${{ steps.node-modules.outputs.cache-hit }}
+        run: |
+          if [ "$RESTORED" = true ]; then npm ci --dry-run --ignore-scripts --no-audit --no-fund; else npm ci; fi
+      # saved at once, as npm ci left it: the steps after write their caches into it, and a step that fails would
+      # leave the save of the end of the job undone
+      - name: Save node_modules
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: node_modules
+          key: ${{ steps.node-modules.outputs.cache-primary-key }}
       # the Rust cores of the worklets (dsp/): the toolchain and the target of dsp/rust-toolchain.toml
       - id: rust
         name: Rust toolchain
         working-directory: dsp
         run: rustup toolchain install && rustc --version
-      - uses: actions/cache@v6
+      - name: Cache of cargo
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry

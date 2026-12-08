@@ -2,7 +2,9 @@ name: Nightly
 
 # the long runs of the fuzzers of the wasm cores (dsp/): the random scenarios of every core × FUZZ_SCALE (10⁶ in all),
 # finite and keeping the properties of its core
-# and jsmath against the Math of Node over 10⁷ inputs of each function (x64: bit for bit)
+# and jsmath against the Math of Node over 10⁷ inputs of each function (x64: bit for bit). The seeds of every fuzzer in
+# jobs side by side (FUZZ_SHARD=k/n of test-utils/parity.ts): the wavetable oscillator alone was 4.8 h of one runner,
+# and the runners of a night differ by up to 1.9×
 on:
   schedule:
     - cron: '0 2 * * *'
@@ -11,18 +13,46 @@ on:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    timeout-minutes: 150
+    env:
+      FUZZ_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
+      # node_modules as in ci.yml: the same key, the same cache
+      - id: node-modules
+        name: Restore node_modules
+        uses: actions/cache/restore@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - name: Cache of npm
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+      - name: npm ci
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Save node_modules
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: node_modules
+          key: ${{ steps.node-modules.outputs.cache-primary-key }}
       - name: Rust toolchain
         working-directory: dsp
         run: rustup toolchain install
-      - uses: actions/cache@v6
+      - name: Cache of cargo
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -30,8 +60,10 @@ jobs:
             dsp/target
           key: cargo-${{ runner.os }}-${{ hashFiles('dsp/rust-toolchain.toml', 'dsp/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
-      - run: npm run wasm
+      - name: Wasm cores
+        run: npm run wasm
       - name: Fuzz the cores
-        run: FUZZ_SCALE=250 npx jest -c apps/chisper/jest.config.ts --testPathPatterns='goldens\.spec' --testTimeout=18000000
+        run: FUZZ_SCALE=250 npx jest -c apps/chisper/jest.config.ts --testPathPatterns='goldens\.spec' --testTimeout=9000000
       - name: jsmath against Node
+        if: matrix.shard == 1
         run: FUZZ_SCALE=50 npx jest -c apps/chisper/jest.config.ts --testPathPatterns='jsmath\.spec' --testTimeout=3600000
