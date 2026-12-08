@@ -23,14 +23,16 @@ const point = (phi: number, read: number): [number, number] => [
 ];
 
 // the points of the map of `mode` at `knob` across the glyph; where it wraps (PWM at the end of its ramp) it goes up
-// to the top and straight down
+// to the top and straight down; the steps of Quantize straight up (or down) where they change
 export const warpGlyphPoints = (mode: number, knob: number) => {
   const points: [number, number][] = [];
+  const steps = mode === warp.WARP_QUANTIZE;
   let last = -1;
   for (let i = 0; i <= STEPS; i++) {
     const phi = i / STEPS;
     const read = warp.warpPhase(mode, knob, i === STEPS ? END : phi);
-    if (read < last - 0.5) points.push(point(phi, 1));
+    if (steps && i > 0 && read !== last) points.push(point(phi, last));
+    else if (!steps && read < last - 0.5) points.push(point(phi, 1));
     points.push(point(phi, read));
     last = read;
   }

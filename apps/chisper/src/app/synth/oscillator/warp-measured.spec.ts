@@ -12,8 +12,8 @@ import type { EnvelopeParams } from '../common/envelope/envelope-curve';
 // the phase of each mode by its knob (the one the chart draws: warp-model.spec holds it to the core), the harmonics
 // and the mean of a cycle of a saw, a sine and a cosine at C0 the core plays (the cosine starts at 1: what PWM holds
 // over the rest of the cycle, its first sample, tells itself in its mean), its aliasing at C6 and C7 by the measure
-// of the oscillator benchmark (scripts/bench-osc/sound.mjs: a Kaiser window, ±14 bins a harmonic), how bright Bend -
-// and Bend +/- play a saw and a ramp at D2 and D4 (the harmonics to 16 kHz)
+// of the oscillator benchmark (scripts/bench-osc/sound.mjs: a Kaiser window, ±14 bins a harmonic), how bright Bend -,
+// Bend +/- and Quantize play a saw and a ramp at D2 and D4 (the harmonics to 16 kHz), the steps of Quantize a cycle
 
 type Mode = Exclude<WarpMode, 'off'>;
 type Table = 'saw' | 'sine' | 'cos';
@@ -28,6 +28,7 @@ const MEASURED: {
   curves: { mode: Mode; warp: number; points: [number, number][] }[];
   spectra: { table: Table; mode: Mode; warp: number; harmonics: (number | null)[]; dc: number }[];
   aliasing: { note: number; mode: Mode | 'off'; warp: number; aliasing: number | null }[];
+  steps: { warp: number; count: number }[];
   moving: { tau: number };
   notes: Note[];
 } = JSON.parse(readFileSync(join(__dirname, '../../../../../../dsp/measurements/warp.json'), 'utf8'));
@@ -150,10 +151,18 @@ describe('the warp of an oscillator as the renders', () => {
   it.each(MEASURED.curves.map((row) => [row.mode, row.warp, row] as const))(
     'maps the phase of %s at %f as the Audio Unit',
     (mode, knob, { points }) => {
-      // (PWM: a sample at its edge or at the wrap reads one side or the other)
+      // (PWM: a sample at its edge or at the wrap reads one side or the other; Quantize: the reference smooths a
+      // jump of its steps over the samples around it, a sample under 4 of them from one, or from the wrap, is
+      // between the two)
       const period = RATE / C0;
+      const steps = mode === 'quantize' && knob > 0 ? warp.quantizeSteps(knob) : 0;
+      const nearAStep = (phi: number) => {
+        const y = phi * steps;
+        return (Math.min(Math.abs(y - Math.floor(y) - 0.5), steps - y, y) / steps) * period < 4;
+      };
       const edge = (phi: number) =>
-        mode === 'pwm' && (circular(phi, 1 - knob) < 2 / period || circular(phi, 0) < 2 / period);
+        (mode === 'pwm' && (circular(phi, 1 - knob) < 2 / period || circular(phi, 0) < 2 / period)) ||
+        (steps > 0 && nearAStep(phi));
       // within 8e-4 of a cycle × the slope of the map there: two renders differ by ~0.15 samples of C0 where it is
       // steepest, the slope of PWM runs up to 0.7 % under 1 / (1 - k) at 0.9, 1.7 % at 0.95 (the render filters its
       // kink); PWM at 1 reads phase 0 all the cycle, the render within 3e-3 of it (a transient after the wrap)
@@ -166,9 +175,21 @@ describe('the warp of an oscillator as the renders', () => {
         expect(Math.max(...points.map(([, w]) => circular(w, 0)))).toBeLessThan(3e-3);
         return;
       }
-      expect(Math.max(...errors)).toBeLessThan(8e-4);
+      // Quantize: the middle of each step, as far as the reference settles after a jump (its renders 6.4e-3 of a
+      // cycle off it 10 samples after a jump of a seventh of a cycle, 1.5e-3 60 samples after one of a third; the
+      // fine steps under 0.2 have no sample 4 from an edge: the steps a cycle below hold them)
+      expect(Math.max(0, ...errors)).toBeLessThan(mode === 'quantize' ? 7e-3 : 8e-4);
     }
   );
+
+  // the steps of Quantize a cycle by the knob (the curves: the middles of its steps) as its law: 2 + 1022 (1 - k)⁵
+  it('quantizes a cycle in the steps of the Audio Unit', () => {
+    for (const { warp: knob, count } of MEASURED.steps) {
+      expect(Math.abs(warp.quantizeSteps(knob) / count - 1)).toBeLessThan(3e-4);
+      expect(1 / warp.warpParam(warp.WARP_QUANTIZE, knob)).toBeCloseTo(warp.quantizeSteps(knob), 3);
+    }
+    expect(warp.warpNeutral(warp.WARP_QUANTIZE, warp.warpParam(warp.WARP_QUANTIZE, 0))).toBe(true);
+  });
 
   it.each(['saw', 'sine', 'cos'] as const)('plays the harmonics of a cycle of a %s at C0 as it', (table) => {
     const frames = 24000;
@@ -263,6 +284,36 @@ describe('the warp of an oscillator as the renders', () => {
     }
   });
 
+  // Quantize at D2 and D4, Warp 0.3 to 0.85, a saw and a ramp: the power of each third of an octave to 16 kHz (of the
+  // harmonics over -60 dB) within 5 dB of the Audio Unit's. Its steps fold the images of the top harmonics of the
+  // levels the pitch reads into the middle (a frame band-limited by its pitch, as every read: the levels roll off
+  // the top third of an octave), at D2 at 0.3 the third of an octave at 6 kHz (its harmonics around -46 dB) up to 7 dB
+  // under it; the smoothing of the jumps takes up to 2 dB more off 15 kHz than the reference
+  it.each(
+    MEASURED.notes
+      .filter(({ mode }) => mode === 'quantize')
+      .map((row) => [row.warp, row.table, row.note, row] as const)
+  )('plays Quantize at %f as bright as the Audio Unit (a %s at note %i)', (knob, table, note, row) => {
+    const f = 440 * 2 ** ((note - 69) / 12);
+    const frames = 6000 + 14400;
+    const source = table === 'saw' ? SAW : RAMP;
+    const [unwarped] = harmonics(play(source, f, 0, 0, frames), f, 1);
+    const ours = harmonics(play(source, f, modeOf('quantize'), knob, frames), f, row.harmonics.length);
+    const bands: { lo: number; d: number }[] = [];
+    for (let lo = f; lo < 16000; lo *= 2 ** (1 / 3)) {
+      let [theirs, power] = [0, 0];
+      row.harmonics.forEach((level, j) => {
+        const at = f * (j + 1);
+        if (level === null || at < lo || at >= lo * 2 ** (1 / 3)) return;
+        theirs += 10 ** (level / 10);
+        power += (ours[j] / unwarped) ** 2;
+      });
+      if (theirs > 1e-6) bands.push({ lo, d: 10 * Math.log10(power / theirs) });
+    }
+    const worst = bands.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a));
+    expect(Math.abs(worst.d)).toBeLessThan(note === 38 && knob === 0.3 ? 7 : 5);
+  });
+
   const BEND_UP_BOUNDS: Record<number, Record<number, number>> = {
     84: { 0.5: -38, 1: -38 },
     96: { 0.5: -32.5, 1: -32.5 },
@@ -274,7 +325,9 @@ describe('the warp of an oscillator as the renders', () => {
   )('aliases %s at %f on note %i no worse than the Audio Unit', (mode, knob, note, { aliasing }) => {
     const frequency = 440 * 2 ** ((note - 69) / 12);
     const ours = aliasingOf(play(SAW, frequency, modeOf(mode), knob, SIZE + 12000), frequency);
-    const squeezesTheMiddle = warp.warpParam(modeOf(mode), knob) > 0 && mode !== 'pwm';
+    // (a bend of a > 0 squeezes the middle; the others no worse than the Audio Unit, Quantize too: the jumps of its
+    // steps smoothed, 0.3 dB over it at C7 at 0.5)
+    const squeezesTheMiddle = warp.warpBends(modeOf(mode)) && warp.warpParam(modeOf(mode), knob) > 0;
     expect(ours).toBeLessThan(squeezesTheMiddle ? BEND_UP_BOUNDS[note][knob] : (aliasing as number) + 1);
   });
 });

@@ -78,8 +78,14 @@ const CORES = [
   // halves: its pass counted at the points across the anchors of the clock, its end held or looped from a point,
   // its Phase a place on the pass); 265.4 KB with the soft clip of the master in place of the limiter (clipper.rs: its
   // curve once, the group of four short of a block through the same loop; the fades of a switch of the last stage
-  // a cold function of their own, fade_stage)
-  { crate: 'engine', name: 'engine', budget: 265500 },
+  // a cold function of their own, fade_stage); 270.0 KB with Quantize of the warp (the phases of a span in its steps
+  // and whether one jumps there: quantize_phases, the first segment of a note with none before it; the jumps smoothed
+  // only then, a group with none skipped under a still knob: smooth_steps; a table and the levels of a pitch read on
+  // them: render_table_quantized, render_levels_quantized; a still knob of few edges smoothed in windows around them:
+  // smooth_windows, the passes of smooth_steps inlined into it, a call of them cost a moving knob 5 %; the samples
+  // either side of a segment read as the segments there play them: the share of the next level held within 0..1, the
+  // frame of a fade before it begins alone)
+  { crate: 'engine', name: 'engine', budget: 270100 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];
@@ -162,6 +168,10 @@ const NO_INLINE = {
     '*voice19render_jumps_warped*',
     '*clipper7channel*',
     '*Chain10fade_stage*',
+    '*warp15quantize_phases*',
+    '*warp12smooth_steps*',
+    '*voice22render_table_quantized*',
+    '*voice23render_levels_quantized*',
   ],
 };
 

@@ -5,19 +5,22 @@
 // algorithms (a hot loop that boxes doubles), not of the engines
 import fs from 'node:fs';
 import path from 'node:path';
-import { appDir, hasOscPan, hasOscWarp, loadApp, median, root } from './util.mjs';
+import { appDir, hasOscPan, hasOscWarp, loadApp, median, root, warpModesOf } from './util.mjs';
 
 const BLOCK = 128;
 const RATE = 48000;
 const SAMPLES = 7;
-// the warp cases of the oscillators: the modes (`warpMode` of the options: its index in WARP_MODES), the knobs of the
-// static ones, the speeds of the LFO 1 that moves the knob (Hz: a slow sweep, a vibrato, a tremolo, the top of the knob)
+// the warp cases of the oscillators: the modes (`warpMode` of the options: its index in WARP_MODES, append-only; a
+// tree whose WARP_MODES end before it: no case of it), the knobs of the static ones, the speeds of the LFO 1 that
+// moves the knob (Hz: a slow sweep, a vibrato, a tremolo, the top of the knob)
 const WARP_BENCH_MODES = [
   ['bend+', 1],
   ['bend-', 2],
   ['bend+/-', 3],
   ['pwm', 4],
+  ['quantize', 5],
 ];
+const warpCases = (dsp) => WARP_BENCH_MODES.filter(([, warpMode]) => warpMode < dsp.warpModes.length);
 const WARP_BENCH_KNOBS = [0.2, 0.5, 0.9];
 const WARP_BENCH_HZ = [0.5, 8, 32, 100];
 
@@ -174,7 +177,16 @@ export const loadDsp = async (source = root, name) => {
   const warp = hasOscWarp(source);
   // (the pan of the oscillators: a tree whose options of an oscillator have it)
   const pan = hasOscPan(source);
-  return { ...dsp, wasm, modelFilters: dsp.VOICE_FILTER_TYPES?.includes('ladder24') ?? false, warp, pan };
+  // (the modes of its warp: WARP_MODES of its presets)
+  const warpModes = warpModesOf(source);
+  return {
+    ...dsp,
+    wasm,
+    modelFilters: dsp.VOICE_FILTER_TYPES?.includes('ladder24') ?? false,
+    warp,
+    pan,
+    warpModes,
+  };
 };
 
 // a table of 256 frames of 2048 samples as the store takes it (its layout is not read) and a chunk of it (1 MB)
@@ -1052,22 +1064,32 @@ const createCases = (dsp) => {
           held
         ),
         // every mode at a low, a middle and a high knob (PWM reads its levels up by the slope, a bend of a < 0 by each
-        // sample)
+        // sample, Quantize its phases in steps, a span where one jumps smoothed: at 0.2 many steps a span, at 0.9 two
+        // a cycle)
         ...Object.fromEntries(
-          WARP_BENCH_MODES.flatMap(([label, warpMode]) =>
+          warpCases(dsp).flatMap(([label, warpMode]) =>
             WARP_BENCH_KNOBS.map((warp) => [
               `voice u8 warp ${label} k${warp}`,
               voiceOf('wasm', undefined, undefined, { warpMode, warp })([8, null], held),
             ])
           )
         ),
+        // (Quantize at 0.1 on C6: 13 steps a sample, every jump faded out, nothing smoothed)
+        ...(dsp.warpModes.includes('quantize') && {
+          'voice u8 warp quantize k0.1 C6': voiceOf('wasm', undefined, undefined, { warpMode: 5, warp: 0.1 })(
+            [8, null],
+            constant({ ...BASE, frequency: 1046.5 })
+          ),
+        }),
         ...(dsp.createVoiceScopeWasm && {
           'scope chord warp bend': scopeChordOf({ warpMode: 1, warp: 0.6 }),
           ...Object.fromEntries(
-            WARP_BENCH_MODES.filter(([, warpMode]) => warpMode > 1).map(([label, warpMode]) => [
-              `scope chord warp ${label}`,
-              scopeChordOf({ warpMode, warp: 0.6 }),
-            ])
+            warpCases(dsp)
+              .filter(([, warpMode]) => warpMode > 1)
+              .map(([label, warpMode]) => [
+                `scope chord warp ${label}`,
+                scopeChordOf({ warpMode, warp: 0.6 }),
+              ])
           ),
         }),
       }),
@@ -1100,7 +1122,7 @@ const createCases = (dsp) => {
           }),
           // every mode under the LFO at four speeds, the knob 0.1 … 0.9 (a sine of 1 / Hz seconds)
           ...Object.fromEntries(
-            WARP_BENCH_MODES.flatMap(([label, warpMode]) =>
+            warpCases(dsp).flatMap(([label, warpMode]) =>
               WARP_BENCH_HZ.map((hz) => [
                 `voice u8 warp ${label} lfo ${hz} Hz`,
                 lfoVoiceOf('warp1', 0.4, { min: 0, max: 1, bipolar: true }, 1 / hz, held, {

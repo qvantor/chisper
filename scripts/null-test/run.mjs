@@ -4,9 +4,9 @@
 // over it. A change of the DSP that is meant to keep the sound shows here how much of it it moved. A scene of a core
 // the reference doesn't have (the chain: its effects were cores of their own before it), of its chain with other
 // kinds (an effect added: the ABI of the slots differs), of its voices with other options (the warp of an
-// oscillator: two values more of each), with LFOs of another state (LFO_STATE), or through the soft clip of the
-// master a reference has not (masterStage), is compared with the scene of the same name of the reference, rendered by
-// its own scenes.mjs: its facades, its cores.
+// oscillator: two values more of each; a mode of the warp it has not), with LFOs of another state (LFO_STATE), or
+// through the soft clip of the master a reference has not (masterStage), is compared with the scene of the same name of
+// the reference, rendered by its own scenes.mjs: its facades, its cores.
 //   node scripts/null-test/run.mjs --against=main [--only=reverb] [--limit=-90]
 // With --limit a scene whose difference is over it (dB) fails the run
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, root } from '../bench-common.mjs';
 import { prepareReference } from '../bench-perf/reference.mjs';
-import { hasOscPan, hasOscWarp } from '../bench-perf/util.mjs';
+import { hasOscPan, hasOscWarp, warpModesOf } from '../bench-perf/util.mjs';
 import { hasCore, nodeRender, SCENES } from '../wasm-browsers/scenes.mjs';
 
 const SIZE = 4096;
@@ -106,6 +106,8 @@ const sameChain = JSON.stringify(kindsOf(reference.dir)) === JSON.stringify(kind
 // (the oscillator, the engine: the voices into the chain) are its own
 const sameOptions =
   hasOscWarp(reference.dir) === hasOscWarp(root) && hasOscPan(reference.dir) === hasOscPan(root);
+// the modes of the warp of the reference: a scene of one it has not (`warps` of the scene) is its own
+const theirWarps = warpModesOf(reference.dir);
 // the values of the state of an LFO in the buffers of the cores of a tree (LFO_STATE of its chain-params.ts): of
 // another count (the loopback point of Env added) its scenes with LFOs are its own
 const lfoStateOf = (dir) => chainParams(dir).match(/LFO_STATE = (\d+)/)?.[1] ?? null;
@@ -141,9 +143,10 @@ const renders = async (scene) => {
   const lfos = sameLfos || !(scene.lfos || scene.state?.lfos || scene.options?.processorOptions?.state?.lfos);
   const stage =
     theirStage || !(scene.state?.masterStage || scene.options?.processorOptions?.state?.masterStage);
+  const warps = (scene.warps ?? []).every((mode) => theirWarps.includes(mode));
   if (
     !scene.module ||
-    (theirCore && (sameChain || !chained) && (sameOptions || !voiced) && macros && lfos && stage)
+    (theirCore && (sameChain || !chained) && (sameOptions || !voiced) && macros && lfos && stage && warps)
   )
     return [await seeded(() => nodeRender(scene)), await seeded(() => nodeRender(scene, theirs))];
   const module = await ownScenes();

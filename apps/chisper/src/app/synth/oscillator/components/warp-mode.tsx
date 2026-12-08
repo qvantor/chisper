@@ -14,7 +14,8 @@ interface WarpLook {
 }
 
 // the modes of the Warp as the plate and its menu show them (WARP_MODES, by index). PWM at 0.375 reaches the top of
-// its glyph on a step (40 of 64): its edge straight up and down
+// its glyph on a step (40 of 64): its edge straight up and down. Quantize at 0.71 has 4.1 steps a cycle: four and a
+// sliver, a staircase from corner to corner
 const WARP_LOOKS: Record<WarpModeId, WarpLook> = {
   off: { label: 'Off', hint: 'The frame as it is', knobs: [0] },
   'bend+': {
@@ -33,6 +34,11 @@ const WARP_LOOKS: Record<WarpModeId, WarpLook> = {
     knobs: [0.05, 0.95],
   },
   pwm: { label: 'PWM', hint: 'Squeezes the frame to the left, as a pulse narrows', knobs: [0.375] },
+  quantize: {
+    label: 'Quantize',
+    hint: 'Holds the frame in steps, fewer and coarser as the knob goes up',
+    knobs: [0.71],
+  },
 };
 
 // the labels of the modes by index (a CC of MIDI Learn chooses among them)

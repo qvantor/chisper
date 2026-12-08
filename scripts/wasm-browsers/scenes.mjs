@@ -80,7 +80,9 @@ const saw = (size, harmonics, shift = 0) =>
   });
 const FLAT = { attack: 0, hold: 0, decay: 0, sustain: 1, release: 0 };
 const ENV = { attack: 0.01, hold: 0.005, decay: 0.05, sustain: 0.6, release: 0.08 };
-const oscScene = (name, { tables, samples = {}, voices, frames, lfos = null }) => ({
+// (`warps`: the modes of the warp past those of its first version it plays, WARP_MODES of the presets: a reference
+// without one renders its own scene of that name, the null test)
+const oscScene = (name, { tables, samples = {}, voices, frames, lfos = null, warps = [] }) => ({
   name,
   module: 'wavetable-osc',
   bundle: BUNDLE,
@@ -91,6 +93,7 @@ const oscScene = (name, { tables, samples = {}, voices, frames, lfos = null }) =
   samples,
   voices,
   lfos,
+  warps,
 });
 // a sample of the noise at 44.1 kHz: seeded white noise over a sine, `channels` of `seconds`
 const noiseSample = (seed, seconds, channels = 1) =>
@@ -431,6 +434,36 @@ const OSC_SCENES = [
         { frequency: 330 },
         [],
         { routes: [{ source: 6, param: 'warp1', amount: 0.5, min: 0, max: 1, bipolar: true }] }
+      ),
+    ],
+  }),
+  // Quantize of the warp (warp.rs: the phases of a span in its steps, the jump of a step between two samples
+  // smoothed in f32 lanes): still at a low note (a step over many samples), at a high one (its smoothing faded out:
+  // many steps a sample), a unison on its levels as LFO 2 moves its frames, LFO 1 on its knob (the share of a step
+  // a line over a segment); in every browser the bits of Node
+  oscScene('wavetable, Quantize of the warp, LFO 1 on it', {
+    frames: OSC_RATE / 2,
+    warps: ['quantize'],
+    tables: { a: [saw(2048, 200), saw(1024, 300, 0.7)] },
+    lfos: [lfo('sine'), lfo('triangle'), lfo('saw-up'), lfo('square')],
+    voices: [
+      note([{ table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 5, warp: 0.3 }, null], {
+        frequency: 110,
+      }),
+      note([{ table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 5, warp: 0.3 }, null], {
+        frequency: 3000,
+      }),
+      note(
+        [{ table: 'a', unison: 2, phase: 0.2, phaseRand: 0, warpMode: 5, warp: 0.55 }, null],
+        { frequency: 660, spread1: 10, position1: 0.2 },
+        [],
+        { routes: [{ source: 5, param: 'position1', amount: 1, min: 0, max: 1 }] }
+      ),
+      note(
+        [{ table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 5, warp: 0.5 }, null],
+        { frequency: 440 },
+        [],
+        { routes: [{ source: 4, param: 'warp1', amount: 0.4, min: 0, max: 1, bipolar: true }] }
       ),
     ],
   }),

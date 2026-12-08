@@ -71,10 +71,12 @@ pub struct Scratch {
     pub b_mid_left: Vec<f32>,
     pub b_mid_right: Vec<f32>,
     pub fading: Vec<f32>,
-    // the warped phases of a span of a voice (warp_phases: the block and a group past it), the share of the second
-    // level each of its samples reads (local_phases)
+    // the warped phases of a span of a voice (warp_phases: the block and a group past it; of Quantize two samples
+    // either side too), the share of the second level each of its samples reads (local_phases; of Quantize the phase
+    // of each sample in steps)
     pub phases: Vec<u32>,
     pub shares: Vec<f32>,
+    pub steps: Steps,
     pub points: Vec<i32>,
     pub positions: Vec<f64>,
     // the knob of the warp of an oscillator at each point, the param of its map there, the levels it moves the
@@ -86,6 +88,14 @@ pub struct Scratch {
     pub warp_most: Vec<f64>,
     // the bases of the knobs of the LFOs of a voice per sample (LFOS · KNOBS × the block), while one changes in it
     pub lfo_bases: Vec<f32>,
+}
+
+/// the work of a span of a voice under Quantize whose steps jump (voice.rs render_quantized, warp::smooth_steps):
+/// the values read at its samples and two either side, the jumps between them
+#[derive(Default)]
+pub struct Steps {
+    pub values: Vec<f32>,
+    pub jumps: Vec<f32>,
 }
 
 /// what the cycle of a warped mix is of besides the pitch of its voice (voice.rs build_warped_mix): the levels (the
@@ -349,8 +359,12 @@ impl Shared {
             ] {
                 *buffer = vec![0.0; length];
             }
-            s.phases = vec![0; length + 4];
-            s.shares = vec![0.0; length + 4];
+            // (a span, two samples either side and a group past them)
+            s.phases = vec![0; length + 8];
+            s.shares = vec![0.0; length + 8];
+            for buffer in [&mut s.steps.values, &mut s.steps.jumps] {
+                *buffer = vec![0.0; length + 8];
+            }
             let points = ceil(length as f64 / SEGMENT) as usize + 2;
             s.points = vec![0; points];
             s.positions = vec![0.0; points];

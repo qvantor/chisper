@@ -256,7 +256,7 @@ describe('normalizePreset', () => {
     expect(osc1).toMatchObject({ wm: 3, wa: 0.25 });
     expect(osc2).toMatchObject({ wm: 0, wa: 0 });
     expect(normalizePreset({ osc1: { wm: WARP_MODES.length - 1, wa: 1 } }).osc1).toMatchObject({
-      wm: 4,
+      wm: 5,
       wa: 1,
     });
     expect(() => normalizePreset({ osc1: { wm: WARP_MODES.length } })).toThrow();

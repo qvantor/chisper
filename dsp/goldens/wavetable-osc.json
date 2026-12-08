@@ -3499,6 +3499,90 @@
       0.7338749766349792
     ]
   },
+  "warp: Quantize at a still knob, its fine steps at high notes, its knob from 0 by an event, into it on a note": {
+    "sha256": "519aaf6a94c484382c1a8a1fcb6042b15f777d727c5affd03d32d653ea57c372",
+    "at": 0,
+    "head": [
+      -5.693489714856206e-16,
+      -5.693489714856206e-16,
+      -5.693489714856206e-16,
+      -5.693489714856206e-16,
+      -5.693489714856206e-16,
+      -5.693489714856206e-16,
+      -5.693489714856206e-16,
+      -5.693489714856206e-16
+    ]
+  },
+  "warp: Quantize at a still knob, its fine steps at high notes, its knob from 0 by an event, into it on a note: the sum of one node": {
+    "sha256": "2f0f71f61bd5677d79de3a0f68a7946d9bd9c8052ea01245987db2e553369a81",
+    "at": 0,
+    "head": [
+      0.000006044631845725235,
+      1.8557825088500977,
+      1.7343370914459229,
+      1.8337236642837524,
+      1.5985064506530762,
+      1.4786603450775146,
+      1.4551177024841309,
+      1.4025466442108154
+    ]
+  },
+  "warp: Quantize moved by LFO 1 over a unison of 4, its position moving": {
+    "sha256": "d1ebc80738146de49927b9c6d253bb836ad56d4865400f3cbace4d6a0531910e",
+    "at": 0,
+    "head": [
+      0.1152375340461731,
+      1.099522590637207,
+      0.9893195629119873,
+      1.0010764598846436,
+      0.9963076114654541,
+      1.0128111839294434,
+      0.9665886163711548,
+      0.9676966667175293
+    ]
+  },
+  "warp: Quantize moved by LFO 1 over a unison of 4, its position moving: the sum of one node": {
+    "sha256": "d1ebc80738146de49927b9c6d253bb836ad56d4865400f3cbace4d6a0531910e",
+    "at": 0,
+    "head": [
+      0.1152375340461731,
+      1.099522590637207,
+      0.9893195629119873,
+      1.0010764598846436,
+      0.9963076114654541,
+      1.0128111839294434,
+      0.9665886163711548,
+      0.9676966667175293
+    ]
+  },
+  "warp: Quantize on a saw, a note gliding up two octaves, its knob moved by an event": {
+    "sha256": "426b205e84460832598eef0809871db69e5f9063a94c67baa750a4aab8dddf9d",
+    "at": 0,
+    "head": [
+      -0.0014437068020924926,
+      -0.036071889102458954,
+      0.5599148273468018,
+      0.8199799060821533,
+      0.794287919998169,
+      0.7919755578041077,
+      0.7756434082984924,
+      0.774990975856781
+    ]
+  },
+  "warp: Quantize on a saw, a note gliding up two octaves, its knob moved by an event: the sum of one node": {
+    "sha256": "426b205e84460832598eef0809871db69e5f9063a94c67baa750a4aab8dddf9d",
+    "at": 0,
+    "head": [
+      -0.0014437068020924926,
+      -0.036071889102458954,
+      0.5599148273468018,
+      0.8199799060821533,
+      0.794287919998169,
+      0.7919755578041077,
+      0.7756434082984924,
+      0.774990975856781
+    ]
+  },
   "warp: a new mode on a playing note crossfades, a new version of its table meanwhile, both oscillators": {
     "sha256": "e7fa64e180e2c19e698362bc7eda2affeb61e9aa361416a82cbd53c5ebd22d31",
     "at": 0,

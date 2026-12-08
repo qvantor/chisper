@@ -18,11 +18,17 @@ const note = (n: number): Note => [3 + Math.floor(n / NOTES.length), NOTES[n % N
 // the wavetable oscillator loads its module asynchronously
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 
+// the time a key is held is of performance.now() (heldSeconds of synth.ts) and the context moves only as the engine
+// renders: the page's clock follows it, else a slow runner held every key longer (its release up to RELEASE_LEAD late)
+let pageClock: jest.SpyInstance | undefined;
+afterEach(() => pageClock?.mockRestore());
+
 const setup = async (random = seeded(10)) => {
   const engine = createOfflineEngine(random);
   const modules = createSynth();
   await flush();
   const [{ audioCtx, wavetables }] = modules.synthCore;
+  pageClock = jest.spyOn(performance, 'now').mockImplementation(() => audioCtx.currentTime * 1000);
   engine.attach(audioCtx, wavetables);
   engine.flushWorker();
   const [, { onPress, onRelease }] = modules.inputController;

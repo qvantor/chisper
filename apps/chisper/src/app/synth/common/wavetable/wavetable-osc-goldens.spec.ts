@@ -1,7 +1,13 @@
 // first: the Math of JS as jsmath (test-utils/js-math.ts): the inputs and the levels the TS builds the same on every
 // machine (Node's own Math differs in the last bits on arm64), so are the goldens
 import '../../../../test-utils/js-math';
-import { isWebFilterType, MODEL_FILTER_TYPES, type SubShape, WEB_FILTER_TYPES } from '@chisper/preset-schema';
+import {
+  isWebFilterType,
+  MODEL_FILTER_TYPES,
+  type SubShape,
+  WARP_MODES,
+  WEB_FILTER_TYPES,
+} from '@chisper/preset-schema';
 import { EnvelopeParams } from '../envelope/envelope-curve';
 import { FREE, LfoPoints, LfosState, lfoTable, LfoWire, nextAnchor, RETRIG } from '../lfo/lfo-curve';
 import { withCurves } from '../../../../test-utils/envelopes';
@@ -1360,12 +1366,15 @@ const SUB_TABLES = subShapes('saw', 'pulse', 'triangle');
 // the Warp of an oscillator now and then (a mode, Off too, and a knob), of the stream of the warp
 const randomWarp = (random: Random) =>
   random() < 0.4
-    ? { warpMode: Math.floor(random() * 5), warp: random() < 0.1 ? pick(random, [0, 0.5, 1]) : random() }
+    ? {
+        warpMode: Math.floor(random() * WARP_MODES.length),
+        warp: random() < 0.1 ? pick(random, [0, 0.5, 1]) : random(),
+      }
     : {};
 const randomWarpKnobs = (random: Random): VoiceWarpKnobs => ({
-  mode1: Math.floor(random() * 5),
+  mode1: Math.floor(random() * WARP_MODES.length),
   warp1: random(),
-  mode2: Math.floor(random() * 5),
+  mode2: Math.floor(random() * WARP_MODES.length),
   warp2: random(),
 });
 
@@ -1810,6 +1819,7 @@ const WARPS: [number, string][] = [
   [2, 'Bend -'],
   [3, 'Bend +/-'],
   [4, 'PWM'],
+  [5, 'Quantize'],
 ];
 const WARP_GOLDEN: [string, Scenario][] = [
   ...WARPS.map(([mode, label]): [string, Scenario] => [
@@ -1893,6 +1903,28 @@ const WARP_GOLDEN: [string, Scenario][] = [
         params: { frequency: constant(frequency), spread1: constant(10) },
       })),
       seed: 4,
+    },
+  ],
+  [
+    'warp: Quantize at a still knob, its fine steps at high notes, its knob from 0 by an event, into it on a note',
+    {
+      rate: RATE,
+      blocks: quanta(0.1),
+      tables: { a: [SAW] },
+      voices: [
+        // (two steps a cycle and three; 1024 at C7, many a sample: none smoothed; from off to 300 steps a cycle)
+        { mode: 5, warp: 1, frequency: 110, warps: {} },
+        { mode: 5, warp: 0.75, frequency: 330, warps: {} },
+        { mode: 5, warp: 0.001, frequency: 2093, warps: {} },
+        { mode: 5, warp: 0, frequency: 523, warps: { 12: { mode1: 5, warp1: 0.25, mode2: 0, warp2: 0 } } },
+        { mode: 1, warp: 0.5, frequency: 262, warps: { 12: { mode1: 5, warp1: 0.6, mode2: 0, warp2: 0 } } },
+      ].map(({ mode, warp, frequency, warps }) => ({
+        at: 0,
+        options: note({ osc: [osc({ unison: 2, warpMode: mode, warp }), null] }),
+        params: { frequency: constant(frequency), spread1: constant(10) },
+        warps,
+      })),
+      seed: 5,
     },
   ],
 ];

@@ -8,6 +8,11 @@
 //! - PWM: w = φ / (1 - k) until it reaches 1, then 0: the frame squeezed to the left, its sample 0 held over the rest
 //!   (a cosine's mean is k, as the Audio Unit's: it keeps the offset), at 1 all the cycle: no tone, that sample of the
 //!   level read held (silent of a frame that starts at 0)
+//! - Quantize: w = round(φN)/N, the phase in N steps a cycle, each read at its middle (the last one, past N, wraps),
+//!   N = 2 + 1022 (1 - k)⁵ (not a whole number between), off at 0: a sample and hold of the frame, its levels those of
+//!   the pitch (a step reads none of its slope). Its param is the share of a step, 1/N (0 at 0: no steps). A voice
+//!   smooths the jump of each step between two of its samples (`quantize_phases`, `smooth_steps`; voice.rs
+//!   `render_quantized`)
 //!
 //! The knob the maps read is the knob with its routes through a one-pole of SMOOTHING (as the Audio Unit follows its
 //! knob and its modulation: `smooth`), worked out at the points of a block, a line between them.
@@ -28,12 +33,18 @@ pub const BEND_UP: u32 = 1;
 pub const BEND_DOWN: u32 = 2;
 pub const BEND_BOTH: u32 = 3;
 pub const PWM: u32 = 4;
+pub const QUANTIZE: u32 = 5;
 
 /// the largest slope of PWM (its knob at 1 - 2^-24 and over: every sample reads phase 0)
 const PWM_MAX: f64 = 16777216.0;
 const HALF: u32 = 0x8000_0000;
 // 2^-30: 2a / 2^31 of a bend
 const BEND_SCALE: f32 = 1.0 / 1073741824.0;
+// 2^24: the phase of a lane of PWM and Quantize in 2^-24 of a cycle (its top 24 bits)
+const TOP: f32 = 16777216.0;
+// the least share of a step of Quantize a line of it reads (2^24 steps: the phase as it is to the 24 bits of a lane;
+// a line from or to off, a share of 0, goes through finer and finer steps)
+const QUANTIZE_LEAST: f32 = 1.0 / 16777216.0;
 
 /// seconds of the one-pole the knob of the warp goes through (its routes too; an LFO on it against the Audio Unit:
 /// 11.3 ms, its knob automated: 10.5, dsp/measurements/warp.json)
@@ -56,8 +67,15 @@ pub fn bends(mode: u32) -> bool {
     matches!(mode, BEND_UP | BEND_DOWN | BEND_BOTH)
 }
 
-/// the param of the map of `mode` at the knob: a of a bend (-0.8..0.8), the slope of PWM (1..PWM_MAX), 0 of Off (a
-/// knob that isn't a number: 0)
+/// the steps of Quantize a cycle at its knob k > 0 (at 0 it is off): 2 + 1022 (1 - k)⁵, 1024 at 0+ to 2 at 1
+/// (dsp/measurements/warp.json `steps`)
+pub fn quantize_steps(k: f64) -> f64 {
+    let x = 1.0 - k;
+    2.0 + 1022.0 * (x * x * x * x * x)
+}
+
+/// the param of the map of `mode` at the knob: a of a bend (-0.8..0.8), the slope of PWM (1..PWM_MAX), the share of
+/// a step of Quantize (1/1024..1/2; 0 at 0, off), 0 of Off (a knob that isn't a number: 0)
 pub fn param(mode: u32, knob: f64) -> f64 {
     let k = knob_of(knob);
     match mode {
@@ -71,12 +89,13 @@ pub fn param(mode: u32, knob: f64) -> f64 {
                 1.0 / (1.0 - k)
             }
         }
+        QUANTIZE if k > 0.0 => 1.0 / quantize_steps(k),
         _ => 0.0,
     }
 }
 
 /// the param of the map of `mode` at the knob as a segment moves it in a line: a of a bend, the edge of PWM (1 - k,
-/// 1/PWM_MAX at least: its slope 1/edge is `param`)
+/// 1/PWM_MAX at least: its slope 1/edge is `param`), the share of a step of Quantize
 pub fn line_param(mode: u32, knob: f64) -> f64 {
     if mode == PWM {
         let edge = 1.0 - knob_of(knob);
@@ -101,6 +120,7 @@ pub fn neutral(mode: u32, param: f64) -> bool {
     match mode {
         BEND_UP | BEND_DOWN | BEND_BOTH => param == 0.0,
         PWM => param == 1.0,
+        QUANTIZE => param == 0.0,
         _ => true,
     }
 }
@@ -108,8 +128,9 @@ pub fn neutral(mode: u32, param: f64) -> bool {
 /// the levels of a table (3 an octave) the pitch of a voice moves up by under the map: 3·log2 of its slope at the
 /// wrap of the frame (φ = 0), where frames mostly change the fastest (a saw jumps there). A bend of a < 0 and PWM
 /// squeeze it (their steepest, (1 - a)/(1 + a) and the slope), a bend of a > 0 stretches it: none (its steepest is
-/// the middle; read a level up for it a saw at C0 would lose its harmonics over 18, the renders keep them all). A
-/// voice reads them so of PWM; of a bend of a < 0 sample by sample (`local`)
+/// the middle; read a level up for it a saw at C0 would lose its harmonics over 18, the renders keep them all), nor
+/// Quantize (a step holds a phase: no slope). A voice reads them so of PWM; of a bend of a < 0 sample by sample
+/// (`local`)
 pub fn wrap_levels(mode: u32, param: f64) -> f64 {
     let slope = match mode {
         BEND_UP | BEND_DOWN | BEND_BOTH if param < 0.0 => (1.0 - param) / (1.0 + param),
@@ -123,21 +144,34 @@ pub fn wrap_levels(mode: u32, param: f64) -> f64 {
     }
 }
 
-/// one phase (0.32) through the map: a bend at a (`bend`) or PWM at its slope (as f32: the operations of a lane)
-pub fn warp_sample(bend: bool, param: f32, phase: u32) -> u32 {
-    if bend {
-        let (h, g0, g1) = (1.0 + param, 1.0 - param, param * BEND_SCALE);
-        // the phase from 1/2 (d · 2^31), and 2^31 + (1 + a) · it over the denominator
-        let d = (phase ^ HALF) as i32 as f32;
-        let q = (d * h) / (g0 + g1 * d.abs());
-        (q as i32 as u32) ^ HALF
-    } else {
-        // the phase in 2^-24 of a cycle × the slope, phase 0 from 1 on
-        let y = (phase >> 8) as f32 * param;
-        if 16777216.0 > y {
-            (y as i32 as u32) << 8
-        } else {
-            0
+/// one phase (0.32) through the map of `mode`: a bend at a, PWM at its slope, Quantize at the share of a step (as f32:
+/// the operations of a lane; Off, a neutral param: none of a voice)
+pub fn warp_sample(mode: u32, param: f32, phase: u32) -> u32 {
+    match mode {
+        BEND_UP | BEND_DOWN | BEND_BOTH => {
+            let (h, g0, g1) = (1.0 + param, 1.0 - param, param * BEND_SCALE);
+            // the phase from 1/2 (d · 2^31), and 2^31 + (1 + a) · it over the denominator
+            let d = (phase ^ HALF) as i32 as f32;
+            let q = (d * h) / (g0 + g1 * d.abs());
+            (q as i32 as u32) ^ HALF
+        }
+        QUANTIZE => {
+            // the phase in steps (y = φN: 2^-24 of a cycle × N / 2^24), the middle of its step k = floor(y + 1/2), k / N
+            // (× 2^24 / N) back in 2^-24 of a cycle: past N, the last step, it wraps
+            let r = param * TOP;
+            let c = 1.0 / r;
+            let y = (phase >> 8) as f32 * c;
+            let k = floor((y + 0.5) as f64) as f32;
+            ((k * r) as i32 as u32) << 8
+        }
+        _ => {
+            // the phase in 2^-24 of a cycle × the slope, phase 0 from 1 on
+            let y = (phase >> 8) as f32 * param;
+            if TOP > y {
+                (y as i32 as u32) << 8
+            } else {
+                0
+            }
         }
     }
 }
@@ -565,6 +599,392 @@ fn pwm_line_pass(phases: &mut Phases, e0: f64, de: f64, buf: &mut [u32], s0: usi
     }
 }
 
+// Quantize between two samples. A step that jumps between two samples of a voice jumps there at once in the read of
+// its phase: the jump aliases (the renders at 1x, an oversampled staircase, 6 to 17 dB under that at C6 and C7). The
+// jump between samples n and n + 1 is taken as one at the centroid of the edges of the phase between them (an edge of
+// a step 1, the wrap of the cycle N - K, K the last step: where many fall between two samples, of their sum) and
+// smoothed as a band-limited step of two samples there (a polyBLEP of the samples either side: no read more, the
+// values of the samples read through the map), then the three taps of SHARPEN on what it changed (-c, 1 + 2c, -c: a
+// polyBLEP of two samples is the triangle under its jump, 3 dB under at 15 kHz; with them 1 to 2), faded out from
+// FADE_FROM to FADE_TO edges a sample either way (|d|: many steps a sample are the frame as it is, a sum of them
+// smoothed so only lost its highs; a knob from 0, 2^24 steps a sample at once, plays as off, and so does the phase in
+// steps that falls by hundreds a sample as its N comes down from there, as one that rises). A saw at C6 and C7
+// aliases up to 10 dB under the reference at the knobs of its renders, at worst as it does
+// (dsp/measurements/warp.json `aliasing`: 0.2 dB under it at C6 at 0.4, 0.3 dB over it at C7 at 0.5); over 15 kHz its
+// notes lose up to 1.2 dB more than the naive steps (`notes`). A sample with no jump within two of it is the read as
+// it is (the bits of the map alone): a span with none, or of a still share whose jumps all fade out, is read as the
+// other maps read it (no work of the smoothing: the smoothing of a voice cost one and a half times the rest of it).
+// The passes of a span (voice.rs render_quantized): quantize_phases (its phases from EXT samples before it to EXT
+// after it, buffer index s + EXT), the reads into a buffer of their values at those samples, then smooth_steps into
+// the output; a still share whose edges are few (WINDOWS) in windows around them, the values of the samples between
+// added into the output as they are (smooth_windows: the same bits)
+
+/// the samples a span of Quantize reads before and after it (two either side of a sample a jump smooths)
+pub(crate) const EXT: usize = 2;
+const SHARPEN: f32 = 0.1;
+const FADE_FROM: f32 = 3.0;
+const FADE_TO: f32 = 6.0;
+// a margin over FADE_TO steps a sample of a still share that leaves its span unsmoothed (quantize_phases)
+const FADED: f64 = 1.02;
+// the edges a sample of a still share under which smooth_steps skips a group with none (the same bits: its time
+// alone; under a moving share the groups with and without one alternate as no branch foresees: 3 to 7 % slower)
+const SPARSE: f64 = 0.2;
+// the edges a sample of a still share under which a span is smoothed in windows around them (smooth_windows: `voice
+// u8 warp quantize k0.9`, 0.014 edges a sample, 10 to 15 % faster, `scope chord warp quantize` 3 %; at 0.1 and over
+// the chord slower, at 0.2 `k0.5` 10 %: a window costs about what it spares of a few groups), and the groups of 4 its
+// scan of the edges skips at once where none is
+const WINDOWS: f64 = 0.05;
+const RUN: usize = 4;
+
+// the phases of a group through Quantize at the lanes of its step r = 2^24 / N and c = 1 / r: the phases, the
+// phase in steps y = φN and its step k = floor(y + 1/2)
+#[inline(always)]
+fn quantize_lanes(phases: U32x4, r: F32x4, c: F32x4, half: F32x4) -> (U32x4, F32x4, F32x4) {
+    let y = phases.shifted(8).to_f32() * c;
+    let k = (y + half).floor();
+    ((k * r).to_int().shifted_left(8), y, k)
+}
+
+// the lanes of r and c at the shares of a step `s` (a line from or to 0 in steps of QUANTIZE_LEAST at least)
+#[inline(always)]
+fn quantize_consts(s: F32x4) -> (F32x4, F32x4) {
+    let r = s.max(F32x4::splat(QUANTIZE_LEAST)) * F32x4::splat(TOP);
+    (r, F32x4::splat(1.0) / r)
+}
+
+/// the phases of the samples s0 - EXT..s1 + EXT of a voice (its phase ph at s0, its step inc moving by d_inc a
+/// sample, as the read loops step them) through Quantize, the share of a step a line from p0 at s0 by dp a sample:
+/// into phases[s0..s1 + 2 EXT] (sample s at s + EXT; whole groups of 4: up to 3 past it), their phases in steps
+/// into ys alike; whether a step jumps between two of them where smooth_steps would not fade it out (none: no
+/// smoothing, it would change no bit). The first segment of a note (`onset`): nothing sounded before it, its samples
+/// before it hold its first one (stepped back from a phase of 0 they were in the last step of a cycle: a wrap smoothed
+/// into the first sample, a click of half its jump the steps never play). Not inlined: once a span of a voice under
+/// Quantize
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn quantize_phases(
+    p0: f64,
+    dp: f64,
+    ph: f64,
+    inc: f64,
+    d_inc: f64,
+    onset: bool,
+    phases: &mut [u32],
+    ys: &mut [f32],
+    s0: usize,
+    s1: usize,
+) -> bool {
+    let before = if onset { 0 } else { EXT };
+    let jumps = quantize_span(p0, dp, ph, inc, d_inc, phases, ys, (s0, s1), (before, EXT));
+    if onset {
+        let first = s0 + EXT;
+        let (phase, y) = (phases[first], ys[first]);
+        phases[s0..first].fill(phase);
+        ys[s0..first].fill(y);
+    }
+    // (a still share whose steps go by FADE_TO a sample or more at every sample, by FADED more than that: under the
+    // rounding of the phases in steps, every jump faded out; a moving share moves the phase in steps of a sample
+    // by the change of N too)
+    let slowest = min(inc - d_inc * EXT as f64, inc + d_inc * (s1 - s0 + EXT) as f64);
+    jumps && !(dp == 0.0 && slowest >= FADE_TO as f64 * FADED * max(p0, QUANTIZE_LEAST as f64))
+}
+
+// the samples s0 - before..s1 + after (a span from the phase ph at s0) at buffer index s + EXT, SPAN samples at most
+// a pass (the lanes of a still phase add up its low bits over SPAN): longer, in two from the phase the first ends at
+#[allow(clippy::too_many_arguments)]
+fn quantize_span(
+    p0: f64,
+    dp: f64,
+    ph: f64,
+    inc: f64,
+    d_inc: f64,
+    phases: &mut [u32],
+    ys: &mut [f32],
+    (s0, s1): (usize, usize),
+    (before, after): (usize, usize),
+) -> bool {
+    if s1 + after > s0 + SPAN - before {
+        let mid = s0 + SPAN - before;
+        let n = (mid - s0) as f64;
+        let first = quantize_span(p0, dp, ph, inc, d_inc, phases, ys, (s0, mid), (before, 0));
+        let ph = crate::voice::fixed_end(ph, inc, d_inc, s0, mid);
+        let (p, inc) = (p0 + dp * n, inc + d_inc * n);
+        let second = quantize_span(p, dp, ph, inc, d_inc, phases, ys, (mid, s1), (0, after));
+        // (the samples either side of the cut: a step between them too)
+        let step = |y: f32| floor((y + 0.5) as f64);
+        return first || second || step(ys[mid + EXT - 1]) != step(ys[mid + EXT]);
+    }
+    let mut lanes = Phases::before(ph, inc, d_inc, before as u32);
+    let (i0, i1) = (s0 + EXT - before, s1 + EXT + after);
+    let p = p0 - dp * before as f64;
+    if dp == 0.0 {
+        quantize_pass::<false>(&mut lanes, p, dp, phases, ys, i0, i1)
+    } else {
+        quantize_pass::<true>(&mut lanes, p, dp, phases, ys, i0, i1)
+    }
+}
+
+// (MOVING: the share of a step a line, r and c a division a group)
+#[inline(never)]
+fn quantize_pass<const MOVING: bool>(
+    phases: &mut Phases,
+    p0: f64,
+    dp: f64,
+    buf: &mut [u32],
+    ys: &mut [f32],
+    i0: usize,
+    i1: usize,
+) -> bool {
+    let half = F32x4::splat(0.5);
+    let (mut s, step) = param_lanes(p0, dp);
+    // (still: the bits of warp_sample, its share as f32: 1/1024 at least, over QUANTIZE_LEAST)
+    let (mut r, mut c) = quantize_consts(s);
+    // the steps of the samples before those of a group (the first sample: its own), the lanes where they are the same
+    let (_, _, first) = quantize_lanes(phases.group(), r, c, half);
+    let mut before = first.pick::<0, 0, 0, 0>(first);
+    let mut same = U32x4::splat(u32::MAX);
+    let mut i = i0;
+    while i < i1 {
+        let (mapped, y, k) = quantize_lanes(phases.group(), r, c, half);
+        mapped.store(&mut buf[i..i + 4]);
+        y.store(&mut ys[i..i + 4]);
+        same = same.and(k.equal(before.pick::<3, 4, 5, 6>(k)));
+        before = k;
+        if MOVING {
+            s = s + step;
+            (r, c) = quantize_consts(s);
+        }
+        phases.next();
+        i += 4;
+    }
+    !same.all()
+}
+
+/// the values the reads of a span of Quantize left at its samples s0 - EXT..s1 + EXT (`values`, at s + EXT as
+/// quantize_phases left their phases in steps in ys, the share of a step there a line from p0 at s0 by dp) added
+/// into out[s0..s1], each jump between two samples smoothed. ys and `jumps` are its work (the length of values:
+/// s1 + 2 EXT and a group past it); inc the step of the phase a sample at s0 (a group with no edge is skipped where
+/// a still share has few). Not inlined: once a span of a voice under Quantize whose steps jump
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn smooth_steps(
+    p0: f64,
+    dp: f64,
+    inc: f64,
+    values: &[f32],
+    ys: &mut [f32],
+    jumps: &mut [f32],
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) {
+    smooth_span(&Share::new(p0, dp, inc), values, ys, jumps, out, s0, s1);
+}
+
+// N, the last step K (of the last phase of the cycle: 1 / the step of a cycle) and the wrap of the cycle in steps,
+// N - K, at the lanes of the share of a step s
+#[inline(always)]
+fn share_consts(s: F32x4) -> (F32x4, F32x4, F32x4) {
+    let (top, last, half) = (F32x4::splat(TOP), F32x4::splat(TOP - 1.0), F32x4::splat(0.5));
+    let (_, c) = quantize_consts(s);
+    let (n, k_last) = (c * top, (last * c + half).floor());
+    (n, k_last, n - k_last)
+}
+
+// the share of a step of a span of smooth_steps at the pairs of its first group (s0 - EXT on: a line from p0 at s0 by
+// dp a sample) and its move a group, share_consts of a still one once (a moving one: at each group that has an
+// edge), and whether a group with no edge is skipped (a still share whose edges are under SPARSE a sample; else, and
+// under a moving one, its edges irregular, a branch no group takes)
+struct Share {
+    s: F32x4,
+    step: F32x4,
+    still: (F32x4, F32x4, F32x4),
+    moving: bool,
+    sparse: bool,
+}
+
+impl Share {
+    fn new(p0: f64, dp: f64, inc: f64) -> Self {
+        let (s, step) = param_lanes(p0 - dp * EXT as f64, dp);
+        let (moving, sparse) = (dp != 0.0, dp == 0.0 && inc < SPARSE * p0);
+        Share {
+            s,
+            step,
+            still: share_consts(s),
+            moving,
+            sparse,
+        }
+    }
+}
+
+// smooth_steps of s0..s1 by its Share (a still one from any sample: smooth_windows; inlined into both)
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn smooth_span(
+    share: &Share,
+    values: &[f32],
+    ys: &mut [f32],
+    jumps: &mut [f32],
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) {
+    let (zero, one, half) = (F32x4::splat(0.0), F32x4::splat(1.0), F32x4::splat(0.5));
+    let (fade_to, fade_scale) = (F32x4::splat(FADE_TO), F32x4::splat(1.0 / (FADE_TO - FADE_FROM)));
+    let (mut s, step, still, sparse) = (share.s, share.step, share.still, share.sparse);
+    // the jump between samples j and j + 1 (buffer index j: from s0 - EXT, as far as the samples after s1 read
+    // them): `jumps` the jump (0 where none); the share of it the sample before takes ((1 - p)² / 2, p where the jump
+    // is between them) less the one the sample takes back of the jump before it (p² / 2): in ys, in place of the ys
+    // they read (`behind`: those of a group, its last for the next one)
+    let mut behind = zero;
+    let mut j = s0;
+    while j < s1 + 2 * EXT - 1 {
+        let (y0, y1) = (F32x4::load(&ys[j..j + 4]), F32x4::load(&ys[j + 1..j + 5]));
+        let (k0, k1) = ((y0 + half).floor(), (y1 + half).floor());
+        // (no edge between the samples of a group: no jump, nothing to take; the same step either side is no wrap,
+        // which takes a phase in steps down by over N/2, a step at least)
+        let (ahead, back, jump) = if sparse && k0.equal(k1).all() {
+            (zero, zero, zero)
+        } else {
+            let (n, k_last, omega) = if share.moving { share_consts(s) } else { still };
+            // (the cycle wrapped between them: a phase in steps down by over N/2, a moving N never moves it so far)
+            let wrapped = (y0 - y1).over(n * half);
+            let k_end = k_last.or_else(wrapped, k1);
+            let wrap = omega.or_else(wrapped, zero);
+            let next = k1.or_else(wrapped, zero);
+            let n_wrap = n.or_else(wrapped, zero);
+            let d = (y1 + n_wrap) - y0;
+            // the edges: those of the cycle of y0 (k_end - k0, their middle (k0 + k_end) / 2), the wrap, those of
+            // the next cycle (k1, their middle N + k1 / 2): their sum and their moment from y0
+            let count = k_end - k0;
+            let sum = (count + wrap) + next;
+            let none = sum.equal(zero);
+            let moment =
+                count * ((k0 + k_end) * half - y0) + wrap * (n - y0) + next * ((n_wrap + k1 * half) - y0);
+            let p = (moment / (one.or_else(none, sum) * d)).max(zero).min(one);
+            let p = zero.or_else(none, p);
+            let weight = ((fade_to - d.abs()) * fade_scale).max(zero).min(one);
+            let jump = zero.or_else(
+                none,
+                (F32x4::load(&values[j + 1..j + 5]) - F32x4::load(&values[j..j + 4])) * weight,
+            );
+            let q = one - p;
+            (jump * (q * q * half), jump * (p * p * half), jump)
+        };
+        (ahead - behind.pick::<3, 4, 5, 6>(back)).store(&mut ys[j..j + 4]);
+        jump.store(&mut jumps[j..j + 4]);
+        behind = back;
+        s = s + step;
+        j += 4;
+    }
+    // sample s at b = s + EXT: its value, its blep (e: in ys), and the taps of SHARPEN on e and on the jumps either
+    // side, -c e(b - 1) + (1 + 2c) e(b) - c e(b + 1) + c (jump(b - 1) - jump(b)); a group with no jump within two of
+    // its samples (jump(b - 2..b + 4)) its values as they are
+    let (c, middle) = (F32x4::splat(SHARPEN), F32x4::splat(1.0 + 2.0 * SHARPEN));
+    let at = |buffer: &[f32], b: usize| F32x4::load(&buffer[b..b + 4]);
+    let mut i = s0;
+    while i < s1 {
+        let b = i + EXT;
+        let e = at(ys, b);
+        let around = at(ys, b - 1) + at(ys, b + 1);
+        let edges = at(jumps, b - 1) - at(jumps, b);
+        crate::voice::add4(
+            out,
+            i,
+            s1,
+            at(values, b) + ((e * middle - around * c) + edges * c),
+        );
+        i += 4;
+    }
+}
+
+/// whether a span of Quantize is smoothed in windows around its edges (smooth_windows): a still share (dp 0) whose
+/// phase in steps goes by under WINDOWS edges a sample (inc, the step of its phase a sample, by N = 1 / p0)
+pub(crate) fn few_edges(p0: f64, dp: f64, inc: f64) -> bool {
+    dp == 0.0 && inc < WINDOWS * p0
+}
+
+/// smooth_steps of a span s0..s1 of a still share of a step p0 (few_edges; its phase stepped by inc, moving by d_inc
+/// a sample), in windows around the edges of its phases in steps (ys as quantize_phases left them: two samples in two
+/// steps): the samples their jumps smooth (from two before the pair to two after it, in whole groups of 4 from s0;
+/// the windows within a group of each other one) smoothed as a span of their own, the values of those between added
+/// into out as they are. The bits of smooth_steps over the span: a jump is the same in a pass from anywhere (the share
+/// still), the next window starts a group or more past the phases in steps the one before wrote over, and a sample
+/// with no jump within two of it adds its value as the span adds it (out + v, out + (v + 0): v the read of a buffer
+/// of 0, never -0). Not inlined: once a span of a voice under Quantize (its windows the passes of smooth_span, the
+/// share made once)
+#[inline(never)]
+pub(crate) fn smooth_windows(
+    (p0, inc, d_inc): (f64, f64, f64),
+    (values, ys, jumps): (&[f32], &mut [f32], &mut [f32]),
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) {
+    let length = s1 - s0;
+    let half = F32x4::splat(0.5);
+    // whether a pair of the group m (samples j and j + 1 at buffer index j = s0 + 4m..s0 + 4m + 4, as smooth_steps
+    // takes them) is in two steps: its jumps smooth the samples 4m - 3..4m + 3 from s0, the groups m - 1 and m
+    let edge = |ys: &[f32], m: usize| {
+        let j = s0 + 4 * m;
+        let (y0, y1) = (F32x4::load(&ys[j..j + 4]), F32x4::load(&ys[j + 1..j + 5]));
+        !(y0 + half).floor().equal((y1 + half).floor()).all()
+    };
+    let count = (length + 2 * EXT - 1).div_ceil(4);
+    // RUN groups from m with no edge: the phases in steps at their ends in one step, the one at the end not under the
+    // one at the start (half a cycle a run at most: no wrap between them), every one between in that step (y rises
+    // with the phase, k with y). Where the step of the phase allows it. The end of the last runs is the last sample
+    // quantize_phases wrote, s1 + EXT - 1 (`last`): past it, in the group a pair of the last group reads, is what a
+    // span before left there (a pair over it smooths no sample of the span; `edge` of it a window more, the same
+    // bits)
+    let incs = (inc - d_inc * EXT as f64, inc + d_inc * (length + EXT) as f64);
+    let runs = min(incs.0, incs.1) > 0.0 && max(incs.0, incs.1) * (4 * RUN) as f64 <= 0.5;
+    let step = |y: f32| floor((y + 0.5) as f64);
+    let last = s0 + length + 2 * EXT - 1;
+    let clear = |ys: &[f32], m: usize| {
+        let (a, b) = (ys[s0 + 4 * m], ys[(s0 + 4 * (m + RUN)).min(last)]);
+        b >= a && step(a) == step(b)
+    };
+    // the values of the samples from..to (from s0) into out as they are
+    let add = |out: &mut [f32], from: usize, to: usize| {
+        let mut i = s0 + from;
+        while i < s0 + to {
+            crate::voice::add4(out, i, s0 + to, F32x4::load(&values[i + EXT..i + EXT + 4]));
+            i += 4;
+        }
+    };
+    // (the share of each window: a still one, the same from any sample)
+    let share = Share::new(p0, 0.0, inc);
+    let (mut m, mut done) = (0, 0);
+    while m < count {
+        if runs && m + RUN <= count && clear(ys, m) {
+            m += RUN;
+            continue;
+        }
+        if !edge(ys, m) {
+            m += 1;
+            continue;
+        }
+        // the groups of a window: those of its edges, and of the next while they start at its end or before
+        let (first, mut end) = (m.saturating_sub(1), m + 1);
+        m += 1;
+        while m < count && m <= end + 1 {
+            if edge(ys, m) {
+                end = m + 1;
+            }
+            m += 1;
+        }
+        let (x0, x1) = (4 * first, (4 * end).min(length));
+        if x0 >= x1 {
+            break;
+        }
+        add(out, done, x0);
+        smooth_span(&share, values, ys, jumps, out, s0 + x0, s0 + x1);
+        done = x1;
+    }
+    add(out, done, length);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,7 +1011,7 @@ mod tests {
                 for j in 0..4096u32 {
                     let phase = j.wrapping_mul(1048573).wrapping_add(12345);
                     let phi = phase as f64 / CYCLE;
-                    let w = warp_sample(bends(mode), p, phase) as f64 / CYCLE;
+                    let w = warp_sample(mode, p, phase) as f64 / CYCLE;
                     let expected = measured(mode, k, phi);
                     // (PWM at its edge: a sample either side; the wrap of a bend: either end of the cycle)
                     let error = min((w - expected).abs(), 1.0 - (w - expected).abs());
@@ -615,10 +1035,7 @@ mod tests {
                 let (p, q) = (param(mode, k) as f32, param(mode, next) as f32);
                 for j in 0..512u32 {
                     let phase = j << 23 | 0x5555;
-                    let (a, b) = (
-                        warp_sample(bends(mode), p, phase),
-                        warp_sample(bends(mode), q, phase),
-                    );
+                    let (a, b) = (warp_sample(mode, p, phase), warp_sample(mode, q, phase));
                     let moved = (b.wrapping_sub(a) as i32) as f64 / CYCLE;
                     let phi = phase as f64 / CYCLE;
                     let exact = measured(mode, next, phi) - measured(mode, k, phi);
@@ -854,9 +1271,8 @@ mod tests {
         (buf[s0..s1].to_vec(), end)
     }
 
-    // the phases the read loops step over s0..s1 (Phases, as render11 reads them)
-    fn unwarped(ph: f64, inc: f64, d_inc: f64, n: usize) -> Vec<u32> {
-        let mut phases = Phases::new(ph, inc, d_inc);
+    // the first n phases of the lanes of `phases`, a group after the other
+    fn lanes_of(mut phases: Phases, n: usize) -> Vec<u32> {
         let mut out = Vec::new();
         while out.len() < n {
             out.extend(phases.group().lanes());
@@ -864,6 +1280,11 @@ mod tests {
         }
         out.truncate(n);
         out
+    }
+
+    // the phases the read loops step over s0..s1 (Phases, as render11 reads them)
+    fn unwarped(ph: f64, inc: f64, d_inc: f64, n: usize) -> Vec<u32> {
+        lanes_of(Phases::new(ph, inc, d_inc), n)
     }
 
     #[test]
@@ -879,7 +1300,8 @@ mod tests {
             for d_inc in [0.0, 3e-6] {
                 let (buf, end) = pass(bend, p, 0.0, 0.0137, d_inc, 3, 120);
                 for (s, (w, phase)) in buf.iter().zip(unwarped(0.3, 0.0137, d_inc, 117)).enumerate() {
-                    assert_eq!(*w, warp_sample(bend, lane, phase), "sample {s}");
+                    let mode = if bend { BEND_UP } else { PWM };
+                    assert_eq!(*w, warp_sample(mode, lane, phase), "sample {s}");
                 }
                 // the phase after it is the one of the read loops (never warped)
                 assert_eq!(end, Phases::new(0.3, 0.0137, d_inc).end(0.0137, d_inc, 117));
@@ -914,6 +1336,433 @@ mod tests {
                     "sample {s}: {a} {b}"
                 );
             }
+        }
+    }
+
+    // Quantize of the renders in doubles: the phase in N steps, each read at its middle, the last one wrapping
+    fn steps_of(k: f64, phi: f64) -> f64 {
+        let n = quantize_steps(k);
+        let w = floor(phi * n + 0.5) / n;
+        w - floor(w)
+    }
+
+    // whether φ is within `near` steps of an edge of a step of Quantize at k
+    fn near_an_edge(k: f64, phi: f64, near: f64) -> bool {
+        let y = phi * quantize_steps(k);
+        (y - floor(y) - 0.5).abs() < near
+    }
+
+    #[test]
+    fn quantize_is_the_steps_of_the_renders() {
+        // N = 2 + 1022 (1 - k)⁵ steps a cycle (dsp/measurements/warp.json `steps`), not a whole number between, each
+        // read at its middle; off at 0
+        assert_eq!((quantize_steps(1e-300), quantize_steps(1.0)), (1024.0, 2.0));
+        assert_eq!(param(QUANTIZE, 0.0), 0.0);
+        assert!(neutral(QUANTIZE, param(QUANTIZE, 0.0)) && !neutral(QUANTIZE, param(QUANTIZE, 0.01)));
+        for k in [0.02, 0.1, 0.35, 0.5, 0.7, 0.85, 0.95, 1.0] {
+            let p = param(QUANTIZE, k);
+            assert!((1.0 / p - quantize_steps(k)).abs() < 1e-9);
+            assert_eq!(line_param(QUANTIZE, k), p);
+            // (a step holds a phase: no levels of a slope)
+            assert_eq!(wrap_levels(QUANTIZE, p), 0.0);
+            assert!(!local(QUANTIZE, p));
+            for j in 0..4096u32 {
+                let phase = j.wrapping_mul(1048573).wrapping_add(12345);
+                let phi = phase as f64 / CYCLE;
+                let w = warp_sample(QUANTIZE, p as f32, phase) as f64 / CYCLE;
+                let expected = steps_of(k, phi);
+                let error = min((w - expected).abs(), 1.0 - (w - expected).abs());
+                // (a phase within 1e-4 of a step of an edge: either step)
+                assert!(
+                    near_an_edge(k, phi, 1e-4) || error < 2e-6,
+                    "knob {k} φ {phi}: {w}, not {expected}"
+                );
+            }
+        }
+    }
+
+    // quantize_phases over s0..s1 from the phase 0.3: its phases and its phases in steps at s0 - EXT..s1 + EXT
+    // (whole groups of 4 past them), whether a step jumps
+    fn quantized(p0: f64, dp: f64, inc: f64, d_inc: f64, s0: usize, s1: usize) -> (Vec<u32>, Vec<f32>, bool) {
+        let (mut buf, mut ys) = (vec![0; s1 + 12], vec![0.0; s1 + 12]);
+        let edges = quantize_phases(p0, dp, 0.3, inc, d_inc, false, &mut buf, &mut ys, s0, s1);
+        (
+            buf[s0..s1 + 2 * EXT].to_vec(),
+            ys[s0..s1 + 2 * EXT].to_vec(),
+            edges,
+        )
+    }
+
+    #[test]
+    fn the_phases_before_a_span_go_on_into_it() {
+        // the samples before it: of a still step those of a span from its phase less theirs (in 2^-52 of a cycle);
+        // of a moving one its line further back, each step d a sample less (a sample after the other)
+        let (ph, inc) = (0.25, 0.01171875);
+        let before = lanes_of(Phases::before(ph, inc, 0.0, 2), 64);
+        assert_eq!(before, unwarped(ph - 2.0 * inc, inc, 0.0, 64));
+        for d_inc in [3e-6, -2e-6] {
+            let before = lanes_of(Phases::before(0.3, 0.0137, d_inc, 2), 68);
+            assert_eq!(before[2..66], unwarped(0.3, 0.0137, d_inc, 64)[..]);
+            let steps: Vec<u32> = before.windows(2).map(|w| w[1].wrapping_sub(w[0])).collect();
+            let d = jsmath::round(d_inc * 4294967296.0) as i64 as u32;
+            assert!(steps.windows(2).all(|s| s[1].wrapping_sub(s[0]) == d));
+        }
+    }
+
+    #[test]
+    fn the_pass_of_quantize_is_the_lanes_of_its_map() {
+        // still: each sample from EXT before the span to EXT after it warp_sample of its phase, its phase in steps
+        // the one the lane read; the phase after it the one of the read loops
+        for (k, inc, d_inc) in [(0.7, 0.0137, 0.0), (0.3, 0.0021, 3e-7), (1.0, 0.0371, 0.0)] {
+            let p = param(QUANTIZE, k);
+            let (s0, s1) = (3, 120);
+            let (buf, ys, edges) = quantized(p, 0.0, inc, d_inc, s0, s1);
+            assert!(edges);
+            let unwarped = lanes_of(Phases::before(0.3, inc, d_inc, EXT as u32), s1 - s0 + 2 * EXT);
+            let c = 1.0 / (p as f32 * TOP);
+            for (s, (w, y)) in buf.iter().zip(&ys).enumerate() {
+                assert_eq!(*w, warp_sample(QUANTIZE, p as f32, unwarped[s]), "{k} sample {s}");
+                assert_eq!(*y, (unwarped[s] >> 8) as f32 * c);
+            }
+        }
+        // a span with no step that jumps (two steps a cycle, a low pitch): none
+        let (_, ys, edges) = quantized(param(QUANTIZE, 1.0), 0.0, 0.0005, 0.0, 0, 64);
+        assert!(!edges && ys.iter().all(|y| floor((*y + 0.5) as f64) == 1.0));
+        // longer than SPAN: in two (the second from the phase the first ends at), the same phases as a span from
+        // there (a still step: the samples before it too)
+        let p = param(QUANTIZE, 0.6);
+        let s1 = SPAN + 139;
+        let (whole, _, _) = quantized(p, 0.0, 0.0137, 0.0, 0, s1);
+        let phases = lanes_of(Phases::before(0.3, 0.0137, 0.0, EXT as u32), SPAN - 8);
+        for (s, (w, phase)) in whole.iter().zip(phases).enumerate() {
+            assert_eq!(*w, warp_sample(QUANTIZE, p as f32, phase), "sample {s}");
+        }
+        let mid = SPAN - EXT;
+        let ph = crate::voice::fixed_end(0.3, 0.0137, 0.0, 0, mid);
+        let (mut buf, mut ys) = (vec![0; s1], vec![0.0; s1]);
+        quantize_phases(p, 0.0, ph, 0.0137, 0.0, false, &mut buf, &mut ys, 0, s1 - mid);
+        assert_eq!(whole[mid..], buf[..s1 - mid + 2 * EXT]);
+    }
+
+    #[test]
+    fn a_moving_share_of_quantize_is_the_map_at_the_knob_of_each_sample() {
+        // the knob a line (an LFO over the steep part of its law), from 0 too (finer and finer steps): each sample the
+        // steps of the renders at the knob there, but within a few 1e-4 steps of an edge
+        for (k0, k1) in [(0.3, 0.5), (0.9, 0.6), (0.0, 0.2)] {
+            let n = 117;
+            let (p0, p1) = (line_param(QUANTIZE, k0), line_param(QUANTIZE, k1));
+            let dp = (p1 - p0) / n as f64;
+            let (buf, _, _) = quantized(p0, dp, 0.0137, 0.0, 3, 3 + n);
+            let unwarped = unwarped(0.3, 0.0137, 0.0, n);
+            for (s, phase) in unwarped.iter().enumerate() {
+                // (the share of a step a line: the knob of each sample by it)
+                let share = p0 + dp * s as f64;
+                let w = buf[s + EXT] as f64 / CYCLE;
+                let phi = *phase as f64 / CYCLE;
+                if share <= 0.0 {
+                    // (the share at 0: steps of 2^-24, the phase as it is)
+                    assert!((w - phi).abs() < 1e-7, "{k0}..{k1} sample {s}");
+                    continue;
+                }
+                let steps = 1.0 / share;
+                let y = phi * steps;
+                let expected = floor(y + 0.5) / steps;
+                let expected = expected - floor(expected);
+                let error = min((w - expected).abs(), 1.0 - (w - expected).abs());
+                let edge = (y - floor(y) - 0.5).abs() < 1e-3;
+                assert!(edge || error < 1e-5, "{k0}..{k1} sample {s}: {w} not {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_quantize_span_cut_elsewhere_reads_the_same_phases() {
+        // a still step and knob: the samples either side of the cut too
+        let p = param(QUANTIZE, 0.65);
+        let (whole, ys, _) = quantized(p, 0.0, 0.021, 0.0, 0, 96);
+        let mid = crate::voice::fixed_end(0.3, 0.021, 0.0, 0, 32);
+        let (mut buf, mut second) = (vec![0; 140], vec![0.0; 140]);
+        quantize_phases(p, 0.0, mid, 0.021, 0.0, false, &mut buf, &mut second, 32, 96);
+        assert_eq!(whole[32..96 + 2 * EXT], buf[32..96 + 2 * EXT]);
+        assert_eq!(ys[32..96 + 2 * EXT], second[32..96 + 2 * EXT]);
+    }
+
+    #[test]
+    fn the_first_segment_of_a_note_has_no_jump_before_it() {
+        // 2.5 steps a cycle from the phase 0, none in the span: stepped back, the samples before it are in the last
+        // step (y over 1.5): the wrap a jump into the first sample; at the onset they hold the first one, no jump
+        let (p, inc, s0, s1) = (0.4, 0.001, 3, 67);
+        let run = |onset: bool| {
+            let (mut buf, mut ys) = (vec![0; s1 + 12], vec![0.0; s1 + 12]);
+            let jumps = quantize_phases(p, 0.0, 0.0, inc, 0.0, onset, &mut buf, &mut ys, s0, s1);
+            (buf, ys, jumps)
+        };
+        let ((before, y_before, wrapped), (held, y_held, none)) = (run(false), run(true));
+        assert!(wrapped && !none);
+        assert!(y_before[s0..s0 + EXT].iter().all(|y| *y > 1.5));
+        let first = s0 + EXT;
+        assert!(held[s0..first].iter().all(|w| *w == held[first]));
+        assert!(y_held[s0..first].iter().all(|y| *y == y_held[first]));
+        // (the samples of the span and after it as they are)
+        assert_eq!(held[first..s1 + 2 * EXT], before[first..s1 + 2 * EXT]);
+        assert_eq!(y_held[first..s1 + 2 * EXT], y_before[first..s1 + 2 * EXT]);
+    }
+
+    #[test]
+    fn a_still_share_whose_steps_all_fade_out_has_no_jump_to_smooth() {
+        // its steps 6.2 a sample (over FADE_TO by more than FADED): no jump, and smooth_steps on them would change
+        // no bit; at 6.05, or gliding down under FADE_TO * FADED by the end of the span: jumps to smooth
+        let p = param(QUANTIZE, 0.3);
+        let steps = 1.0 / p;
+        let (n, s0) = (64, 3);
+        for (rate, glide, faded) in [(6.2, 0.0, true), (6.05, 0.0, false), (6.2, -0.002, false)] {
+            let (inc, d_inc) = (rate / steps, glide / steps);
+            let (mut buf, mut ys) = (vec![0; n + s0 + 16], vec![0.0; n + s0 + 16]);
+            let jumps = quantize_phases(p, 0.0, 0.3, inc, d_inc, false, &mut buf, &mut ys, s0, s0 + n);
+            assert_eq!(jumps, !faded, "{rate} {glide}");
+            if faded {
+                let values: Vec<f32> = (0..n + s0 + 16)
+                    .map(|i| jsmath::sin(0.37 * i as f64) as f32 + 0.5)
+                    .collect();
+                let (mut jumps, mut out) = (vec![0.0; n + s0 + 16], vec![0.0; n + s0 + 16]);
+                smooth_steps(p, 0.0, inc, &values, &mut ys, &mut jumps, &mut out, s0, s0 + n);
+                for s in s0..s0 + n {
+                    assert_eq!(out[s].to_bits(), values[s + EXT].to_bits(), "{rate}: sample {s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_share_from_0_smooths_none_of_the_steps_its_phase_falls_by() {
+        // a knob from 0 (2^24 steps a cycle, then 1 / the share: fewer and fewer): the phase in steps falls by hundreds
+        // and thousands a sample, as many edges back as a sample of steps that rise over them; faded out alike, the
+        // reads as they are (from the phases 0.3 and 0.6: its wrap in the span)
+        let (s0, s1, inc) = (3, 35, 0.0137);
+        let dp = line_param(QUANTIZE, 0.2) / 117.0;
+        let values: Vec<f32> = (0..s1 + 16)
+            .map(|i| jsmath::sin(0.37 * i as f64) as f32 + 1.5)
+            .collect();
+        for ph in [0.3, 0.6] {
+            let (mut buf, mut ys) = (vec![0; s1 + 16], vec![0.0; s1 + 16]);
+            let edges = quantize_phases(0.0, dp, ph, inc, 0.0, false, &mut buf, &mut ys, s0, s1);
+            let (mut jumps, mut out) = (vec![0.0; s1 + 16], vec![0.0; s1 + 16]);
+            smooth_steps(0.0, dp, inc, &values, &mut ys, &mut jumps, &mut out, s0, s1);
+            assert!(
+                edges && jumps[s0..s1 + 2 * EXT - 1].iter().all(|j| *j == 0.0),
+                "{ph}"
+            );
+            for s in s0..s1 {
+                assert_eq!(out[s].to_bits(), values[s + EXT].to_bits(), "{ph}: sample {s}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_span_in_windows_around_its_edges_is_the_bits_of_it_smoothed_whole() {
+        // smooth_windows against smooth_steps over the span, of the phases quantize_phases leaves: knobs of few steps a
+        // cycle at the pitches of a chord (one gliding up, one of edges a group or two apart), from phases that put its
+        // edges anywhere (at the first or the last sample, two in a group, in groups next to each other), the first
+        // segment of a note, spans from any sample, of lengths no group of 4 ends and longer than SPAN, values that
+        // differ at every sample (not those of a step: a jump of them between any two), over an output that has a
+        // sound already
+        let spans = [(0, 128), (5, 101), (32, 64), (3, 6), (3, SPAN + 139)];
+        for (knob, inc, d_inc) in [
+            (0.6, 0.0057, 0.0),
+            (0.6, 0.0072, 0.0),
+            (0.6, 0.0122, 0.0),
+            (0.7, 0.0091, 0.0),
+            (0.9, 0.005, 0.0),
+            (0.9, 0.005, 2e-5),
+            (0.9, 0.0302, 0.0),
+        ] {
+            let p = param(QUANTIZE, knob);
+            for (s0, s1) in spans {
+                let size = s1 + 16;
+                let values: Vec<f32> = (0..size).map(|i| jsmath::sin(0.37 * i as f64) as f32).collect();
+                let sound: Vec<f32> = (0..size)
+                    .map(|s| 0.3 * jsmath::sin(0.05 * s as f64) as f32)
+                    .collect();
+                for i in 0..16 {
+                    let ph = (i as f64 + 0.37) / 16.0;
+                    for onset in [false, true] {
+                        // (ys past the phases in steps quantize_phases writes: what a span before left there, in
+                        // the step of the start of the last run of groups smooth_windows may skip at once)
+                        let (mut buf, mut ys) = (vec![0; size], vec![f32::NAN; size]);
+                        quantize_phases(p, 0.0, ph, inc, d_inc, onset, &mut buf, &mut ys, s0, s1);
+                        let count = (s1 - s0 + 2 * EXT - 1).div_ceil(4);
+                        let stale = ys[s0 + 4 * count.saturating_sub(RUN)];
+                        ys.iter_mut().filter(|y| y.is_nan()).for_each(|y| *y = stale);
+                        let [whole, windowed] = [false, true].map(|windows| {
+                            let (mut ys, mut jumps, mut out) = (ys.clone(), vec![0.0; size], sound.clone());
+                            if windows {
+                                let work = (&values[..], &mut ys[..], &mut jumps[..]);
+                                smooth_windows((p, inc, d_inc), work, &mut out, s0, s1);
+                            } else {
+                                smooth_steps(p, 0.0, inc, &values, &mut ys, &mut jumps, &mut out, s0, s1);
+                            }
+                            out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+                        });
+                        assert!(
+                            windowed == whole,
+                            "{knob} {inc} {d_inc} {s0}..{s1} phase {i} {onset}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // smooth_steps of a span 0..n under Quantize of N steps: its values and phases in steps at -EXT..n + EXT (the
+    // groups with no edge skipped or not, in windows around its edges or over the span: the same bits; the windows
+    // by the step of its phase `inc`, its runs of no edge skipped at once where it rises)
+    fn smoothed(steps: f64, inc: f64, values: &[f32], ys: &[f32]) -> Vec<f32> {
+        let n = values.len() - 2 * EXT;
+        let room = |x: &[f32]| {
+            let mut buffer = vec![0.0; n + 2 * EXT + 8];
+            buffer[..x.len()].copy_from_slice(x);
+            buffer
+        };
+        let values = room(values);
+        let [sparse, dense] = [0.0, 1.0].map(|inc| {
+            let (mut ys, mut jumps, mut out) = (room(ys), room(&[]), vec![0.0; n + 4]);
+            smooth_steps(
+                1.0 / steps,
+                0.0,
+                inc,
+                &values,
+                &mut ys,
+                &mut jumps,
+                &mut out,
+                0,
+                n,
+            );
+            out.truncate(n);
+            out
+        });
+        let windows = {
+            let (mut ys, mut jumps, mut out) = (room(ys), room(&[]), vec![0.0; n + 4]);
+            let work = (&values[..], &mut ys[..], &mut jumps[..]);
+            smooth_windows((1.0 / steps, inc, 0.0), work, &mut out, 0, n);
+            out.truncate(n);
+            out
+        };
+        let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&sparse), bits(&dense));
+        assert_eq!(bits(&windows), bits(&dense));
+        sparse
+    }
+
+    // the same in doubles: each jump between two samples (the edges between their phases in steps, one by one) at
+    // the centroid of their edges, its four taps, faded out by the edges a sample either way
+    fn smoothed_exactly(steps: f64, values: &[f32], ys: &[f32]) -> Vec<f64> {
+        let n = values.len() - 2 * EXT;
+        let c = SHARPEN as f64;
+        let last = ceil(steps + 0.5) - 1.0;
+        let mut out: Vec<f64> = values[EXT..EXT + n].iter().map(|v| *v as f64).collect();
+        for j in 0..values.len() - 1 {
+            let (y0, mut y1) = (ys[j] as f64, ys[j + 1] as f64);
+            let wrapped = y0 - y1 > steps / 2.0;
+            let (mut sum, mut moment) = (0.0, 0.0);
+            let mut edge = floor(y0 + 0.5) + 0.5;
+            let top = if wrapped { last - 0.5 } else { y1 };
+            while edge <= top {
+                (sum, moment) = (sum + 1.0, moment + edge - y0);
+                edge += 1.0;
+            }
+            // (a phase in steps that falls: its edges back, each -1)
+            let mut edge = floor(y1 + 0.5) + 0.5;
+            while !wrapped && edge < floor(y0 + 0.5) {
+                (sum, moment) = (sum - 1.0, moment - (edge - y0));
+                edge += 1.0;
+            }
+            if wrapped {
+                let wrap = steps - last;
+                (sum, moment) = (sum + wrap, moment + wrap * (steps - y0));
+                let mut edge = 0.5;
+                while edge <= y1 {
+                    (sum, moment) = (sum + 1.0, moment + steps + edge - y0);
+                    edge += 1.0;
+                }
+                y1 += steps;
+            }
+            if sum == 0.0 {
+                continue;
+            }
+            let d = y1 - y0;
+            let p = min(1.0, max(0.0, moment / (sum * d)));
+            let weight = min(
+                1.0,
+                max(0.0, (FADE_TO as f64 - d.abs()) / (FADE_TO - FADE_FROM) as f64),
+            );
+            let jump = (values[j + 1] as f64 - values[j] as f64) * weight;
+            let (a, b) = ((1.0 - p) * (1.0 - p) / 2.0, p * p / 2.0);
+            // (sample s at buffer index s + EXT: the taps at j - 1..j + 2)
+            let taps = [
+                -c * a,
+                (1.0 + 2.0 * c) * a + c * b - c,
+                c - c * a - (1.0 + 2.0 * c) * b,
+                c * b,
+            ];
+            for (t, tap) in taps.iter().enumerate() {
+                let b = j + t;
+                if (EXT + 1..EXT + n + 1).contains(&b) {
+                    out[b - EXT - 1] += jump * tap;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_jump_between_two_samples_is_smoothed_at_the_centroid_of_its_edges() {
+        // a staircase of 4 steps (one jump in a pair), of 2.5 (the wrap of the cycle half a step; at 0.02 steps a sample
+        // the wrap alone, groups of no edge before and after it), of 12 and 6 at 0.12 and 0.17 steps a sample (edges a
+        // group or two apart: one window), of 40 (two to three jumps in a pair:
+        // their centroid), of 1024 at 7 steps a sample (none: faded out) and at 4.5 (half of it); one that falls (a
+        // moving share: N down faster than the phase goes on) as one that rises, 0.7 and 7 steps a sample
+        let table = |k: f64| jsmath::sin(1.0 + 2.1 * k) as f32;
+        for (steps, y0, d) in [
+            (4.0, 0.3, 0.07),
+            (2.5, 2.2, 0.25),
+            (2.5, 1.6, 0.02),
+            (12.0, 0.4, 0.12),
+            (6.0, 5.6, 0.17),
+            (40.0, 3.1, 2.3),
+            (1024.0, 5.0, 7.0),
+            (1024.0, 9.0, 4.5),
+            (1024.0, 300.0, -0.7),
+            (1024.0, 900.0, -7.0),
+        ] {
+            let n = 61;
+            let ys: Vec<f32> = (0..n + 2 * EXT)
+                .map(|i| {
+                    let y = y0 + d * i as f64;
+                    (y - steps * floor(y / steps)) as f32
+                })
+                .collect();
+            let values: Vec<f32> = ys.iter().map(|y| table(floor(*y as f64 + 0.5))).collect();
+            let got = smoothed(steps, d / steps, &values, &ys);
+            let expected = smoothed_exactly(steps, &values, &ys);
+            for s in 0..n {
+                assert!(
+                    (got[s] as f64 - expected[s]).abs() < 2e-6,
+                    "{steps} sample {s}: {} not {}",
+                    got[s],
+                    expected[s]
+                );
+            }
+            // where no jump is within two samples, the value as it is (the bits of a span with none); faded out, all
+            if d.abs() >= FADE_TO as f64 {
+                assert_eq!(got, values[EXT..EXT + n]);
+            }
+            let k = |s: usize| floor(ys[s] as f64 + 0.5);
+            for s in 0..n {
+                if (s..s + 4).all(|b| k(b) == k(b + 1)) {
+                    assert_eq!(got[s], values[s + EXT], "{steps} sample {s}");
+                }
+            }
+            assert!(d.abs() >= FADE_TO as f64 || got != values[EXT..EXT + n]);
         }
     }
 }
