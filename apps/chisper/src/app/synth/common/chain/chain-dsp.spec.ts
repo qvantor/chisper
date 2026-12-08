@@ -17,6 +17,7 @@ import { createCompressorWasm } from '../../fx/effects/compressor-wasm';
 import { createReverbWasm } from '../../fx/effects/reverb-wasm';
 import { createEqWasm } from '../../fx/effects/eq-wasm';
 import { createLimiterWasm } from '../limiter/limiter-wasm';
+import { createClipperWasm } from '../limiter/clipper-wasm';
 import { CEILING } from '../limiter/limiter-params';
 import type { LfosState } from '../lfo/lfo-curve';
 import {
@@ -147,6 +148,52 @@ describe('the chain core', () => {
     expect(peak(out.left)).toBeLessThanOrEqual(CEILING);
     same('the limiter', out, renderStereo(Object.assign(limiter, { set: () => undefined }), input));
     expect(makeChain(chainState([])).latency).toBe(0);
+  });
+
+  it('ends in the soft clip in place of the limiter where its state says: no latency, as its unit does', () => {
+    const input = noise(FRAMES, 3);
+    const chain = makeChain(chainState([], 1, {}, { masterStage: 'clipper' }), RATE, true);
+    expect(chain.latency).toBe(0);
+    const out = renderChain(chain, input);
+    expect(peak(out.left)).toBeLessThanOrEqual(Math.fround(CEILING));
+    const clipper = createClipperWasm(chainCore());
+    same('the soft clip', out, renderStereo({ ...clipper, set: () => undefined, idle: false }, input));
+  });
+
+  it('switches its last stage as it plays: out and in in 10 ms each, no step, then at the latency of the other', () => {
+    // a sine under the knee: what each mode gives is the sine, the limiter's late by its lookahead
+    const sine = Float32Array.from(
+      { length: FRAMES },
+      (_, i) => 0.5 * Math.sin((2 * Math.PI * 1000 * i) / RATE)
+    );
+    const limiter = createLimiterWasm(chainCore(), RATE);
+    const latencies: number[] = [];
+    const out = renderChain(makeChain(chainState([]), RATE, true), [sine, sine], (chain, frame) => {
+      if (frame === 10 * 128) chain.setMasterStage('clipper');
+      if (frame === 25 * 128) chain.setMasterStage('limiter');
+      latencies[frame / 128] = chain.latency;
+    });
+    expect(latencies[10]).toBe(limiter.latency);
+    expect(latencies[15]).toBe(0);
+    expect(latencies[30]).toBe(limiter.latency);
+    // silent between the two fades (10 ms: 3.75 blocks), the steps of the sine and of a fade over it at most
+    const largest = (data: Float32Array) =>
+      data.reduce((max, x, i) => Math.max(max, Math.abs(x - (data[i - 1] ?? x))), 0);
+    expect(Math.min(...out.left.subarray(10 * 128, 15 * 128).map(Math.abs))).toBe(0);
+    expect(largest(out.left)).toBeLessThan(largest(sine) + 0.5 / 400);
+    // the soft clip once faded in: the sine itself, to the bit; the limiter back (its fade out, its lookahead of
+    // silence, its fade in: 33.4 blocks): the sine late by its latency
+    expectSameBits(
+      'the soft clip',
+      0,
+      'left',
+      out.left.subarray(18 * 128, 25 * 128),
+      sine.subarray(18 * 128, 25 * 128)
+    );
+    const back = out.left.subarray(35 * 128);
+    const late = sine.subarray(35 * 128 - limiter.latency, FRAMES - limiter.latency);
+    expect(back.reduce((max, x, i) => Math.max(max, Math.abs(x - late[i])), 0)).toBeLessThan(1e-6);
+    limiter.free();
   });
 
   it('takes the knobs, the mix, the state and the order of a slot as events', () => {

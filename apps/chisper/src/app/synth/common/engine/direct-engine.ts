@@ -82,7 +82,7 @@ export const createDirectEngine = (
     get fault() {
       return fault;
     },
-    // the frames the limiter delays the output by: 0 without an engine
+    // the frames the last stage delays the output by (the limiter's, the soft clip none): 0 without an engine
     get latency() {
       return runner?.engine?.latency ?? 0;
     },

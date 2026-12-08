@@ -175,10 +175,10 @@ On Android, Chrome has Web MIDI: a USB MIDI keyboard through a USB-C adapter pla
 
 ## Latency: Auto, Low and Normal
 
-<Figure name='settings' alt='The Settings menu of Chisper: Latency with Auto (on Low), Low and Normal, the note Switches to Normal if the sound crackles, and the count of dropouts since the page opened' narrow>
+<Figure name='settings' alt='The Settings menu of Chisper: Latency with Auto (on Low), Low and Normal, the note Switches to Normal if the sound crackles, the count of dropouts since the page opened, and Master with Limiter and Soft clip' narrow>
 
-The gear in the header: the latency and how many dropouts the sound has had since the page opened. Under them is
-the link to this manual.
+The gear in the header: the latency, how many dropouts the sound has had since the page opened and the end of the
+master. Under them is the link to this manual.
 
 </Figure>
 
@@ -195,6 +195,19 @@ Low and 256 at Normal.
 - Only Chromium on a computer (Chrome, Edge, Opera, Chrome on a Chromebook) lets a page choose. Safari, Firefox
   and phones set the latency themselves, and the menu says *This browser sets the latency itself*.
 
+## Master: Limiter or Soft clip
+
+The last thing the sound goes through, after **Master**, keeps its peaks from clipping. **Master** in the gear
+chooses how:
+
+- **Limiter** (the default) turns the sound down for a moment where a peak would go over the top. The peaks stay
+  clean, but everything comes out 2.3 ms later: the limiter listens that far ahead.
+- **Soft clip** rounds off the peaks louder than −3 dBFS instead, with no wait: notes come 2.3 ms sooner. A sound
+  under that level comes out exactly as it is; louder peaks saturate, the more so the further over they are (turn
+  **Master** down if you hear it where you don't want it).
+
+The choice is kept in this browser, not in a preset, and changes at once, with a short fade, while the sound plays.
+
 ## Troubleshooting
 
 ### No sound
@@ -206,7 +219,8 @@ Low and 256 at Normal.
 - *Oscillators can't play: Not supported by this browser*: the browser lacks one of AudioWorklet, Web Workers,
   MessageChannel or WebAssembly SIMD. Update it (Safari 16.4 or later) or use Chrome, Edge or Firefox.
 - *Oscillators can't play: Needs HTTPS or localhost*: open [https://chisper.qvantor.org](/).
-- *Failed to load* under the oscillators, or *No sound: the master limiter failed*: press **Retry**. A preset
+- *Failed to load* under the oscillators, or *No sound: the master limiter failed* (*the master soft clip failed*
+  with **Soft clip**): press **Retry**. A preset
   being opened is silent for a moment too, until its tables arrive.
 
 ### Crackles and dropouts

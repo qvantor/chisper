@@ -133,8 +133,10 @@ export const createEngineWasm = (
       outL.set(viewInL(at, n));
       outR.set(viewInR(at + 4 * frames, n));
     },
-    // the samples the limiter delays the sound by
-    latency: chain.latency,
+    // the samples the last stage delays the sound by (as it is now: the soft clip none)
+    get latency() {
+      return chain.latency;
+    },
     // every voice ends (their versions and mixes back to the store), the chain is freed: each whatever became of
     // the one before (a trap as a voice ends leaves no chain in the memory of the module), what it threw thrown on
     free: () => {

@@ -133,9 +133,11 @@ playing: a preset with a clip plays its own, one without it plays the clip of th
    [effects](/manual/effects-reverb-delay-chorus/) (distortion, filter, chorus, delay, compressor, reverb and EQ, in
    any order you drag them into).
 4. **Presets**: the name, ◀ ▶ and the circular arrow of *Init*; under them **Save**, **Share**, **Midi** (your
-   [MIDI keyboard](/manual/midi-keyboard-setup/)) and the gear (the latency of the sound, this manual).
+   [MIDI keyboard](/manual/midi-keyboard-setup/)) and the gear (the latency of the sound, the end of the master, this
+   manual).
 5. **Master**: the volume of everything, −40 to +12 dB, with a meter beside it. A limiter after it keeps the peaks
-   from clipping.
+   from clipping; in the gear, **Soft clip** takes its place: the sound comes 2.3 ms sooner, and loud peaks
+   saturate (at +12 dB, a lot).
 6. **Sub**: a sub oscillator for weight in the low end: a sine or one of five other simple shapes, up to four
    octaves away from the note.
 7. **Osc 1**: the first [wavetable oscillator](/manual/wavetables/). The table and its arrows on top, the pitch
@@ -267,10 +269,11 @@ without its label, is beside **Save** on the **CLIP** screen. The dialog asks fo
   of beats. **Seamless loop** is exactly as long as the clip, its end sounding on into its start, so a DAW or a
   sampler that loops it sample-accurately plays it without a gap. Its loop point lies in the middle of the sound: a
   player that pauses or fades there clicks.
-- **Level**: **As played** (the default) is as loud as the sound plays: at the volume of **Master**, through the limiter
-  of the synth. **Headroom** leaves the limiter out (**Master** still counts): a sound that would go over it is turned
-  down as a whole until its peaks reach −0.5 dBTP, so the file is quieter but its peaks are not squashed. A sound that
-  stays under the limiter is the same with both.
+- **Level**: **As played** (the default) is as loud as the sound plays: at the volume of **Master**, through the
+  limiter of the synth (or its soft clip, if the gear has **Soft clip**). **Headroom** leaves them out (**Master**
+  still counts): a sound whose peaks would go over −0.5 dBTP is turned down as a whole until they reach it, so the
+  file is quieter but its peaks are not squashed. A sound the limiter leaves alone (or the soft clip: under −3 dBFS)
+  is the same with both.
 
 The dialog keeps your choices in the browser: the next export starts from them.
 

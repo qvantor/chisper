@@ -4,8 +4,9 @@
 // over it. A change of the DSP that is meant to keep the sound shows here how much of it it moved. A scene of a core
 // the reference doesn't have (the chain: its effects were cores of their own before it), of its chain with other
 // kinds (an effect added: the ABI of the slots differs), of its voices with other options (the warp of an
-// oscillator: two values more of each), or with LFOs of another state (LFO_STATE), is compared with the scene of the
-// same name of the reference, rendered by its own scenes.mjs: its facades, its cores.
+// oscillator: two values more of each), with LFOs of another state (LFO_STATE), or through the soft clip of the
+// master a reference has not (masterStage), is compared with the scene of the same name of the reference, rendered by
+// its own scenes.mjs: its facades, its cores.
 //   node scripts/null-test/run.mjs --against=main [--only=reverb] [--limit=-90]
 // With --limit a scene whose difference is over it (dB) fails the run
 import fs from 'node:fs';
@@ -113,6 +114,9 @@ const sameLfos = lfoStateOf(reference.dir) === lfoStateOf(root);
 // pieces of their automation (a queue of their own, MACRO_QUEUE): a scene of them likewise
 const theirMacros = chainParams(reference.dir).includes('MACRO_SOURCE');
 const theirPieces = chainParams(reference.dir).includes('MACRO_QUEUE');
+// the reference has the soft clip of the master in place of its limiter (masterStage of the state): a scene of it is
+// its own otherwise (none: a core of before reads no such key, its limiter would play)
+const theirStage = chainParams(reference.dir).includes('masterStage');
 
 // the scenes of the reference as it renders them itself (null: it has none)
 let own;
@@ -135,7 +139,12 @@ const renders = async (scene) => {
   const macros = (!scene.macros || theirMacros) && (!scene.automation || theirPieces);
   // (of the voices, of the chain of the engine, of a scene of the chain)
   const lfos = sameLfos || !(scene.lfos || scene.state?.lfos || scene.options?.processorOptions?.state?.lfos);
-  if (!scene.module || (theirCore && (sameChain || !chained) && (sameOptions || !voiced) && macros && lfos))
+  const stage =
+    theirStage || !(scene.state?.masterStage || scene.options?.processorOptions?.state?.masterStage);
+  if (
+    !scene.module ||
+    (theirCore && (sameChain || !chained) && (sameOptions || !voiced) && macros && lfos && stage)
+  )
     return [await seeded(() => nodeRender(scene)), await seeded(() => nodeRender(scene, theirs))];
   const module = await ownScenes();
   const same = module?.SCENES.find(({ name, rate }) => name === scene.name && rate === scene.rate);

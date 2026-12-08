@@ -27,12 +27,31 @@ describe('the warm-up of the chain core', () => {
     expect(prewarmChain(core, RATE)).toBe(true);
     expect(calls.chain_new).toBe(1);
     expect(calls.chain_free).toBe(1);
-    expect(calls.chain_process).toBe(19);
+    // (the blocks of the effects, then the switch of the last stage: 10 ms and a block, back two blocks)
+    expect(calls.chain_process).toBe(19 + 5 + 2);
     expect(calls.chain_fail).toBe(0);
   });
 
   it('runs at the rates of a context', () => {
     [44100, 96000, 192000].forEach((rate) => expect(prewarmChain(chainCore(), rate)).toBe(true));
+  });
+
+  it('plays the soft clip in place of the limiter and comes back to it, at the rates of a context', () => {
+    [44100, 48000, 96000, 192000].forEach((rate) => {
+      const core = chainCore();
+      // the mode of the last stage after each block (its latency: 0 the soft clip)
+      const latencies: number[] = [];
+      const spied: ChainExports = {
+        ...core,
+        chain_process: (chain, frame) => {
+          core.chain_process(chain, frame);
+          latencies.push(core.chain_latency(chain));
+        },
+      };
+      expect(prewarmChain(spied, rate)).toBe(true);
+      expect(latencies).toContain(0);
+      expect(latencies.at(-1)).toBeGreaterThan(0);
+    });
   });
 
   it('gives the core the routes, a note and the LFOs, one with a shape', () => {

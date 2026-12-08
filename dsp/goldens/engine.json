@@ -55,6 +55,20 @@
       0.10978499799966812
     ]
   },
+  "no effect: a chord over the ceiling into the soft clip, the limiter in its place as it plays": {
+    "sha256": "4fa66417f309b544c213e88243d3ab1a22232991baf603304bfbdf44e4d0e2dd",
+    "at": 1,
+    "head": [
+      0.008317980915307999,
+      0.017902567982673645,
+      0.035562217235565186,
+      0.054173268377780914,
+      0.07757400721311569,
+      0.10632210969924927,
+      0.13152983784675598,
+      0.1575690507888794
+    ]
+  },
   "the knobs of the effects follow the note and the LFOs under the voices": {
     "sha256": "4cb663bf9bba44e6ba5a46989b4245203cd4ad20cf1949300c4b5396218fd389",
     "at": 106,

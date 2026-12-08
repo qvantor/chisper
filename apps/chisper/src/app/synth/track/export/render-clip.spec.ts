@@ -8,6 +8,7 @@ import { wasmCore } from '../../../../test-utils/wasm';
 import { LIMITER_STAGE } from '../../common/chain/chain-params';
 import type { EngineExports } from '../../common/engine/engine-wasm';
 import { CEILING } from '../../common/limiter/limiter-params';
+import { KNEE } from '../../common/limiter/clipper-params';
 import { MAX_TAIL, renderClip, RenderClipOptions, SEAM, SILENCE, TAIL_FADE } from './render-clip';
 import { pageSound } from './page-sound';
 import { truePeak } from './true-peak';
@@ -53,7 +54,8 @@ const render = async (
       [modules.osc1[0], modules.osc2[0]],
       modules.noise[0],
       modules.transport[0].$bpm.value,
-      modules.synthCore[0].$masterGain.value
+      modules.synthCore[0].$masterGain.value,
+      modules.synthCore[0].$masterStage.value
     ),
     clip: { notes, length: CLIP_BAR },
     sampleRate: RATE,
@@ -338,6 +340,24 @@ describe('renderClip', () => {
     expect(dB(loudest / CEILING)).toBeLessThan(0.1);
   });
 
+  it('as played through the soft clip of the settings: under its knee the file of the limiter, loud bent under the ceiling', async () => {
+    const modules = await pageSynth();
+    const notes: ClipNote[] = [[0, CLIP_PPQ, 60, 100]];
+    const limited = await render(modules, notes);
+    modules.synthCore[1].setMasterStage('clipper');
+    const clipped = await render(modules, notes);
+    // (the latency of each left out: the file at the clip either way)
+    expect(peak(limited.left)).toBeLessThan(KNEE);
+    expect(clipped.frames).toBe(limited.frames);
+    expect(clipped.left).toEqual(limited.left);
+    expect(clipped.right).toEqual(limited.right);
+    // (+12 dB: the top of the Master) bent over the knee, never over the ceiling
+    modules.synthCore[1].setMasterGain(4);
+    const loud = await render(modules, notes);
+    expect(peak(loud.left)).toBeGreaterThan(KNEE);
+    expect(peak(loud.left)).toBeLessThanOrEqual(Math.fround(CEILING));
+  });
+
   it('headroom at the Master of the page: a sound under the ceiling the file as played, one over turned down', async () => {
     const modules = await pageSynth();
     const notes: ClipNote[] = [[0, CLIP_PPQ, 60, 100]];
@@ -420,6 +440,24 @@ describe('renderClip', () => {
         },
       })
     ).rejects.toThrow('The limiter failed in the render');
+  });
+
+  it('the soft clip that fails in place of the limiter ends it by its own name', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const modules = await pageSynth();
+    modules.synthCore[1].setMasterStage('clipper');
+    let trapped = false;
+    let core: Parameters<NonNullable<RenderClipOptions['onRender']>>[0] | null = null;
+    await expect(
+      render(modules, [[0, CLIP_PPQ, 60, 100]], {
+        onRender: (made) => (core = made),
+        onProgress: () => {
+          if (trapped || !core) return;
+          trapped = true;
+          (core as typeof core & object).engine.wasm?.chain.trap(LIMITER_STAGE);
+        },
+      })
+    ).rejects.toThrow('The soft clip failed in the render');
   });
 
   it('the engine failing ends it as such, not by the name of a stage (the chain shows them all failed then)', async () => {

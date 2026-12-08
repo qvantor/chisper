@@ -1,5 +1,5 @@
-//! The chain: everything after the voices in one core. The effects in their slots, the master gain and the
-//! limiter (the crates of the effects are its units, `units`).
+//! The chain: everything after the voices in one core. The effects in their slots, the master gain and the last
+//! stage, the limiter or the soft clip (the crates of the effects are its units, `units`).
 //!
 //! The C ABI, numbers in and out, blocks in the memory of the core (chain-wasm.ts wraps it). `unit_*` is one
 //! effect alone, as the specs, the benches and a render at another rate (the limiter) drive it: unit_new of a
@@ -23,6 +23,7 @@ use wasm_rt as _;
 use dsp_core::io::StereoIo;
 
 pub mod chain;
+pub mod clipper;
 pub mod delay;
 pub mod eq;
 pub mod fxfilter;
@@ -159,14 +160,18 @@ pub unsafe extern "C" fn unit_meter(unit: *mut UnitIo) -> usize {
 }
 
 /// a chain at a rate, the params of its slots in the command buffer (MAX_PARAMS of each kind, one after another);
-/// `limited` (not 0): with the limiter
+/// `stage`: its last stage (`chain::NO_STAGE`, `LIMITED`: the limiter, `CLIPPED`: the soft clip in its place)
 #[no_mangle]
-pub extern "C" fn chain_new(sample_rate: f64, limited: u32) -> *mut Chain {
+pub extern "C" fn chain_new(sample_rate: f64, stage: u32) -> *mut Chain {
     // SAFETY: one thread; the wrapper writes it right before the call reading it
     let command = unsafe { *core::ptr::addr_of!(COMMAND) };
     let params: [[f64; MAX_PARAMS]; SLOTS] =
         core::array::from_fn(|kind| core::array::from_fn(|key| command[kind * MAX_PARAMS + key]));
-    Box::into_raw(Box::new(Chain::new(sample_rate, &params, limited != 0)))
+    let mut chain = Chain::new(sample_rate, &params, stage != chain::NO_STAGE);
+    if stage == chain::CLIPPED {
+        chain.set_clipping(true);
+    }
+    Box::into_raw(Box::new(chain))
 }
 
 /// # Safety
@@ -319,7 +324,7 @@ pub unsafe extern "C" fn chain_idle(chain: *mut Chain, kind: usize) -> bool {
     (*chain).idle(kind)
 }
 
-/// the samples the limiter of the chain delays the sound by
+/// the samples the last stage of the chain delays the sound by (the soft clip: 0)
 ///
 /// # Safety
 /// `chain` comes from chain_new and was not freed
@@ -342,7 +347,9 @@ pub unsafe extern "C" fn chain_trap(chain: *mut Chain, stage: u32, call: u32) {
 /// what the wrapper has to have as the core has it, into the command buffer (the specs: only the perf build has
 /// it; LAYOUT of chain-layout.spec.ts names the values in this order): the sizes, the targets of the routes, the
 /// stage of the limiter, the events, the knobs of an LFO, the event of the macros, their source and count, the room
-/// of their queue (QUEUE of macros.rs: what the track may send ahead), then of each kind: the kind, how many params it has, the key of its mix (-1: its slot mixes). How many values it wrote
+/// of their queue (QUEUE of macros.rs: what the track may send ahead), the event of the mode of the last stage, the
+/// kind of the soft clip as a unit, the code of chain_new that makes the chain with it, its knee, then of each kind:
+/// the kind, how many params it has, the key of its mix (-1: its slot mixes). How many values it wrote
 #[cfg(feature = "perf")]
 #[no_mangle]
 pub extern "C" fn chain_layout() -> usize {
@@ -381,6 +388,10 @@ pub extern "C" fn chain_layout() -> usize {
         modulation::MACRO_SOURCE as f64,
         dsp_core::macros::MACROS as f64,
         dsp_core::macros::QUEUE as f64,
+        chain::SET_STAGE as f64,
+        units::CLIPPER as f64,
+        chain::CLIPPED as f64,
+        clipper::KNEE as f64,
     ];
     for kind in 0..units::SLOTS as u32 {
         values.push(kind as f64);

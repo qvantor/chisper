@@ -1,9 +1,10 @@
 import { EMPTY, filter, firstValueFrom, fromEvent, map, merge, Subscription, timeout } from 'rxjs';
 import { type Clip, CLIP_PPQ } from '@chisper/preset-schema';
 import { snapshotScope } from '../../../app';
-import { FX_KINDS } from '../../common/chain/chain-params';
+import { FX_KINDS, type MasterStage } from '../../common/chain/chain-params';
 import type { EngineExports } from '../../common/engine/engine-wasm';
 import { CEILING } from '../../common/limiter/limiter-params';
+import { STAGE_NAMES } from '../../common/master/master-stage';
 import { subTable } from '../../common/wavetable/sub-shapes';
 import { KILL_FADE } from '../../common/wavetable/voice-options';
 import { FX_REGISTRY } from '../../fx/effects';
@@ -50,9 +51,9 @@ const LEVEL_CHUNK = 4096;
 // the first one (its last frame is the one before its start)
 export type ClipSpan = 'clip' | 'tail' | 'loop';
 
-// how loud the file is: `played`, through the limiter, as loud as the synth plays it; `headroom`, without the
-// limiter, a file whose true peak would go over its ceiling turned down as a whole to it (quieter, its peaks not
-// squashed; one under it is the file as played)
+// how loud the file is: `played`, through the last stage of the master (the limiter, or the soft clip in its place),
+// as loud as the synth plays it; `headroom`, without it, a file whose true peak would go over its ceiling turned
+// down as a whole to it (quieter, its peaks not squashed; one under it is the file as played)
 export type ClipLevel = 'played' | 'headroom';
 
 export interface RenderClipOptions {
@@ -135,8 +136,11 @@ const nextTask = () =>
     port2.postMessage(null);
   });
 
-// the stages of the chain by name (as a failure tells them)
-const NAMES = [...FX_KINDS.map((kind) => FX_REGISTRY[kind].label), 'The limiter'];
+// the stages of the chain by name (as a failure tells them), the last one by its mode
+const namesOf = (stage: MasterStage) => [
+  ...FX_KINDS.map((kind) => FX_REGISTRY[kind].label),
+  `The ${STAGE_NAMES[stage]}`,
+];
 const ENGINE_FAILED = 'The engine of the render failed';
 
 // the tables the voices of the sound play (those of the sources that are on): stored, or not yet; one refused or
@@ -187,11 +191,11 @@ const writeLeveled = async (
 // models settle (SETTLE: the time of the render, not of the page), the tables are stored (the time of the page),
 // then the clip starts: before each block the timers of the models whose time has come, the keys of the clip up to
 // TRACK_LEAD ahead (as the track sends them), what the synth tells the fx; a block; what it tells the models. The
-// file starts at the first frame of the clip (the latency of the limiter left out); one as long as the clip ends
-// into the frames before its start (SEAM). With headroom the file is kept until its true peak is known, then
-// written turned down. A cancel, the engine failed (its module, its worker: also while the tables come), a stage that
-// fails (by its name) or a note that does (a voice that trapped: the file would lack it) end it with an error;
-// whatever ends it, its models and its core go
+// file starts at the first frame of the clip (the latency of the limiter left out; the soft clip has none); one as
+// long as the clip ends into the frames before its start (SEAM). With headroom the file is kept until its true peak
+// is known, then written turned down. A cancel, the engine failed (its module, its worker: also while the tables
+// come), a stage that fails (by its name) or a note that does (a voice that trapped: the file would lack it) end it
+// with an error; whatever ends it, its models and its core go
 export const renderClip = async ({
   exports,
   sound,
@@ -216,6 +220,7 @@ export const renderClip = async ({
     seed,
     unlimited: headroom,
     masterGain: sound.masterGain,
+    masterStage: sound.masterStage,
     wavetables: dependencies,
   });
   onRender?.(render);
@@ -224,7 +229,7 @@ export const renderClip = async ({
   const subscriptions = new Subscription();
   // (a stage alone: the chain shows every stage failed where its module did, the engine)
   let failure: string | null = null;
-  NAMES.forEach((name, stage) =>
+  namesOf(sound.masterStage).forEach((name, stage) =>
     subscriptions.add(
       chain.status(stage).subscribe((status) => {
         if (status === 'failed' && chain.$status.value === 'ready')

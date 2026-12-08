@@ -18,9 +18,9 @@ import { createOnsetDetector, PROBE_DEFAULTS } from './probe-dsp';
 // measured with its probe): the voice starts at the frame of the note on, the filter is inside it, the chain
 // (one core: the effects in their slots, the master gain, the limiter) delays the dry path of a slot only by the
 // latency of its effect (the distortion: DISTORTION_LATENCY, its wet and its dry signal alike; the delay and the
-// reverb: none) and all of it by the limiter (its lookahead and the delay of its true peak detector). What the
-// browser and the device add (the render lag, the output) is measured by the browser suite (scripts/bench-perf,
-// L1 and L3)
+// reverb: none) and all of it by the limiter (its lookahead and the delay of its true peak detector; the soft
+// clip in its place, a choice of the settings: none). What the browser and the device add (the render lag, the
+// output) is measured by the browser suite (scripts/bench-perf, L1 and L3)
 
 const BLOCK = 128;
 const RATES = [44100, 48000, 96000];
@@ -142,6 +142,26 @@ describe('the latency of the chain', () => {
     // without its limiter: a wire
     expect(makeChain(chainState([]), rate).latency).toBe(0);
   });
+
+  it.each(RATES)(
+    'at %i Hz the soft clip in place of the limiter (Settings) adds none: the distortion alone, 32 frames',
+    (rate) => {
+      const at = 300;
+      const dry = new Float32Array(2048);
+      dry[at] = 0.25;
+      const clipped = { masterStage: 'clipper' } as const;
+      const empty = makeChain(chainState([], 1, {}, clipped), rate, true);
+      expect(empty.latency).toBe(0);
+      expect(loudest(renderChain(empty, [dry, dry]).left)).toBe(at);
+      const chain = makeChain(
+        chainState(['distortion'], 1, { distortion: { params: DISTORTION } }, clipped),
+        rate,
+        true
+      );
+      expect(chain.latency).toBe(0);
+      expect(loudest(renderChain(chain, [dry, dry]).left) - at).toBe(DISTORTION_LATENCY);
+    }
+  );
 
   it.each(RATES)(
     'at %i Hz the dry signal of the distortion slot is delayed by the same 32 frames',

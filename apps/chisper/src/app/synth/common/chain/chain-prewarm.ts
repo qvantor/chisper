@@ -16,7 +16,9 @@ import { ChainExports, createChainWasm } from './chain-wasm';
 // with a shape) on a knob of every effect, on the lines of the delay, of the EQ, of the filter and of the mixes and
 // on the rate of an LFO; the slots faded out and in again under them in another order (the gains that glide, a unit
 // at rest, a slot that leaves the order), the delay in ping-pong, the compressor in three bands, the EQ of other
-// types and the filter of another one (its crossfade)
+// types and the filter of another one (its crossfade); then the soft clip of the master in place of the limiter and
+// back (the fades of the switch, the curve over its knee, the limiter forgotten as it comes back: up to each change
+// and a block, what is compiled by then)
 
 const BLOCK = 128;
 const ENVELOPE = { attack: 0.002, hold: 0, decay: 0.004, sustain: 0.5, release: 0.004 };
@@ -135,6 +137,12 @@ export const prewarmChain = (core: ChainExports, sampleRate: number) => {
   chain.setParams(FX_KINDS.indexOf('fxfilter'), { type: 5 });
   chain.setOrder(state.order.slice().reverse());
   render(8);
+  // (the limiter fades out in 10 ms, the soft clip plays; back, it fades out from where its fade in is, a block at
+  // most, and the limiter is forgotten)
+  chain.setMasterStage('clipper');
+  render(Math.ceil((0.01 * sampleRate) / BLOCK) + 1);
+  chain.setMasterStage('limiter');
+  render(2);
   const failed = chain.reports();
   chain.free();
   return whole && failed === 0;

@@ -138,6 +138,7 @@ const takeChainMessage = (chain: ChainWasm, message: ChainMessage, sampleRate: n
   if (message.mute !== undefined) chain.mute(message.mute, at);
   if (message.unmute) chain.unmute(at);
   if (message.clear) chain.clear(at);
+  if (message.masterStage) chain.setMasterStage(message.masterStage, at);
   if (message.routes) chain.setRoutes(message.routes);
   if (message.note !== undefined) chain.setNote(message.note);
 };

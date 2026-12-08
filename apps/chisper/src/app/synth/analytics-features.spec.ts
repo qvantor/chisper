@@ -5,6 +5,7 @@ import {
   createFx,
   createInputController,
   createSynth,
+  createSynthCore,
   createTrack,
   stopModels,
 } from '../../test-utils/models';
@@ -177,6 +178,16 @@ describe('feature_used', () => {
     onScreenPress([4, 'C']);
     expect(presses).toHaveBeenCalledWith({ note: [4, 'C'], velocity: expect.any(Number), source: 'keys' });
     expect(features()).toEqual(['input:piano']);
+  });
+
+  it('the last stage of the master chosen in the settings; the one of the machine at a start is no use', () => {
+    localStorage.setItem('masterStage', JSON.stringify('clipper'));
+    const { features } = recordAnalytics();
+    const [, { setMasterStage }] = createSynthCore();
+    expect(features()).toEqual([]);
+    setMasterStage('limiter');
+    setMasterStage('clipper');
+    expect(features()).toEqual(['master_stage:limiter', 'master_stage:clipper']);
   });
 
   it('a latency chosen, or Normal taken after dropouts', () => {

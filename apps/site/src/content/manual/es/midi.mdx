@@ -180,10 +180,10 @@ ordenador.
 
 ## Latencia: Auto, Low y Normal
 
-<Figure name='settings' alt='El menú Settings de Chisper: Latency con Auto (en Low), Low y Normal, la nota Switches to Normal if the sound crackles, y el número de cortes desde que se abrió la página' narrow>
+<Figure name='settings' alt='El menú Settings de Chisper: Latency con Auto (en Low), Low y Normal, la nota Switches to Normal if the sound crackles, el número de cortes desde que se abrió la página, y Master con Limiter y Soft clip' narrow>
 
-El engranaje de la cabecera: la latencia y cuántos cortes ha tenido el sonido desde que se abrió la página. Debajo
-está el enlace a este manual.
+El engranaje de la cabecera: la latencia, cuántos cortes ha tenido el sonido desde que se abrió la página y el
+final del máster. Debajo está el enlace a este manual.
 
 </Figure>
 
@@ -201,6 +201,20 @@ muestras cada vez en Low y 256 en Normal.
 - Solo Chromium en ordenador (Chrome, Edge, Opera, Chrome en un Chromebook) deja que una página elija. Safari,
   Firefox y los móviles fijan la latencia por su cuenta, y el menú dice *This browser sets the latency itself*.
 
+## Master: Limiter o Soft clip
+
+Lo último por lo que pasa el sonido, después de **Master**, evita que sus picos saturen. **Master**, en el
+engranaje, elige cómo:
+
+- **Limiter** (por defecto) baja el sonido un momento donde un pico se pasaría del tope. Los picos quedan limpios,
+  pero todo sale 2,3 ms más tarde: el limitador escucha ese tiempo por delante.
+- **Soft clip**, en cambio, redondea los picos que pasan de −3 dBFS, sin esperar: las notas llegan 2,3 ms antes. Un
+  sonido por debajo de ese nivel sale exactamente como es; los picos más fuertes se redondean, tanto más cuanto más
+  lo pasan (baja **Master** si lo oyes donde no lo quieres).
+
+La elección se guarda en este navegador, no en un preset, y cambia al momento, con un fundido corto, mientras suena
+el sonido.
+
 ## Solución de problemas
 
 ### No hay sonido
@@ -212,7 +226,8 @@ muestras cada vez en Low y 256 en Normal.
 - *Oscillators can't play: Not supported by this browser*: al navegador le falta AudioWorklet, Web Workers,
   MessageChannel o WebAssembly SIMD. Actualízalo (Safari 16.4 o posterior) o usa Chrome, Edge o Firefox.
 - *Oscillators can't play: Needs HTTPS or localhost*: abre [https://chisper.qvantor.org](/).
-- *Failed to load* bajo los osciladores, o *No sound: the master limiter failed*: pulsa **Retry**. Un preset que se
+- *Failed to load* bajo los osciladores, o *No sound: the master limiter failed* (*the master soft clip failed* con
+  **Soft clip**): pulsa **Retry**. Un preset que se
   está abriendo también se queda en silencio un momento, hasta que llegan sus tablas.
 
 ### Chasquidos y cortes

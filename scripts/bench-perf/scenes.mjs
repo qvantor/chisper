@@ -75,6 +75,14 @@ const HEAVY = patch({ ...BOTH_U8, filter: FILTER, fx: fx(['distortion', 'delay',
 const SUB = { a: true, o: -1 };
 // the notes the CPU cases hold
 const HELD = ['C3', 'D3', 'E3', 'G3', 'A3', 'C4', 'D4', 'E4', 'G4', 'A4', 'B4', 'C5'];
+// a case through the soft clip of the master in place of the limiter, a setting of the machine (Settings: `storage`,
+// the localStorage of its page); against a tree without it, the one against the other
+const softClipped = (kase, title) => ({
+  ...kase,
+  id: `${kase.id}c`,
+  title,
+  storage: { masterStage: 'clipper' },
+});
 
 // --- the clip of the track cases (libs/preset-schema/src/clip.ts) ---
 
@@ -124,14 +132,18 @@ const STEALING = { ...HEAVY, v: { ...VOICING, max: 4 }, env: { ...HEAVY.env, e1:
 
 // --- CPU and memory: the notes are held (or the clip plays), xctrace records 10 s after a warm-up ---
 
+const S5 = {
+  id: 'S5',
+  group: 'cpu',
+  title: 'the heavy patch, 12 notes',
+  snapshot: HEAVY,
+  notes: HELD,
+};
+
 export const CPU_CASES = [
-  {
-    id: 'S5',
-    group: 'cpu',
-    title: 'the heavy patch, 12 notes',
-    snapshot: HEAVY,
-    notes: HELD,
-  },
+  S5,
+  // (the cost of the soft clip against the limiter)
+  softClipped(S5, 'the heavy patch through the soft clip of the master, 12 notes'),
   {
     id: 'F1',
     group: 'cpu',
@@ -384,25 +396,31 @@ export const KEYS = [
 
 const SHARP_PATCH = patch({ osc1: osc(TABLES.saw303, { pr: 0 }), env: { e1: SHARP } });
 
+const L1 = {
+  id: 'L1',
+  group: 'latency',
+  title: 'single notes, a key every 300 ms',
+  snapshot: SHARP_PATCH,
+  count: 50,
+  interval: 300,
+  probe: true,
+};
+const L3 = {
+  id: 'L3',
+  group: 'latency',
+  title: '8 notes held (2 × u8), single notes on top',
+  snapshot: patch({ ...BOTH_U8, env: { e1: SHARP } }),
+  count: 50,
+  interval: 300,
+  held: ['C2', 'E2', 'G2', 'B2', 'C3', 'E3', 'G3', 'B3'],
+};
+
 export const LATENCY_CASES = [
-  {
-    id: 'L1',
-    group: 'latency',
-    title: 'single notes, a key every 300 ms',
-    snapshot: SHARP_PATCH,
-    count: 50,
-    interval: 300,
-    probe: true,
-  },
-  {
-    id: 'L3',
-    group: 'latency',
-    title: '8 notes held (2 × u8), single notes on top',
-    snapshot: patch({ ...BOTH_U8, env: { e1: SHARP } }),
-    count: 50,
-    interval: 300,
-    held: ['C2', 'E2', 'G2', 'B2', 'C3', 'E3', 'G3', 'B3'],
-  },
+  L1,
+  L3,
+  // L1 and L3 through the soft clip of the master (no lookahead: against a tree without it, what it saves)
+  softClipped(L1, 'single notes, a key every 300 ms, through the soft clip'),
+  softClipped(L3, '8 notes held (2 × u8), single notes on top, through the soft clip'),
 ];
 
 // a preset of a database as a case (--preset=<file>: its `data`, as `select data from presets` gives it): the 12

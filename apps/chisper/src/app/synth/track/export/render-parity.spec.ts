@@ -68,7 +68,8 @@ const parity = async (
     [page.osc1[0], page.osc2[0]],
     page.noise[0],
     page.transport[0].$bpm.value,
-    page.synthCore[0].$masterGain.value
+    page.synthCore[0].$masterGain.value,
+    page.synthCore[0].$masterStage.value
   );
 
   // the render

@@ -64,6 +64,12 @@ const WASM_CORES = [
     create: 'createLimiterWasm',
   },
   {
+    core: 'clipper',
+    within: 'chain',
+    facade: 'src/app/synth/common/limiter/clipper-wasm',
+    create: 'createClipperWasm',
+  },
+  {
     core: 'reverb',
     within: 'chain',
     facade: 'src/app/synth/fx/effects/reverb-wasm',
@@ -780,8 +786,9 @@ const createCases = (dsp) => {
     (params = {}) =>
     () =>
       dsp.createFxFilterWasm(dsp.wasm.fxfilter, RATE, { params: { ...FXFILTER, ...params } }).process;
-  // the state of a chain of `kinds` in this order, `moved`: its knobs by LFOs (of `period` seconds)
-  const chainStateOf = (kinds, moved = false, period = 0.31) => {
+  // the state of a chain of `kinds` in this order, `moved`: its knobs by LFOs (of `period` seconds), `stage`: the last
+  // stage of the master (the soft clip in place of the limiter of a tree that has it)
+  const chainStateOf = (kinds, moved = false, period = 0.31, stage) => {
     const neutral = {
       distortion: { mode: 0, drive: 8, tone: 20000, level: 0 },
       chorus: { rate: 0.078, d1: 5, d2: 0, depth: 26, fb: 0.095, cut: 1000, hpf: 0, level: 0.5, mix: 0.5 },
@@ -852,6 +859,7 @@ const createCases = (dsp) => {
       note: null,
       lfos: moved ? { at: 0, instantly: true, lfos: [lfo, lfo, lfo, lfo] } : null,
       meters: [],
+      ...(stage && { masterStage: stage }),
     };
   };
   // the routes of the cases of one effect with LFOs: [effect, knob, source (4, 5: LFO 1, 2), amount, min, max,
@@ -887,12 +895,12 @@ const createCases = (dsp) => {
       ['fxfilter', 'res', 5, 30, 0, 100],
     ],
   };
+  // (`stage`: the last stage of the master, 'clipper' the soft clip in place of the limiter, false none)
   const chainOf =
-    (kinds, source, moved = false, limited = true, period) =>
+    (kinds, source, moved = false, stage = 'limiter', period) =>
     () => {
-      const chain = dsp.createChainWasm(dsp.wasm.chain, RATE, chainStateOf(kinds, moved, period), {
-        limited,
-      });
+      const state = chainStateOf(kinds, moved, period, stage || undefined);
+      const chain = dsp.createChainWasm(dsp.wasm.chain, RATE, state, { limited: stage !== false });
       let at = 0;
       let frame = 0;
       const inL = new Float32Array(BLOCK);
@@ -910,10 +918,10 @@ const createCases = (dsp) => {
   // the voices summed into the input of the chain inside it (what the node of the worklet runs); `two calls …`: the
   // voices into JS, then into the chain (the two nodes of a tree before the engine, without what the graph cost
   // between them)
-  const engineOf = (kinds, whole) => () => {
+  const engineOf = (kinds, whole, stage) => () => {
     const shared = createShared.wasm();
     const { exports } = oscScope;
-    const chain = dsp.createChainWasm(dsp.wasm.chain, RATE, chainStateOf(kinds));
+    const chain = dsp.createChainWasm(dsp.wasm.chain, RATE, chainStateOf(kinds, false, undefined, stage));
     const at = exports.chain_buffers(chain.handle, BLOCK);
     const [midL, midR] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
     let [viewL, viewR] = [new Float32Array(0), new Float32Array(0)];
@@ -1268,6 +1276,19 @@ const createCases = (dsp) => {
         ((source) => effect(() => dsp.createLimiterWasm(dsp.wasm.limiter, RATE).process, source)),
       dsp.createLimiterDsp && ((source) => effect(() => dsp.createLimiterDsp(RATE).process, source))
     ),
+    // the soft clip of the master alone (a tree that has it: ours alone in an A/B run against one before it): silence
+    // and a quiet noise (every group of four under its knee: copied), one over it all the time (the curve), one
+    // over it now and then (groups of both)
+    ...withTs(
+      {
+        'clipper silent': [new Float32Array(RATE)],
+        'clipper quiet': [noise(RATE, 0.05)],
+        'clipper loud': [noise(RATE, 2)],
+        'clipper mixed': [noise(RATE, 0.8)],
+      },
+      dsp.wasm.clipper && ((source) => effect(() => dsp.createClipperWasm(dsp.wasm.clipper).process, source)),
+      null
+    ),
     // the EQ alone: both bands (a peak and a shelf), at rest (its shelves at 0 dB: nothing rendered); in a chain,
     // its bands moved by LFOs (designed every 32 samples, their coefficients lines)
     ...(dsp.wasm.eq && {
@@ -1329,6 +1350,11 @@ const createCases = (dsp) => {
       'chain every effect, lfos': chainOf(CHAIN_KINDS, input, true),
       'chain no effect': chainOf([], input),
       'chain at rest': chainOf(CHAIN_KINDS, new Float32Array(RATE)),
+      // (the soft clip in place of the limiter: Settings)
+      ...(dsp.wasm.clipper && {
+        'chain no effect, clipper': chainOf([], input, false, 'clipper'),
+        'chain S5, clipper': chainOf(['distortion', 'delay', 'reverb'], input, false, 'clipper'),
+      }),
       // each effect alone in the chain, without its limiter (what it costs follows the level it is given): at rest,
       // with two routes on its own knobs (`OWN_ROUTES`) and with one on its mix (a line a sample of its slot): the
       // cost of one against the others, and what LFOs add to it
@@ -1361,6 +1387,9 @@ const createCases = (dsp) => {
     ...(dsp.createEngineWasm &&
       oscScope && {
         'engine chord S5': engineOf(['distortion', 'delay', 'reverb'], true),
+        ...(dsp.wasm.clipper && {
+          'engine chord S5, clipper': engineOf(['distortion', 'delay', 'reverb'], true, 'clipper'),
+        }),
         'two calls chord S5': engineOf(['distortion', 'delay', 'reverb'], false),
         'engine chord, no effect': engineOf([], true),
         'two calls chord, no effect': engineOf([], false),

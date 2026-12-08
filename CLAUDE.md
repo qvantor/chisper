@@ -74,8 +74,8 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   rendered by the cores of the tree and of `<ref>`, their difference in dB under the signal (a half of the engine
   against the core `<ref>` has it in, `chain.wasm` or `wavetable-osc.wasm` before the engine; a scene of a core
   `<ref>` has not, the chain: against the scene of that name as `<ref>` renders it, ours without the limiter; so are
-  those of its chain of other kinds, of its voices of other options, the warp: `hasOscWarp`, and with LFOs of
-  another state, `LFO_STATE`).
+  those of its chain of other kinds, of its voices of other options, the warp: `hasOscWarp`, with LFOs of
+  another state, `LFO_STATE`, and through the soft clip of the master, `masterStage`).
 - `node scripts/renders/run.mjs` — renders of the reference Audio Unit (macOS, `.env` `RENDERS_*`) into
   `dsp/measurements/*.json`, which the specs compare the engine with. An effect of its rack goes into its state
   (`state.mjs`), a signal of ours through it as a one-shot sample of its noise oscillator; renders of different
@@ -143,7 +143,8 @@ time).
   place in a chain by default is `FX_ORDER`), the knob ids of `targets.rs` / `VOICE_MODULES` (a new module goes last;
   `voice-modules.spec` holds them), `WARP_MODES` (the modes of `warp.rs` by their index; `warp-model.spec` holds the
   order), `MOD_SOURCES` (the index of a source in both cores: 0–2 ENV, 3 VELO, 4–7 LFO, 8–11 MACRO;
-  `dsp-core/src/sources.rs` for both, `isLfoSource`/`isMacroSource` of `chain-params.ts`), `CHAIN_EVENT` (`SET_MACROS` 8 last),
+  `dsp-core/src/sources.rs` for both, `isLfoSource`/`isMacroSource` of `chain-params.ts`), `CHAIN_EVENT`
+  (`SET_STAGE` 9 last; `CLIPPER` of `units.rs` is the kind after `LIMITER`, `UNIT.clipper`),
   the modes of an LFO (`LFO_MODES` of the schema: RETRIG 0, FREE 1, ENV 2 of `lfo.rs` and `lfo-curve.ts`).
 - **Analytics** (`common/services/analytics.ts`: PostHog Cloud EU, its slim SDK bundled, through `ANALYTICS_PATH`
   rewritten by `netlify.toml`): `feature_used` only from what a user does (a handler of the UI or an action it calls,
@@ -218,7 +219,8 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 ### Audio graph (`synth/common/modules`)
 
 - `synth-core.ts` owns the single `AudioContext` and the one worklet node of the sound (`synth/common/engine/`,
-  core `dsp/engine`): `[the engine node: voices → fx slots → mute · master gain → limiter] → output → destination`.
+  core `dsp/engine`): `[the engine node: voices → fx slots → mute · master gain → limiter or soft clip] → output →
+  destination`.
   Every note plays in it (the filter is inside each voice) and everything after the notes too: the voices sum
   straight into the input of the chain inside the core, a block is one call of the core and only the output crosses
   to JS. Header analysers tap the output after the limiter and sleep when nothing sounds.
@@ -272,7 +274,16 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 - Latency (`synth/common/latency/`): `latencyHint` is chosen at context creation (a change reloads the page); only
   desktop Chromium honours it. Modes auto/low/normal (localStorage `latencyMode`); auto falls back to normal after
   dropouts (`playbackStats.underrunEvents`).
-- Master limiter (core `dsp/limiter`, the last stage of the chain): stereo true-peak brickwall at −0.5 dBTP.
+- Master limiter (core `dsp/limiter`, the last stage of the chain): stereo true-peak brickwall at −0.5 dBTP. The soft
+  clip in its place (`dsp/chain/src/clipper.rs`, a choice of Settings: `$masterStage` of the synth core, localStorage
+  `masterStage` of `master/master-stage.ts`, no preset; the latency of the limiter gone, 2.3 ms at 48 kHz): a sample
+  under its knee (−3 dBFS) as it is, to the bit, over it the knee plus the room to the ceiling times a tanh (`tanh4`),
+  no state, no oversampling (its aliases: `clipper-dsp.spec`); a group of four under the knee is copied. The mode is
+  in the state of the chain (`masterStage`, `chain_new` of its `STAGE_CODE`) and an event (`SET_STAGE`): the output
+  fades out 10 ms, the mode changes (the limiter back: forgotten, its lookahead of silence), fades in 10 ms
+  (`fade_stage`, cold); a clear ends a switch on its way. The limiter stays allocated in both modes; its trap and its
+  Retry are those of the last stage either way (`LIMITER_STAGE`). The export renders through the mode of the page
+  (`RenderSound.masterStage`), headroom without either.
 - FX (`synth/fx/`): effects are defined in `FX_REGISTRY` (`fx/effects/`) with params/ranges from `FX_PARAMS` of
   `libs/preset-schema`; a definition gives its params as the core takes them (`core()`: a knob in BPM at the tempo,
   the era of the reverb as the values of its stage; `CHAIN_KEYS` of `chain-params.ts` is their order in the crate).

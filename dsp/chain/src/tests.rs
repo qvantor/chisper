@@ -664,6 +664,278 @@ fn the_limiter_ends_the_chain() {
     assert!(out[0].iter().all(|value| value.abs() <= 1.0));
 }
 
+// the soft clip in place of the limiter: the curve of each sample, no latency, the output under the ceiling
+#[test]
+fn the_soft_clip_ends_the_chain_in_place_of_the_limiter() {
+    let rate = 48000.0;
+    let input = signal(31, 60 * BLOCK, 3.0);
+    let mut chain = Chain::new(rate, &params(), true);
+    chain.set_clipping(true);
+    assert!(chain.clipping());
+    assert_eq!(chain.latency(), 0);
+    let out = render(&mut chain, &input, |_, _| {});
+    same(
+        &out,
+        &through(&mut Unit::new(CLIPPER, rate, &[0.0; MAX_PARAMS]).unwrap(), &input),
+        "the curve",
+    );
+    assert!(out
+        .iter()
+        .flatten()
+        .all(|value| value.abs() <= crate::clipper::CEIL));
+    // (the unit of the soft clip has no latency, nothing to forget)
+    assert_eq!(Unit::new(CLIPPER, rate, &[0.0; MAX_PARAMS]).unwrap().latency(), 0);
+}
+
+// under the knee (the limiter at a gain of 1: its output its input late) the soft clip is the limiter sooner, to the
+// bit
+#[test]
+fn under_the_knee_the_soft_clip_is_the_limiter_sooner() {
+    let rate = 48000.0;
+    // (a sine: its true peak is its peak, the limiter never presses)
+    let input = sine(1234.5, 40 * BLOCK, 0.7, rate);
+    assert!(input
+        .iter()
+        .flatten()
+        .all(|value| value.abs() < crate::clipper::KNEE));
+    let mut limited = Chain::new(rate, &params(), true);
+    let late = render(&mut limited, &input, |_, _| {});
+    let mut clipped = Chain::new(rate, &params(), true);
+    clipped.set_clipping(true);
+    let soon = render(&mut clipped, &input, |_, _| {});
+    let latency = limited.latency();
+    assert!(latency > 0);
+    for channel in 0..2 {
+        assert_eq!(bits(&soon[channel]), bits(&input[channel]));
+        assert_eq!(
+            bits(&late[channel][latency..]),
+            bits(&soon[channel][..soon[channel].len() - latency])
+        );
+    }
+}
+
+// the largest step from a sample to the next
+fn largest_step(data: &[f32]) -> f32 {
+    data.windows(2)
+        .fold(0.0, |most, pair| most.max((pair[1] - pair[0]).abs()))
+}
+
+// a switch of the mode of the last stage: its output fades out in 10 ms, the mode changes, it fades in; into the
+// limiter after its latency of silence (its line empty, its gain 1). No step on the way, both ways, under a sound
+// that the limiter presses and under one it doesn't
+#[test]
+fn a_switch_of_the_last_stage_fades_out_and_in_without_a_step() {
+    let rate = 48000.0;
+    let fade = (0.01 * rate) as usize;
+    for level in [0.5, 1.6] {
+        let frames = 200 * BLOCK;
+        let input = sine(440.0, frames, level, rate);
+        let mut chain = Chain::new(rate, &params(), true);
+        let latency = chain.latency();
+        let (to_clip, to_limit) = (40 * BLOCK, 120 * BLOCK);
+        let out = render(&mut chain, &input, |chain, at| {
+            if at == to_clip {
+                chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+            }
+            if at == to_limit {
+                chain.push(event(SET_STAGE, 0.0, 0.0, &[]));
+            }
+        });
+        assert!(!chain.clipping());
+        assert_eq!(chain.latency(), latency);
+        // as the limiter plays it up to the switch
+        let mut limiter = Unit::new(LIMITER, rate, &[0.0; MAX_PARAMS]).unwrap();
+        let limited = through(&mut limiter, &input);
+        assert_eq!(bits(&out[0][..to_clip]), bits(&limited[0][..to_clip]));
+        // faded out within its 10 ms (and the rest of that block): then the soft clip, fading in from 0
+        let silent = (to_clip + fade..to_clip + fade + BLOCK)
+            .find(|&i| out[0][i] == 0.0)
+            .unwrap();
+        let clipped = through(&mut Unit::new(CLIPPER, rate, &[0.0; MAX_PARAMS]).unwrap(), &input);
+        let back = silent.div_ceil(BLOCK) * BLOCK + fade + 1;
+        assert_eq!(bits(&out[0][back..to_limit]), bits(&clipped[0][back..to_limit]));
+        // into the limiter: faded out, the silence of its empty line, then its sound as a limiter of an empty line
+        // plays it from that block on
+        let start = (to_limit + fade..to_limit + fade + BLOCK)
+            .find(|&i| out[0][i] == 0.0)
+            .unwrap()
+            .div_ceil(BLOCK)
+            * BLOCK;
+        assert!(out[0][start..start + latency].iter().all(|value| *value == 0.0));
+        let mut fresh = Unit::new(LIMITER, rate, &[0.0; MAX_PARAMS]).unwrap();
+        let after = through(&mut fresh, &from(&input, start));
+        let settled = start + latency + fade + 1;
+        assert_eq!(bits(&out[0][settled..]), bits(&after[0][settled - start..]));
+        // no step: a sample to the next never moves more than the sound itself does, nor than the line of the fade
+        let steady = largest_step(&input[0]);
+        let around = |at: usize| largest_step(&out[0][at - BLOCK..at + 3 * fade + latency]);
+        assert!(
+            around(to_clip) <= steady + level as f32 / fade as f32,
+            "{level}: {}",
+            around(to_clip)
+        );
+        assert!(
+            around(to_limit) <= steady + level as f32 / fade as f32,
+            "{level}: {}",
+            around(to_limit)
+        );
+    }
+}
+
+// a switch and its way back before a block: nothing changes; on the way: the fade turns where it is, the mode stays
+#[test]
+fn a_switch_turned_back_on_its_way_keeps_the_mode() {
+    let rate = 48000.0;
+    let input = sine(300.0, 60 * BLOCK, 0.5, rate);
+    let plain = render(&mut Chain::new(rate, &params(), true), &input, |_, _| {});
+    let mut chain = Chain::new(rate, &params(), true);
+    let out = render(&mut chain, &input, |chain, at| {
+        if at == 10 * BLOCK {
+            chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+            chain.push(event(SET_STAGE, 0.0, 0.0, &[]));
+        }
+    });
+    same(&out, &plain, "a switch and back at once");
+    let mut chain = Chain::new(rate, &params(), true);
+    let out = render(&mut chain, &input, |chain, at| {
+        if at == 10 * BLOCK {
+            chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+        }
+        if at == 12 * BLOCK {
+            chain.push(event(SET_STAGE, 0.0, 0.0, &[]));
+        }
+    });
+    assert!(!chain.clipping());
+    // (down for two blocks, up for as long: the limiter as it was, never silent, never louder)
+    assert!(out[0][10 * BLOCK..16 * BLOCK]
+        .iter()
+        .all(|value| *value != 0.0 || plain[0].contains(&0.0)));
+    for i in 10 * BLOCK..20 * BLOCK {
+        assert!(out[0][i].abs() <= plain[0][i].abs(), "{i}");
+    }
+    assert_eq!(bits(&out[0][20 * BLOCK..]), bits(&plain[0][20 * BLOCK..]));
+}
+
+// the soft clip again while the line of the limiter fills (its silence after a switch into it): the soft clip fades
+// in from the next block on, with none of the silence of the limiter left
+#[test]
+fn the_soft_clip_again_as_the_limiter_fills_fades_in_at_once() {
+    let rate = 48000.0;
+    let input = sine(440.0, 40 * BLOCK, 0.5, rate);
+    let mut chain = Chain::new(rate, &params(), true);
+    chain.set_clipping(true);
+    let mut back = None;
+    let mut was = true;
+    let out = render(&mut chain, &input, |chain, at| {
+        if at == 10 * BLOCK {
+            chain.push(event(SET_STAGE, 0.0, 0.0, &[]));
+        }
+        // (the block after the mode changed: the limiter's line fills)
+        if was && !chain.clipping() && back.is_none() {
+            chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+            back = Some(at + BLOCK);
+        }
+        was = chain.clipping();
+    });
+    assert!(chain.clipping());
+    let back = back.unwrap();
+    // (silent through the block it faded out again in, then rising from its first sample)
+    assert!(out[0][back - BLOCK..back].iter().all(|value| *value == 0.0));
+    let step = 1.0 / (0.01 * rate) as f32;
+    for i in back..back + 8 {
+        assert!(out[0][i] != 0.0 || input[0][i] == 0.0, "{i}");
+        assert!(
+            (out[0][i] - input[0][i] * step * (i - back + 1) as f32).abs() <= 1e-6,
+            "{i}"
+        );
+    }
+}
+
+// a clear ends a switch on its way at once (nothing sounds: a preset switch): the mode to come from that block on
+#[test]
+fn a_clear_ends_a_switch_on_its_way() {
+    let rate = 48000.0;
+    let input = signal(33, 30 * BLOCK, 1.5);
+    let mut chain = Chain::new(rate, &params(), true);
+    let out = render(&mut chain, &input, |chain, at| {
+        if at == 10 * BLOCK {
+            chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+        }
+        if at == 11 * BLOCK {
+            chain.push(event(CLEAR, 0.0, 0.0, &[]));
+        }
+    });
+    assert!(chain.clipping());
+    let clipped = through(&mut Unit::new(CLIPPER, rate, &[0.0; MAX_PARAMS]).unwrap(), &input);
+    assert_eq!(bits(&out[0][11 * BLOCK..]), bits(&clipped[0][11 * BLOCK..]));
+}
+
+// without a last stage (a render at another rate) the mode changes nothing: the chain is its slots
+#[test]
+fn without_a_last_stage_its_mode_changes_nothing() {
+    let rate = 48000.0;
+    let input = signal(34, 20 * BLOCK, 2.0);
+    let mut chain = Chain::new(rate, &params(), false);
+    chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+    let out = render(&mut chain, &input, |_, _| {});
+    assert_eq!(chain.latency(), 0);
+    same(&out, &input, "a wire");
+}
+
+// the soft clip that traps: silence, a report; made again it plays in its mode
+#[test]
+fn the_soft_clip_that_traps_leaves_silence_and_is_made_again_in_its_mode() {
+    let rate = 48000.0;
+    let input = signal(35, 40 * BLOCK, 2.0);
+    let mut chain = Chain::new(rate, &params(), true);
+    chain.set_clipping(true);
+    for block in 0..10 {
+        assert!(!trapped(&mut chain, &input, block * BLOCK));
+    }
+    chain.trap(LIMITER_STAGE);
+    assert!(trapped(&mut chain, &input, 10 * BLOCK));
+    assert!(chain.fail());
+    chain.resume();
+    assert_eq!(chain.take_reports(), 1 << LIMITER_STAGE);
+    assert!(output(&mut chain)[0].iter().all(|value| *value == 0.0));
+    chain.trap(u32::MAX);
+    // (a switch while it is gone: the mode at once)
+    chain.push(event(SET_STAGE, 0.0, 0.0, &[]));
+    chain.push(event(SET_STAGE, 1.0, 0.0, &[]));
+    assert!(chain.retry(LIMITER_STAGE));
+    assert!(chain.clipping());
+    assert_eq!(chain.latency(), 0);
+    let mut clipper = Unit::new(CLIPPER, rate, &[0.0; MAX_PARAMS]).unwrap();
+    for block in 11..20 {
+        let at = block * BLOCK;
+        assert!(!trapped(&mut chain, &input, at));
+        let piece = [
+            input[0][at..at + BLOCK].to_vec(),
+            input[1][at..at + BLOCK].to_vec(),
+        ];
+        same(&output(&mut chain), &through(&mut clipper, &piece), "made again");
+    }
+}
+
+// a trap as a switch forgets the limiter: the stage is dropped in the mode to come
+#[test]
+fn a_trap_as_a_switch_forgets_the_limiter_drops_the_stage() {
+    let rate = 48000.0;
+    let input = signal(36, 40 * BLOCK, 0.5);
+    let mut chain = Chain::new(rate, &params(), true);
+    chain.set_clipping(true);
+    chain.push(event(SET_STAGE, 0.0, 0.0, &[]));
+    chain.trap_in(LIMITER_STAGE, IN_FORGET);
+    let mut failed = false;
+    for block in 0..10 {
+        failed |= finished(&mut chain, &input, block * BLOCK);
+    }
+    assert!(failed);
+    assert!(!chain.clipping());
+    assert_eq!(chain.take_reports(), 1 << LIMITER_STAGE);
+    assert!(output(&mut chain)[0].iter().all(|value| *value == 0.0));
+}
+
 // the params of an event reach the unit: the same sound as the unit set by hand
 #[test]
 fn the_params_of_an_event_reach_the_unit() {

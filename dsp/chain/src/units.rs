@@ -13,7 +13,8 @@ use dsp_core::stereo::CHAIN_LATENCY;
 use limiter::Limiter;
 use reverb::Reverb;
 
-/// the kinds, the effects in the order of FX_TYPES of the preset schema, then the limiter
+/// the kinds, the effects in the order of FX_TYPES of the preset schema, then the limiter and the soft clip (the two
+/// modes of the last stage of the chain; as a unit alone for the specs and the benches)
 pub const DISTORTION: u32 = 0;
 pub const CHORUS: u32 = 1;
 pub const DELAY: u32 = 2;
@@ -22,6 +23,7 @@ pub const REVERB: u32 = 4;
 pub const EQ: u32 = 5;
 pub const FXFILTER: u32 = 6;
 pub const LIMITER: u32 = 7;
+pub const CLIPPER: u32 = LIMITER + 1;
 
 /// what the routes move in a block, as offsets from the knobs (seconds, gains, Hz), a value a sample: the lines of
 /// `modulation`. Of the delay `time` on both lines, `fb` on the gains of the mode, `pan` on the offset of each
@@ -174,6 +176,8 @@ pub enum Unit {
     Eq(Box<Eq>),
     FxFilter(Box<FxFilter>),
     Limiter(Box<Limiter>),
+    // (the curve of `clipper`: no state)
+    Clipper,
 }
 
 fn head<const N: usize>(params: &[f64; MAX_PARAMS]) -> [f64; N] {
@@ -192,6 +196,7 @@ impl Unit {
             EQ => Unit::Eq(Box::new(Eq::new(sample_rate, &head(params)))),
             FXFILTER => Unit::FxFilter(Box::new(FxFilter::new(sample_rate, &head(params)))),
             LIMITER => Unit::Limiter(Box::new(Limiter::new(sample_rate))),
+            CLIPPER => Unit::Clipper,
             _ => return None,
         })
     }
@@ -217,7 +222,7 @@ impl Unit {
             }
             Unit::Eq(unit) => unit.set(present, &head(values)),
             Unit::FxFilter(unit) => unit.set(present, &head(values)),
-            Unit::Limiter(_) => {}
+            Unit::Limiter(_) | Unit::Clipper => {}
         }
     }
 
@@ -270,6 +275,7 @@ impl Unit {
             Unit::Eq(unit) => unit.process(in_l, in_r, out_l, out_r, &Moves::default()),
             Unit::FxFilter(unit) => unit.process(in_l, in_r, out_l, out_r, &Moves::default()),
             Unit::Limiter(unit) => unit.process(in_l, in_r, out_l, out_r),
+            Unit::Clipper => crate::clipper::process(in_l, in_r, out_l, out_r),
         }
     }
 
@@ -284,6 +290,7 @@ impl Unit {
             Unit::Eq(unit) => unit.forget(),
             Unit::FxFilter(unit) => unit.forget(),
             Unit::Limiter(unit) => unit.forget(),
+            Unit::Clipper => {}
         }
     }
 
@@ -298,6 +305,7 @@ impl Unit {
             Unit::Eq(unit) => unit.idle(),
             Unit::FxFilter(unit) => unit.idle(),
             Unit::Limiter(unit) => unit.idle(),
+            Unit::Clipper => true,
         }
     }
 
@@ -341,8 +349,9 @@ impl Unit {
         }
     }
 
-    /// a value that is not finite reaches no effect (one would stay in its state); the limiter takes them itself
+    /// a value that is not finite reaches no effect (one would stay in its state); the limiter and the soft clip
+    /// take them themselves
     pub fn guards_input(&self) -> bool {
-        !matches!(self, Unit::Limiter(_))
+        !matches!(self, Unit::Limiter(_) | Unit::Clipper)
     }
 }

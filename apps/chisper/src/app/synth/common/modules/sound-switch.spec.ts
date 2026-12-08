@@ -1,3 +1,4 @@
+import { applySnapshot, getSnapshot } from '../../../app';
 import { chainNode, chainPosts } from '../../../../test-utils/chain-node';
 import { createFx, createSynth, initModel, stopModels } from '../../../../test-utils/models';
 import { voiceEvents } from '../../../../test-utils/voice-events';
@@ -86,6 +87,7 @@ const setup = async ({ running = true } = {}) => {
     clearChain,
     render,
     opened,
+    synthCore: modules.synthCore,
   };
 };
 
@@ -115,6 +117,25 @@ describe('soundSwitch', () => {
     expect(clearChain).toHaveBeenCalledTimes(1);
     expect(messages().at(-1)).toEqual({ clear: true });
     expect(opened()).toBe(false);
+  });
+
+  it('keeps the soft clip of the master the settings chose: no part of a preset, the node told nothing of it', async () => {
+    const { switchSound, synthCore, messages, render, opened } = await setup();
+    const [{ $masterStage }, { setMasterStage }] = synthCore;
+    setMasterStage('clipper');
+    expect(messages()).toEqual([{ masterStage: 'clipper' }]);
+    // (a setting of the machine: not in the snapshot of a preset)
+    expect(JSON.stringify(getSnapshot())).not.toMatch(/masterStage|clipper/);
+
+    switchSound(() => applySnapshot({}));
+    render(1.02);
+    render(1.03);
+
+    expect(opened()).toBe(true);
+    expect($masterStage.value).toBe('clipper');
+    // faded out, cleared and opened as through the limiter, the stage left as it is
+    expect(messages().filter((message) => 'masterStage' in message)).toEqual([{ masterStage: 'clipper' }]);
+    expect(messages().slice(-2)).toEqual([{ clear: true }, { unmute: true }]);
   });
 
   it('applies the preset once the voices it faded out have ended: their processors see the gate late', async () => {

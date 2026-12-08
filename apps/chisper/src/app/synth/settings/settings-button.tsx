@@ -16,6 +16,7 @@ import {
   ToastAsk,
 } from '../../common/components';
 import { useSynthCore } from '../common/modules';
+import type { MasterStage } from '../common/chain/chain-params';
 import { canCountDropouts } from '../common/latency/dropouts';
 import {
   autoLatency,
@@ -90,6 +91,16 @@ const DROPOUT_TOAST = 'latency-dropouts';
 
 const LATENCY_NAMES: Record<Latency, string> = { low: 'Low', normal: 'Normal' };
 
+// the last stage of the master: the keys, what each sounds like (the limiter is 2.3 ms late: its lookahead)
+const STAGE_OPTIONS: Choice<MasterStage>[] = [
+  { value: 'limiter', label: 'Limiter' },
+  { value: 'clipper', label: 'Soft clip' },
+];
+const STAGE_NOTES: Record<MasterStage, string> = {
+  limiter: 'Clean peaks, 2.3 ms later.',
+  clipper: '2.3 ms sooner, loud peaks saturate.',
+};
+
 // Auto chosen shows the latency it picked under it: Auto (Low)
 const latencyOptions = (mode: LatencyMode, auto: Latency): Choice<LatencyMode>[] => [
   mode === 'auto'
@@ -109,9 +120,11 @@ const latencyOptions = (mode: LatencyMode, auto: Latency): Choice<LatencyMode>[]
 
 export const SettingsButton = () => {
   const [open, setOpen] = useState(false);
-  const [{ $dropouts, $dropoutWarning }, { dismissDropoutWarning }] = useSynthCore();
+  const [{ $dropouts, $dropoutWarning, $masterStage }, { dismissDropoutWarning, setMasterStage }] =
+    useSynthCore();
   const dropouts = useBehaviorSubject($dropouts);
   const warning = useBehaviorSubject($dropoutWarning);
+  const stage = useBehaviorSubject($masterStage);
   // the mode stored: the context plays at the one it was created with until the reload
   const [mode] = useState(readLatencyMode);
   // the storage keeps a choice (a probe that writes: once)
@@ -196,6 +209,12 @@ export const SettingsButton = () => {
               </Count>
             </PopoverGroup>
           )}
+          <PopoverGroup>
+            <GroupLabel>Master</GroupLabel>
+            {/* (at once, as the sound plays: no reload) */}
+            <ChoiceKeys aria-label='Master' value={stage} options={STAGE_OPTIONS} onChange={setMasterStage} />
+            <PopoverNote>{STAGE_NOTES[stage]}</PopoverNote>
+          </PopoverGroup>
           <PopoverGroup>
             <ManualLink />
           </PopoverGroup>

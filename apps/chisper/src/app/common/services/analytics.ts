@@ -58,6 +58,7 @@ export type Feature =
   | 'midi_clock'
   | 'midi_learn'
   | 'latency'
+  | 'master_stage'
   | 'export';
 
 const EVENTS = [
