@@ -40,12 +40,12 @@ Un oscilador: la tabla arriba, el frame que suena en el centro y **Wave** debajo
 Cómo una tabla se convierte en sonido, y cómo recorrerla, se cuenta en
 [¿Qué es la síntesis wavetable?](/es/aprende/que-es-la-sintesis-wavetable/)
 
-## Warp: doblar y comprimir el frame
+## Warp: doblar, comprimir o escalonar el frame
 
 **Warp** cambia la forma del frame mientras suena: el oscilador recorre algunas partes del ciclo más deprisa y otras
-más despacio, así que la misma tabla da un timbre nuevo. Elige el modo en el botón a la derecha de la perilla
-**Warp**, junto a **Wave** (un clic abre el menú de los modos, cada uno con su curva), y cuánto con la perilla.
-Funciona con cualquier tabla, y la onda del centro del oscilador muestra el frame tal como lo oyes.
+más despacio, o lo recorre a escalones, así que la misma tabla da un timbre nuevo. Elige el modo en el botón a la
+derecha de la perilla **Warp**, junto a **Wave** (un clic abre el menú de los modos, cada uno con su curva), y cuánto
+con la perilla. Funciona con cualquier tabla, y la onda del centro del oscilador muestra el frame tal como lo oyes.
 
 - **Off**: el frame tal cual. La perilla **Warp** queda gris.
 - **Bend +** comprime el centro del frame y estira su principio y su final.
@@ -56,6 +56,11 @@ Funciona con cualquier tabla, y la onda del centro del oscilador muestra el fram
   primer valor del frame. Al 100 % no queda tono, solo ese valor mantenido: silencio si el frame empieza en cero. En
   una cuadrada que empieza arriba o abajo es el barrido clásico del ancho de pulso; en una que empieza en un salto,
   y en cualquier otra tabla, un barrido propio.
+- **Quantize** toca el frame a escalones: mantiene un valor del frame durante un tramo del ciclo y luego salta al
+  siguiente. Al 0 % el frame suena tal cual; con la perilla un poco subida solo sus agudos se vuelven granulosos;
+  más arriba los escalones son menos y más gruesos, hasta dos por ciclo al 100 %: los valores del frame en su
+  principio y en su centro, medio ciclo cada uno (una senoidal ahí se queda en silencio). Los escalones siguen a la
+  nota, así que suenan igual en todas las teclas.
 
 La perilla acepta envolventes y LFO como cualquier otra: un LFO en **Warp** da un barrido vivo, casi vocal. Si
 cambias el modo mientras suena una nota, esta pasa al nuevo con un fundido cruzado, sin saltos.

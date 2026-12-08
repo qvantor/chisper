@@ -39,4 +39,18 @@ describe('the glyphs of the Warp modes', () => {
     points.slice(edge + 1).forEach(([, y]) => expect(y).toBe(18));
     points.slice(0, edge).forEach(([x, y], i, ramp) => i > 0 && expect(y).toBeLessThan(ramp[i - 1][1]));
   });
+
+  it('draws Quantize as a staircase from corner to corner, its risers straight up', () => {
+    const points = warpGlyphPoints(warp.WARP_QUANTIZE, 0.71);
+    expect(points[0]).toEqual([6, 18]);
+    // 4.1 steps a cycle: five levels, the last near the top
+    const levels = [...new Set(points.map(([, y]) => y))];
+    expect(levels).toHaveLength(5);
+    expect(points.at(-1)?.[1]).toBeLessThan(3);
+    points.slice(1).forEach(([x, y], i) => {
+      const [px, py] = points[i];
+      // a tread level, or a riser straight up
+      expect(y === py || (x === px && y < py)).toBe(true);
+    });
+  });
 });

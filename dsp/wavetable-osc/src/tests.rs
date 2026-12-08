@@ -2049,7 +2049,7 @@ mod warped {
     use crate::shared::CycleKey;
     use crate::store::MAX_LEVEL_LENGTH;
     use crate::targets::WARP;
-    use crate::warp::{self, BEND_BOTH, BEND_DOWN, BEND_UP, OFF, PWM};
+    use crate::warp::{self, BEND_BOTH, BEND_DOWN, BEND_UP, OFF, PWM, QUANTIZE};
     use jsmath::exp;
 
     // a version of table 1 of one frame on the levels of two_level_frames (255 and 127 harmonics: pitch_x): a saw of
@@ -2273,7 +2273,13 @@ mod warped {
     fn a_neutral_warp_plays_the_bits_of_no_warp() {
         for frequency in [still as fn(usize) -> f32, gliding] {
             let plain = play((OFF, 0.7), 3.0, frequency, 2048, 128, |_, _| ());
-            for warp in [(BEND_UP, 0.0), (BEND_DOWN, 0.0), (BEND_BOTH, 0.5), (PWM, 0.0)] {
+            for warp in [
+                (BEND_UP, 0.0),
+                (BEND_DOWN, 0.0),
+                (BEND_BOTH, 0.5),
+                (PWM, 0.0),
+                (QUANTIZE, 0.0),
+            ] {
                 assert_eq!(
                     play(warp, 3.0, frequency, 2048, 128, |_, _| ()),
                     plain,
@@ -2286,7 +2292,13 @@ mod warped {
     #[test]
     fn a_warp_changes_the_sound() {
         let plain = play((OFF, 0.0), 1.0, still, 1024, 128, |_, _| ());
-        for warp in [(BEND_UP, 0.6), (BEND_DOWN, 0.6), (BEND_BOTH, 0.1), (PWM, 0.5)] {
+        for warp in [
+            (BEND_UP, 0.6),
+            (BEND_DOWN, 0.6),
+            (BEND_BOTH, 0.1),
+            (PWM, 0.5),
+            (QUANTIZE, 0.7),
+        ] {
             let warped = play(warp, 1.0, still, 1024, 128, |_, _| ());
             assert!(
                 warped.iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.05),
@@ -2297,9 +2309,11 @@ mod warped {
 
     #[test]
     fn a_warped_block_cut_into_other_spans_plays_the_same_bits() {
-        for warp in [(BEND_UP, 0.7), (PWM, 0.5)] {
+        // (Quantize: its steps smoothed from the samples either side of a span, fine steps and coarse ones)
+        for warp in [(BEND_UP, 0.7), (PWM, 0.5), (QUANTIZE, 0.7), (QUANTIZE, 0.15)] {
             let whole = play(warp, 4.0, still, 2048, 128, |_, _| ());
             assert_eq!(play(warp, 4.0, still, 2048, 64, |_, _| ()), whole, "{warp:?}");
+            assert_eq!(play(warp, 4.0, still, 2048, 48, |_, _| ()), whole, "{warp:?}");
         }
         // a bend of a < 0 whose knob moves (from 0 at 128, through the one-pole: 0.4 within 1e-7 after 8700 samples;
         // its levels sample by sample, no warped mix): the same bits; still, the block it builds its warped mix in is
@@ -2317,6 +2331,21 @@ mod warped {
         assert!(whole[64..128] != cut[64..128]);
         let (peak, difference) = peak_and_difference(&whole, &cut);
         assert!(difference < 1e-3 * peak, "{difference} of {peak}");
+    }
+
+    #[test]
+    fn a_note_under_quantize_starts_on_its_first_step() {
+        // a note from the phase 0 (a voice of a unison of 1) on the saw, 0 there: its first step holds that 0 for a
+        // quarter of a cycle and more, nothing sounded before it (the wrap of the cycle stepped back before the note,
+        // smoothed into its first sample, was a click of up to 0.4)
+        for knob in [0.6, 0.75, 0.7823, 0.9] {
+            let played = play((QUANTIZE, knob), 1.0, still, 256, 128, |_, _| ());
+            assert!(
+                played[..8].iter().all(|v| *v == 0.0),
+                "{knob}: {:?}",
+                &played[..8]
+            );
+        }
     }
 
     #[test]

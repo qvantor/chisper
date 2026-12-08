@@ -74,7 +74,7 @@ const recorded = (scope: ReturnType<typeof createOscScope>) => {
 };
 
 describe('the warm-up of the voices', () => {
-  it('renders a voice alone, one warped and one of PWM swept, then the voices of a scope of its own, and frees what it made', () => {
+  it('renders a voice alone, one warped, one of Quantize and one of PWM swept, then the voices of a scope of its own, and frees what it made', () => {
     const { scope, store, calls } = counted([
       'osc_store_new',
       'osc_store_free',
@@ -95,18 +95,18 @@ describe('the warm-up of the voices', () => {
       osc_store_free: 1,
       osc_shared_new: 1,
       osc_shared_free: 1,
-      osc_voice_new: 3,
-      osc_voice_process: 22,
-      osc_voice_free: 3,
+      osc_voice_new: 4,
+      osc_voice_process: 32,
+      osc_voice_free: 4,
       osc_scope_new: 1,
       osc_scope_process: 6,
       osc_scope_fail: 0,
       osc_scope_free: 1,
     });
-    // (the same blocks of 128 frames of each voice alone: the warped one across the frames at the same pitches;
-    // then two of PWM, its pitch swept up and down)
+    // (the same blocks of 128 frames of each voice alone: the warped one and the one of Quantize across the frames
+    // at the same pitches; then two of PWM, its pitch swept up and down)
     expect(calls.osc_voice_process.map(([, , , frame, frames]) => [frame, frames])).toEqual([
-      ...[0, 1].flatMap(() => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((index) => [index * 128, 128])),
+      ...[0, 1, 2].flatMap(() => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((index) => [index * 128, 128])),
       [0, 128],
       [128, 128],
     ]);
@@ -383,7 +383,7 @@ describe('the warm-up of the voices', () => {
       })
     ).toThrow('a trap of the prewarm');
     // (after the voices alone: the noise of the first has built them)
-    expect(calls.osc_voice_process).toHaveLength(22);
+    expect(calls.osc_voice_process).toHaveLength(32);
     expect(calls.osc_store_take_kernels).toHaveLength(1);
     expect(calls.osc_store_take_kernels[0][0]).toBe(store.handle);
     // (what it made is left where it is; the scope and its store play all the same)

@@ -17,7 +17,13 @@ interface WarpExports extends CoreExports {
 
 const core = wasmCore<WarpExports>('engine');
 const CYCLE = 2 ** 32;
-const MODES = [warp.WARP_BEND_UP, warp.WARP_BEND_DOWN, warp.WARP_BEND_BOTH, warp.WARP_PWM];
+const MODES = [
+  warp.WARP_BEND_UP,
+  warp.WARP_BEND_DOWN,
+  warp.WARP_BEND_BOTH,
+  warp.WARP_PWM,
+  warp.WARP_QUANTIZE,
+];
 
 // the phases through the map of the core, its param, levels and the seconds of the one-pole of its knob after them
 const coreWarp = (mode: number, knob: number, phases: number[]) => {
@@ -31,13 +37,13 @@ const chartWarp = (mode: number, knob: number, phases: number[]) => {
   const param = warp.warpParam(mode, knob);
   const mapped = warp.warpNeutral(mode, param)
     ? phases
-    : phases.map((phase) => warp.warpSample(warp.warpBends(mode), param, phase));
+    : phases.map((phase) => warp.warpSample(mode, param, phase));
   return [...mapped, param, warp.warpLevels(mode, param), warp.WARP_SMOOTHING];
 };
 
 describe('the warp of the chart', () => {
   it('has the modes of the presets in their order, Off first', () => {
-    expect(WARP_MODES).toEqual(['off', 'bend+', 'bend-', 'bend+-', 'pwm']);
+    expect(WARP_MODES).toEqual(['off', 'bend+', 'bend-', 'bend+-', 'pwm', 'quantize']);
     expect([warp.WARP_OFF, ...MODES]).toEqual(WARP_MODES.map((_, index) => index));
   });
 

@@ -10,7 +10,7 @@ use crate::macros::MACROS;
 use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO};
 use crate::noise::{pan_gains, Noise, NoiseOptions, PAN_CURVE};
 use crate::shared::{
-    Bus, CycleKey, Scratch, Shared, WarpedCycle, DIRECT_SAMPLES, MIX_SAMPLES, PARAMS, UNISON, VOICES,
+    Bus, CycleKey, Scratch, Shared, Steps, WarpedCycle, DIRECT_SAMPLES, MIX_SAMPLES, PARAMS, UNISON, VOICES,
 };
 use crate::source::{base_of, each_source, RenderCx, Slots, Source, StartCx, ZERO};
 use crate::store::{EntryRef, Levels, Store, FRAME_GUARD};
@@ -444,12 +444,20 @@ pub(crate) struct Phases {
 impl Phases {
     #[inline(always)]
     pub(crate) fn new(ph: f64, inc: f64, d_inc: f64) -> Phases {
+        Phases::before(ph, inc, d_inc, 0)
+    }
+
+    // the phases from `back` samples before the span (warp.rs, Quantize: the samples either side of its first one);
+    // `end` is still the one after the span
+    #[inline(always)]
+    pub(crate) fn before(ph: f64, inc: f64, d_inc: f64, back: u32) -> Phases {
         let (first, by) = (cycles(ph), cycles(inc));
         let top = |x: u64| (x >> LOW_BITS) as u32;
-        let a = top(first);
         if d_inc == 0.0 {
             // sample k of the span: first + k·by, its two parts added up apart
-            let (s, low, low_by) = (top(by), (first & LOW) as u32, (by & LOW) as u32);
+            let start = first.wrapping_sub(by.wrapping_mul(back as u64)) & CYCLE_MASK;
+            let a = top(start);
+            let (s, low, low_by) = (top(by), (start & LOW) as u32, (by & LOW) as u32);
             let lanes = |a: u32, s: u32| {
                 U32x4::new(
                     a,
@@ -469,8 +477,13 @@ impl Phases {
             };
         }
         // sample k of the span: a + k·s + d·k(k - 1) / 2, so from a group to the next 4s + d(4k + 6) + 16d·group
+        // (from `back` before it: a - back·s + d·back(back + 1) / 2, its step s - back·d)
         let rounded = |x: f64| round(x * 4294967296.0) as i64 as u32;
         let (s, d) = (rounded(inc), rounded(d_inc));
+        let a = top(first)
+            .wrapping_sub(s.wrapping_mul(back))
+            .wrapping_add(d.wrapping_mul(back * (back + 1) / 2));
+        let s = s.wrapping_sub(d.wrapping_mul(back));
         let at = |k: u32, tri: u32| {
             a.wrapping_add(s.wrapping_mul(k))
                 .wrapping_add(d.wrapping_mul(tri))
@@ -624,7 +637,7 @@ fn scale_out(out: &mut [f32], a: usize, b: usize, volume: &Volume) {
 
 // the values of the group at sample s added to out: all four, or those before s1
 #[inline(always)]
-fn add4(out: &mut [f32], s: usize, s1: usize, values: F32x4) {
+pub(crate) fn add4(out: &mut [f32], s: usize, s1: usize, values: F32x4) {
     if s + 4 <= s1 {
         let group = &mut out[s..s + 4];
         (F32x4::load(group) + values).store(group);
@@ -3887,14 +3900,14 @@ impl Channels {
 
 // channel 0 left, 1 right, 2 center of the channels (3 mid left, 4 mid right: of the oscillator only, while its
 // blend moves), `fading`, the phases of a warped voice (warp_phases) and the shares of the level its samples read
-// (local_phases); inlined: the buffers a caller leaves are none of its work
+// (local_phases), the work of Quantize; inlined: the buffers a caller leaves are none of its work
 #[inline(always)]
 #[allow(clippy::type_complexity)]
 fn channel_of(
     s: &mut Scratch,
     channels: Channels,
     channel: usize,
-) -> (&mut [f32], &mut [f32], &mut [u32], &mut [f32]) {
+) -> (&mut [f32], &mut [f32], &mut [u32], &mut [f32], &mut Steps) {
     let Scratch {
         bus: Bus { left, right, center },
         a_left,
@@ -3910,6 +3923,7 @@ fn channel_of(
         fading,
         phases,
         shares,
+        steps,
         ..
     } = s;
     let out = match (channels, channel) {
@@ -3928,7 +3942,7 @@ fn channel_of(
         (Channels::B(_), 4) => b_mid_right,
         (Channels::B(_), _) => b_center,
     };
-    (out, fading, phases, shares)
+    (out, fading, phases, shares, steps)
 }
 
 // whether the voices of an oscillator may play their mix tables in a block: not at all; the pitch, the position and
@@ -4033,7 +4047,7 @@ fn fade_in(
     b: usize,
 ) -> i32 {
     let mut remaining = fade_left;
-    let (channel_out, fading, _, _) = channel_of(s, channels, channel);
+    let (channel_out, fading, ..) = channel_of(s, channels, channel);
     for i in a..b {
         let gain = if remaining > 0 {
             1.0 - remaining as f64 / ctx.fade_length as f64
@@ -4358,6 +4372,7 @@ fn render_voices(
             mode,
             decided,
             constant_position,
+            first,
             count,
             a,
             b,
@@ -4401,7 +4416,7 @@ fn render_voices(
                 // its table (decided for the block: a voice on one sounds in every segment), the step of the phase
                 // as directly
                 let (table, o, len) = source(osc, levels, v);
-                let (channel_out, fading, _, _) = channel_of(&mut shared.scratch, channels, channel);
+                let (channel_out, fading, ..) = channel_of(&mut shared.scratch, channels, channel);
                 let out = if fade_left > 0 { fading } else { channel_out };
                 ph = render11(table, o, len, ph, inc0, d_inc, g, out, s0, s1);
                 if cfg!(feature = "perf") && counted {
@@ -4426,7 +4441,7 @@ fn render_voices(
                 shared.counts[DIRECT_SAMPLES] += length;
             }
             let fade = osc.frame_fades[slot][v];
-            let (channel_out, fading, _, _) = channel_of(&mut shared.scratch, channels, channel);
+            let (channel_out, fading, ..) = channel_of(&mut shared.scratch, channels, channel);
             let out = if fade_left > 0 { fading } else { channel_out };
             // the frame of the voice, both while it fades into it (a fade starts only at a point): split where the
             // fade ends
@@ -4465,6 +4480,144 @@ fn render_voices(
         }
         v += 1;
     }
+}
+
+// a segment s0..s1 of a voice under Quantize (warp.rs): the phases of its samples and of EXT either side through the
+// map; where no step jumps between two of them `read` into out from the phases of the samples s0 on, as the other
+// maps read; else into the values of `steps` at s0 - EXT..s1 + EXT, smoothed into out (warp::smooth_steps; a still
+// share of few edges a sample in windows around them, warp::smooth_windows: the same bits).
+// `read(into, phases, from, to, first)` reads the samples s0 + from..s0 + to (from s0 - EXT) into `into`, sample s0
+// at `first` of it and of `phases`, by the lines of its weights from s0 (the reads of s0..s1 those of a segment with
+// no jump: the bits of a sample with none within two of it); `onset`: the first segment of a note (none sounded
+// before it: warp::quantize_phases); the phase after the segment (inlined into the two calls below)
+#[inline(always)]
+fn render_quantized(
+    (p0, dp, ph, inc, d_inc): (f64, f64, f64, f64, f64),
+    onset: bool,
+    (phases, ys, steps): (&mut [u32], &mut [f32], &mut Steps),
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+    mut read: impl FnMut(&mut [f32], &[u32], isize, isize, usize),
+) -> f64 {
+    let (length, ext) = ((s1 - s0) as isize, warp::EXT as isize);
+    if warp::quantize_phases(p0, dp, ph, inc, d_inc, onset, phases, ys, s0, s1) {
+        let Steps { values, jumps } = steps;
+        values[s0..s1 + 2 * warp::EXT].fill(0.0);
+        read(values, phases, -ext, length + ext, s0 + warp::EXT);
+        if warp::few_edges(p0, dp, inc) {
+            warp::smooth_windows((p0, inc, d_inc), (values, ys, jumps), out, s0, s1);
+        } else {
+            warp::smooth_steps(p0, dp, inc, values, ys, jumps, out, s0, s1);
+        }
+    } else {
+        read(out, &phases[warp::EXT..], 0, length, s0);
+    }
+    fixed_end(ph, inc, d_inc, s0, s1)
+}
+
+// a segment of a voice on its table under Quantize (render_quantized; not inlined: a call of such voices only)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn render_table_quantized(
+    t: &[f32],
+    o: usize,
+    len: f64,
+    warp: (f64, f64, f64, f64, f64),
+    onset: bool,
+    work: (&mut [u32], &mut [f32], &mut Steps),
+    g: f64,
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) -> f64 {
+    render_quantized(warp, onset, work, out, s0, s1, |into, phases, from, to, first| {
+        let at = |x: isize| (first as isize + x) as usize;
+        render11_warped(t, o, len, phases, g, into, at(from), at(to))
+    })
+}
+
+// a segment of a voice under Quantize read directly: frame k of `level` and the next one at the share w0 (moving by
+// dw a sample), the frame it fades from too until the sample `until` of `fade` (render_quantized: the samples before
+// s0, those of the segment and those after it in three, each from the lines at s0). The samples either side of it
+// (the jumps at its edges) as the segments there play them: the share of the next level held within 0..1 (its line
+// goes past it where the levels change at an edge of the segment; a line through the two samples held there), the
+// frame of a fade before it begins alone (it begins at a point: a share under 0 before it). Not inlined: a call of
+// such voices only
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn render_levels_quantized(
+    levels: &Levels,
+    level: usize,
+    (w0, dw): (f64, f64),
+    k: usize,
+    fade: Option<(usize, (usize, f64, f64))>,
+    warp: (f64, f64, f64, f64, f64),
+    onset: bool,
+    work: (&mut [u32], &mut [f32], &mut Steps),
+    g: f64,
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) -> f64 {
+    let length = (s1 - s0) as isize;
+    render_quantized(warp, onset, work, out, s0, s1, |into, phases, from, to, first| {
+        let at = |x: isize| (first as isize + x) as usize;
+        // (the sample the fade ends at, from s0)
+        let faded = fade.map_or(from, |(until, _)| until as isize - s0 as isize);
+        for (x0, x1) in [
+            (from, to.min(0)),
+            (from.max(0), to.min(length)),
+            (from.max(length), to),
+        ] {
+            if x0 >= x1 {
+                continue;
+            }
+            // (the share of the next level at x and its step: the line of the segment, but outside it where that
+            // leaves 0..1)
+            let line = |x: isize| w0 + dw * x as f64;
+            let inside = |w: f64| (0.0..=1.0).contains(&w);
+            let held = (x1 <= 0 || x0 >= length) && !(inside(line(x0)) && inside(line(x1 - 1)));
+            let unit = |w: f64| min(max(w, 0.0), 1.0);
+            let (a, b) = (unit(line(x0)), unit(line(x1 - 1)));
+            let step = if !held {
+                dw
+            } else if x1 - x0 > 1 {
+                (b - a) / (x1 - 1 - x0) as f64
+            } else {
+                0.0
+            };
+            let w_at = |x: isize| if held { a + step * (x - x0) as f64 } else { line(x) };
+            let mid = faded.clamp(x0, x1);
+            if let Some((_, (old, m, dm))) = fade.filter(|_| x0 < mid) {
+                let begun = (x0..mid).find(|&x| m + dm * x as f64 >= 0.0).unwrap_or(mid);
+                if x0 < begun {
+                    let w = w_at(x0);
+                    render_span_warped(levels, level, w, step, old, phases, g, into, at(x0), at(begun));
+                }
+                if begun < mid {
+                    let span = (old, m + dm * begun as f64, dm);
+                    render_fade_warped(
+                        levels,
+                        level,
+                        w_at(begun),
+                        step,
+                        k,
+                        span,
+                        phases,
+                        g,
+                        into,
+                        at(begun),
+                        at(mid),
+                    );
+                }
+            }
+            if mid < x1 {
+                let w = w_at(mid);
+                render_span_warped(levels, level, w, step, k, phases, g, into, at(mid), at(x1));
+            }
+        }
+    })
 }
 
 // render11_mapped of a segment of render_voices_warped by its mode (`param`: a of a bend, the edge of PWM). Not
@@ -4544,8 +4697,9 @@ fn render_jumps_warped(
 // the voices of render_voices whose warp moves a phase in the block (the param of its map at each point in
 // scratch.warp_params, the levels it moves the pitch up by in scratch.warp_levels): the phases of each segment
 // through the map, a bend of a < 0 by its levels sample by sample; `decided`: the frames of the voices at point 0,
-// whether a fade holds a change of one back, whether it plays a table over the block (not inlined: the loop of the
-// voices of no warp stays as it is without one, this one a call of the warped oscillators only)
+// whether a fade holds a change of one back, whether it plays a table over the block; `first`: the first block of
+// the oscillator, its first segment the onset of its voices (Quantize: none sounded before it) (not inlined: the loop
+// of the voices of no warp stays as it is without one, this one a call of the warped oscillators only)
 #[inline(never)]
 fn render_voices_warped(
     ctx: &Ctx,
@@ -4555,6 +4709,7 @@ fn render_voices_warped(
     mode: u32,
     (targets, held_back, on_mix): (&[usize; MAX_UNISON], &[bool; MAX_UNISON], &[bool; MAX_UNISON]),
     constant_position: bool,
+    first: bool,
     count: usize,
     a: usize,
     b: usize,
@@ -4566,6 +4721,7 @@ fn render_voices_warped(
     let (voices, slot) = (osc.voices, channels.version());
     let points_length = layout.points_length;
     let bend = warp::bends(mode);
+    let quantize = mode == warp::QUANTIZE;
     let mut v = 0;
     while v < voices {
         let fade_left = osc.fades[v];
@@ -4596,20 +4752,29 @@ fn render_voices_warped(
             let d_inc = (osc.incs[index + 1] - inc0) / length;
             let gliding = t0 < glide_end;
             let span_warp = segment_warp(mode, &shared.scratch.warp_params, p, length);
+            // (Quantize: the first segment of a note, none sounded before it)
+            let onset = first && p == 0;
             if on_mix[v] && !gliding {
                 // its table (decided for the block: a voice on one sounds in every segment), the step of the phase
                 // as directly (a warped mix by the phase unwarped: the warp is in it)
                 let span_warp = span_warp.filter(|_| osc.mix_keys[v].w != WARPED);
                 let (table, o, len) = source(osc, levels, v);
-                let (channel_out, fading, phases, _) = channel_of(&mut shared.scratch, channels, channel);
+                let (channel_out, fading, phases, shares, steps) =
+                    channel_of(&mut shared.scratch, channels, channel);
                 let out = if fade_left > 0 { fading } else { channel_out };
                 ph = match span_warp {
+                    // (a gain of 0: the phase warp_phases steps to)
+                    Some(_) if g == 0.0 => fixed_end(ph, inc0, d_inc, s0, s1),
+                    // (Quantize: its passes)
+                    Some((p0, dp)) if quantize => {
+                        let warp = (p0, dp, ph, inc0, d_inc);
+                        let work = (phases, shares, steps);
+                        render_table_quantized(table, o, len, warp, onset, work, g, out, s0, s1)
+                    }
                     // (a still map: one loop)
                     Some((p0, dp)) if dp == 0.0 && fixed(len) => {
                         render_table_mapped(bend, table, o, len, p0, ph, inc0, d_inc, g, out, s0, s1)
                     }
-                    // (a gain of 0: the phase warp_phases steps to)
-                    Some(_) if g == 0.0 => fixed_end(ph, inc0, d_inc, s0, s1),
                     Some((p0, dp)) => {
                         let end = warp::warp_phases(bend, p0, dp, ph, inc0, d_inc, phases, s0, s1);
                         render11_warped(table, o, len, phases, g, out, s0, s1);
@@ -4649,7 +4814,8 @@ fn render_voices_warped(
                 _ => (0.0, 0.0),
             };
             let most = (shared.scratch.warp_most[p], shared.scratch.warp_most[p + 1]);
-            let (channel_out, fading, phases, seconds) = channel_of(&mut shared.scratch, channels, channel);
+            let (channel_out, fading, phases, seconds, steps) =
+                channel_of(&mut shared.scratch, channels, channel);
             let out = if fade_left > 0 { fading } else { channel_out };
             if let Some((p0, dp)) = span_warp.filter(|_| ends.0 < 0.0 || ends.1 < 0.0) {
                 // a bend of a < 0 at an end: its levels sample by sample, from the x of its pitch unwarped (moved as a
@@ -4675,6 +4841,28 @@ fn render_voices_warped(
             if span_warp.is_some() && g == 0.0 {
                 // (a gain of 0: the phase warp_phases steps to, nothing read)
                 ph = fixed_end(ph, inc0, d_inc, s0, s1);
+                continue;
+            }
+            if let Some((p0, dp)) = span_warp.filter(|_| quantize) {
+                // (the levels of its pitch: never more than one in a segment)
+                // (where its fade ends, past the segment too: the samples after it read it)
+                let fade = fade.span(t0).map(|span| (s0 + fade.left(t0), span));
+                let warp = (p0, dp, ph, inc0, d_inc);
+                let work = (phases, seconds, steps);
+                ph = render_levels_quantized(
+                    levels,
+                    level,
+                    (w0, dw),
+                    k,
+                    fade,
+                    warp,
+                    onset,
+                    work,
+                    g,
+                    out,
+                    s0,
+                    s1,
+                );
                 continue;
             }
             if let Some((p0, dp)) = span_warp {
@@ -5728,6 +5916,158 @@ mod tests {
             );
             expect_close(&out, &expected, 1e-5);
             assert!((Phases::new(ph, inc, d_inc).end(inc, d_inc, S1 - S0) - phase).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_quantized_segment_is_its_reads_but_where_a_step_jumps() {
+        // render_table_quantized and render_levels_quantized (a fade into frame 1 until a sample, the share of the
+        // next level moving) against the reads at the phases of the map: the bits but within two samples of a jump
+        // (smoothed there), the bits everywhere in a segment with none; the phase after it the one of the read loops
+        let (data, offsets) = frames(&[(0, 2048), (1, 2048), (2, 1024), (3, 1024)]);
+        let levels = Levels {
+            frames: 2,
+            harmonics: vec![1, 1],
+            lengths: vec![2048, 1024],
+            offsets: vec![0, offsets[2] as i32 - 1],
+            data,
+            rate: 48000.0,
+        };
+        let (s0, s1, g) = (5, 101, 0.7);
+        let (w0, dw, until, m, dm) = (0.2, 0.004, 40, 0.3, 0.01);
+        let p = warp::param(warp::QUANTIZE, 0.75);
+        // (jumps every 48 samples, or none)
+        for (ph, inc, d_inc) in [(0.6, 0.007, 0.0), (0.6, 0.007, 2e-6), (0.4, 0.0002, 0.0)] {
+            let mut phases = vec![0u32; 140];
+            let mut ys = vec![0.0; 140];
+            let edges = warp::quantize_phases(p, 0.0, ph, inc, d_inc, false, &mut phases, &mut ys, s0, s1);
+            assert_eq!(edges, inc > 0.001);
+            let mapped = &phases[warp::EXT..];
+            let warp = (p, 0.0, ph, inc, d_inc);
+            let (mut work_phases, mut work_ys) = (vec![0u32; 140], vec![0.0; 140]);
+            let mut steps = Steps {
+                values: vec![0.0; 140],
+                jumps: vec![0.0; 140],
+            };
+            let end = fixed_end(ph, inc, d_inc, s0, s1);
+            // (on a table, and on the levels)
+            let mut plain = [vec![0.25f32; 140], vec![0.25f32; 140]];
+            let mut smoothed = plain.clone();
+            render11_warped(&levels.data, 1, 2048.0, mapped, g, &mut plain[0], s0, s1);
+            let table_end = render_table_quantized(
+                &levels.data,
+                1,
+                2048.0,
+                warp,
+                false,
+                (&mut work_phases, &mut work_ys, &mut steps),
+                g,
+                &mut smoothed[0],
+                s0,
+                s1,
+            );
+            render_fade_warped(
+                &levels,
+                0,
+                w0,
+                dw,
+                1,
+                (0, m, dm),
+                mapped,
+                g,
+                &mut plain[1],
+                s0,
+                until,
+            );
+            let w = w0 + dw * (until - s0) as f64;
+            render_span_warped(&levels, 0, w, dw, 1, mapped, g, &mut plain[1], until, s1);
+            let fade = Some((until, (0, m, dm)));
+            let levels_end = render_levels_quantized(
+                &levels,
+                0,
+                (w0, dw),
+                1,
+                fade,
+                warp,
+                false,
+                (&mut work_phases, &mut work_ys, &mut steps),
+                g,
+                &mut smoothed[1],
+                s0,
+                s1,
+            );
+            assert_eq!((table_end, levels_end), (end, end));
+            let step = |b: usize| floor(ys[b] as f64 + 0.5);
+            for (plain, smoothed) in plain.iter().zip(&smoothed) {
+                let mut near = 0;
+                for s in s0..s1 {
+                    if (s..s + 4).all(|b| step(b) == step(b + 1)) {
+                        assert_eq!(smoothed[s], plain[s], "sample {s}");
+                    } else {
+                        near += (smoothed[s] != plain[s]) as usize;
+                    }
+                }
+                assert_eq!(near > 0, edges);
+                assert_eq!(smoothed[..s0], plain[..s0]);
+                assert_eq!(smoothed[s1..], plain[s1..]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_samples_a_quantized_segment_reads_either_side_of_it_are_the_frame_and_the_levels_played_there() {
+        // render_levels_quantized reads two samples before its segment and two after it (the jumps at its edges): a
+        // fade into frame 1 from s0 (a point) leaves those before it on frame 0 alone, as the segment before played
+        // them, not past it (a share of the fade under 0); the share of the next level a line to 1 at s1 leaves those
+        // after it on that level alone, as the segment after plays them, not past it (a share over 1)
+        let (data, offsets) = frames(&[(0, 2048), (1, 2048), (2, 1024), (3, 1024)]);
+        let levels = Levels {
+            frames: 2,
+            harmonics: vec![1, 1],
+            lengths: vec![2048, 1024],
+            offsets: vec![0, offsets[2] as i32 - 1],
+            data,
+            rate: 48000.0,
+        };
+        let (s0, s1, g) = (5, 101, 0.7);
+        let p = warp::param(warp::QUANTIZE, 0.75);
+        let (ph, inc, dw) = (0.6, 0.007, 1.0 / 256.0);
+        let warp = (p, 0.0, ph, inc, 0.0);
+        let (mut phases, mut ys) = (vec![0u32; 140], vec![0.0; 140]);
+        let edges = warp::quantize_phases(p, 0.0, ph, inc, 0.0, false, &mut phases, &mut ys, s0, s1);
+        assert!(edges);
+        let ext = warp::EXT;
+        // (w0, the fade, the samples either side at their buffer index and the share of the level and the frame
+        // they play)
+        for (w0, fade, (b0, b1), (w, k)) in [
+            (0.0, Some((40, (0, 0.0, 0.01))), (s0, s0 + ext), (0.0, 0)),
+            (0.625, None, (s1 + ext, s1 + 2 * ext), (1.0, 1)),
+        ] {
+            let mut steps = Steps {
+                values: vec![0.0; 140],
+                jumps: vec![0.0; 140],
+            };
+            let (mut work_phases, mut work_ys) = (vec![0u32; 140], vec![0.0; 140]);
+            let mut out = vec![0.0f32; 140];
+            let work = (&mut work_phases[..], &mut work_ys[..], &mut steps);
+            render_levels_quantized(
+                &levels,
+                0,
+                (w0, dw),
+                1,
+                fade,
+                warp,
+                false,
+                work,
+                g,
+                &mut out,
+                s0,
+                s1,
+            );
+            let mut expected = vec![0.0f32; 140];
+            render_span_warped(&levels, 0, w, 0.0, k, &phases, g, &mut expected, b0, b1);
+            let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&steps.values[b0..b1]), bits(&expected[b0..b1]), "{w0}");
         }
     }
 

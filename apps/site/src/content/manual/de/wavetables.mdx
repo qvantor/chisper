@@ -40,13 +40,13 @@ Ein Oszillator: oben die Tabelle, in der Mitte der Frame, der gerade spielt, dar
 Wie aus einer Tabelle ein Klang wird und wie man durch sie fährt, steht auf
 [Was ist Wavetable-Synthese?](/de/lernen/was-ist-wavetable-synthese/)
 
-## Warp: den Frame biegen und stauchen
+## Warp: den Frame biegen, stauchen oder in Stufen teilen
 
 **Warp** formt den Frame um, während er spielt: Der Oszillator läuft durch manche Teile des Zyklus schneller und
-durch andere langsamer, so bekommt dieselbe Tabelle eine neue Klangfarbe. Wähl den Modus mit der Taste rechts vom
-Regler **Warp** neben **Wave** (ein Klick öffnet das Menü der Modi, jeder mit seiner Kurve) und stell mit dem Regler
-ein, wie stark. Das geht mit jeder Tabelle, und die Welle in der Mitte des Oszillators zeigt den Frame so, wie du ihn
-hörst.
+durch andere langsamer oder geht in Stufen durch ihn, so bekommt dieselbe Tabelle eine neue Klangfarbe. Wähl den
+Modus mit der Taste rechts vom Regler **Warp** neben **Wave** (ein Klick öffnet das Menü der Modi, jeder mit seiner
+Kurve) und stell mit dem Regler ein, wie stark. Das geht mit jeder Tabelle, und die Welle in der Mitte des
+Oszillators zeigt den Frame so, wie du ihn hörst.
 
 - **Off**: der Frame, wie er ist. Der Regler **Warp** ist grau.
 - **Bend +** staucht die Mitte des Frames und dehnt seinen Anfang und sein Ende.
@@ -57,6 +57,11 @@ hörst.
   Wert des Frames. Bei 100 % bleibt kein Ton übrig, nur dieser gehaltene Wert: Stille, wenn der Frame bei null
   beginnt. Auf einem Rechteck, das oben oder unten beginnt, ist das der klassische Sweep der Pulsbreite; auf einem,
   das mit einem Sprung beginnt, und auf jeder anderen Tabelle ein Sweep ganz eigener Art.
+- **Quantize** spielt den Frame in Stufen: Es hält einen Wert des Frames über ein Stück des Zyklus und springt dann
+  zum nächsten. Bei 0 % ist der Frame, wie er ist; ein wenig aufgedreht werden nur seine Höhen körnig; weiter oben
+  werden die Stufen weniger und gröber, bis zu zwei pro Zyklus bei 100 %: die Werte des Frames an seinem Anfang und
+  in seiner Mitte, je einen halben Zyklus lang (ein Sinus verstummt dort). Die Stufen folgen der Note, also klingen
+  sie auf jeder Taste gleich.
 
 Der Regler nimmt Hüllkurven und LFOs wie jeder andere: Ein LFO auf **Warp** ergibt einen lebendigen, fast
 sprechenden Sweep. Wechselst du den Modus, während eine Note klingt, blendet sie in den neuen über, ohne Sprung.

@@ -74,8 +74,9 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   rendered by the cores of the tree and of `<ref>`, their difference in dB under the signal (a half of the engine
   against the core `<ref>` has it in, `chain.wasm` or `wavetable-osc.wasm` before the engine; a scene of a core
   `<ref>` has not, the chain: against the scene of that name as `<ref>` renders it, ours without the limiter; so are
-  those of its chain of other kinds, of its voices of other options, the warp: `hasOscWarp`, with LFOs of
-  another state, `LFO_STATE`, and through the soft clip of the master, `masterStage`).
+  those of its chain of other kinds, of its voices of other options, the warp: `hasOscWarp`, of a mode of the warp
+  it has not, `warps` of a scene, with LFOs of another state, `LFO_STATE`, and through the soft clip of the master,
+  `masterStage`).
 - `node scripts/renders/run.mjs` — renders of the reference Audio Unit (macOS, `.env` `RENDERS_*`) into
   `dsp/measurements/*.json`, which the specs compare the engine with. An effect of its rack goes into its state
   (`state.mjs`), a signal of ours through it as a one-shot sample of its noise oscillator; renders of different
@@ -430,15 +431,32 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   `render21_same` of `voice.rs`, kept out of `Voice::process`: `NO_INLINE` of `scripts/wasm.mjs`). Its shapes are
   tables of one frame `sub:<shape>` (`sub-shapes.ts`: measured spectra), the Sine is the sine of the store.
 - The Warp of an oscillator (`warp.rs`, measured: `dsp/measurements/warp.json`, `warp-measured.spec.ts`): a map of
-  the phase each sample reads its frame at, by the mode (`WARP_MODES`: Off, Bend +, Bend -, Bend +/-, PWM) and the
-  knob. The bends a Möbius map of each half (a = 0.8k, -0.8k, 0.8(1 - 2k)), PWM φ / (1 - k) then phase 0 (its first
-  sample held, an offset at 1 as the reference keeps: the mean of a cosine, `dc` of the spectra). The phase a
+  the phase each sample reads its frame at, by the mode (`WARP_MODES`: Off, Bend +, Bend -, Bend +/-, PWM, Quantize)
+  and the knob. The bends a Möbius map of each half (a = 0.8k, -0.8k, 0.8(1 - 2k)), PWM φ / (1 - k) then phase 0 (its
+  first sample held, an offset at 1 as the reference keeps: the mean of a cosine, `dc` of the spectra), Quantize
+  round(φN)/N, N = 2 + 1022 (1 - k)⁵ steps a cycle (`quantizeSteps`, `steps` of warp.json; off at 0, its param 1/N),
+  each step read at its middle, the last one past N wraps, on the levels of its pitch. A jump of its steps between
+  two samples is smoothed (`quantize_phases`: the phases of a segment and of `EXT` = 2 samples either side, and
+  whether a step jumps among them: none, the reads straight into the output, the bits of the map; else
+  `smooth_steps`: a jump at the centroid of the edges between two samples, a step 1, the wrap N - K, a blep of two
+  samples there, the taps of `SHARPEN` on what it changed, faded out from 3 to 6 edges a sample either way (by
+  |d|: an N that falls from a knob at 0 fades it out as one that rises): a saw at C6/C7 aliases no worse than the
+  reference, its naive steps 6 to 17 dB worse; a still knob whose steps go over 6 a
+  sample by `FADED` all the span none, under `SPARSE` edges a sample its groups with none skipped, under `WINDOWS`
+  smoothed in windows around its edges, the values between them added as they are (`smooth_windows`), the same bits:
+  `voice u8 warp quantize …` of the perf suite; `render_table_quantized`, a still voice on
+  its mix too, no warped mix of it, `render_levels_quantized` directly, the reads before, in and after the segment
+  each from the lines at its start, those either side of it as the segments there play them (the share of the next
+  level held within 0..1, the frame of a fade before it begins alone; the first segment of a note, `onset`: the
+  samples before it hold its first one,
+  stepped back from phase 0 they were in the last step, a wrap smoothed into its first sample: a click): a sample with
+  no jump within two of it the bits of the plain read; the chart draws the steps unsmoothed). The phase a
   voice keeps is never warped: `warp_phases` steps the phases of a segment as `Phases` does and writes them through
   the map into `scratch.phases` (u32, 0.32; a division a sample in f32 lanes, its param a line over the segment, a
   kernel of a still param and one of a moving one; the line of PWM is of its edge 1 - k, each phase over it:
   `line_param`, its slope is not linear in the knob), the read loops `render*_warped` take them from there, one loop a
   shape (not a mode). A table (a mix, a level alone) under a still map is read in one loop, the map and the read
-  (`render11_mapped`: the bits of the two passes, the lanes of `warp.rs` both run). A neutral knob (Off, the bends at a = 0, PWM at 0) takes the loops of no warp: the same bits,
+  (`render11_mapped`: the bits of the two passes, the lanes of `warp.rs` both run). A neutral knob (Off, the bends at a = 0, PWM and Quantize at 0) takes the loops of no warp: the same bits,
   and no work while the mode is Off. The pitch of PWM reads the levels of its slope at the wrap of the frame
   (`wrap_levels`), never past the top level that sounds; levels that jump over more than one in a segment (a knob
   moving fast near the top of PWM) are cut at its samples where they leave a crossfade (`level_cut`), a frame that
@@ -476,7 +494,11 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   reaches −70 dB: the kinks of the maps alias whatever level is read), and of a frame that jumps at its wrap Bend +
   (Bend +/- under 0.5) is duller than it over 4.6 kHz at D2 (up to 24 dB a third of an octave: the stretched wrap
   reads the levels of its pitch); a bend of a < 0 on a ramp at 0.9 and 1 is within 8 dB a third of an octave of it
-  (its harmonics a comb from 5 kHz on).
+  (its harmonics a comb from 5 kHz on); Quantize: its knob through the one-pole of every mode (the steps of the
+  reference under an automation fit one of 13.8 ms, `quantizeMoving`), a third of an octave within 5 dB of it to
+  16 kHz, at D2 at 0.3 the one at 6 kHz up to 7 dB under it (its steps fold the top harmonics of the levels of the
+  pitch into the middle, and those roll off the top third of an octave), its smoothing up to 1.2 dB more off 15 kHz
+  than the naive steps.
 - Behaviour checked against the reference AU measurements (`dsp/measurements/`: unison, blend, spread, phases,
   frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp, the Env of an LFO (`lfo-env`,
   `lfo-env-measured.spec.ts`); `compressor`, `chorus`, `delay`, `eq` and `reverb` for the effects). Aliasing −70 dB,

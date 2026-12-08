@@ -555,6 +555,14 @@ describe('oscillator', () => {
       });
     });
 
+    it('round-trips Quantize, the last mode of the Warp', () => {
+      const [model] = createOscillator();
+      applySnapshot({ osc1: { wm: 5, wa: 0.7 } });
+      expect(model.$warpMode.value).toBe(5);
+      expect(model.$warp.value).toBe(0.7);
+      expect(getSnapshot()['osc1']).toMatchObject({ wm: 5, wa: 0.7 });
+    });
+
     it('leaves out a pan in the centre (the presets of before keep their hashes), reads none as the centre', () => {
       const [model, actions] = createOscillator();
       expect(getSnapshot()['osc1']).not.toHaveProperty('pn');

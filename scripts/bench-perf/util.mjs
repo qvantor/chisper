@@ -29,6 +29,14 @@ export const hasOscPan = (tree) => {
   const options = fs.readFileSync(file, 'utf8').match(/interface VoiceOscOptions \{[^}]*\}/)?.[0] ?? '';
   return /\bpan\?: number/.test(options);
 };
+// the modes of the warp of a tree (WARP_MODES of its preset schema, their indexes those of the cores; a tree before
+// the warp: none)
+export const warpModesOf = (tree) => {
+  const file = path.join(tree, 'libs/preset-schema/src/schema.ts');
+  if (!fs.existsSync(file)) return [];
+  const list = fs.readFileSync(file, 'utf8').match(/WARP_MODES = \[([^\]]*)\]/)?.[1] ?? '';
+  return [...list.matchAll(/'([^']+)'/g)].map(([, mode]) => mode);
+};
 export const siteDir = perfBuildDir(root);
 export const here = path.join(root, 'scripts/bench-perf');
 

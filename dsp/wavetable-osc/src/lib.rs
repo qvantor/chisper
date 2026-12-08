@@ -551,7 +551,7 @@ pub extern "C" fn osc_warp(mode: u32, knob: f64, count: usize) {
     let command = command();
     if !warp::neutral(mode, param) {
         for phase in command[..count].iter_mut() {
-            *phase = warp::warp_sample(warp::bends(mode), param as f32, *phase as u32) as f64;
+            *phase = warp::warp_sample(mode, param as f32, *phase as u32) as f64;
         }
     }
     command[count] = param;
