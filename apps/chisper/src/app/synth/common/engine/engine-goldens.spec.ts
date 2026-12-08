@@ -12,10 +12,10 @@ import { createVoiceSharedWasm } from '../wavetable/wavetable-osc-wasm';
 import { createEngineWasm, ENGINE_BROKEN, EngineWasm } from './engine-wasm';
 
 // the Rust core of the whole node (dsp/engine): the voices summed into the chain, the effects, the master and the
-// limiter in one block. The bits of every output sample of every block on the golden scenarios (their hashes in
-// dsp/goldens/engine.json), and random ones: finite, under the ceiling of the limiter. Its halves have their own
-// goldens (wavetable-osc.json, chain.json): engine-wasm.spec holds a block of the engine to them run one after
-// the other
+// limiter (or the soft clip in its place) in one block. The bits of every output sample of every block on the
+// golden scenarios (their hashes in dsp/goldens/engine.json), and random ones: finite, under the ceiling of the
+// limiter. Its halves have their own goldens (wavetable-osc.json, chain.json): engine-wasm.spec holds a block of the
+// engine to them run one after the other
 
 const goldens = createGoldens('engine');
 afterAll(() => goldens.save());
@@ -163,6 +163,15 @@ const SCENARIOS: Record<string, Scenario> = {
     blocks: blocksOf(0.6),
     events: () => chord(A_MINOR, 0.3, 4),
   },
+  'no effect: a chord over the ceiling into the soft clip, the limiter in its place as it plays': {
+    rate: RATE,
+    state: chainState([], 1, {}, { masterStage: 'clipper' }),
+    blocks: blocksOf(0.6),
+    events: () => chord(A_MINOR, 0.3, 4),
+    before: (engine, block, frame) => {
+      if (block === Math.floor((0.25 * RATE) / BLOCK)) engine.chain.setMasterStage('limiter', frame);
+    },
+  },
   'the knobs of the effects follow the note and the LFOs under the voices': {
     rate: 44100,
     state: chainState(ALL, 1, MIXES, {
@@ -243,6 +252,7 @@ const randomScenario = (random: Random): Scenario => {
         lfos: lfos(),
         note: { envelopes: [ENVELOPE, ENVELOPE, ENVELOPE], start: 0, release, velo: random() },
       }),
+      masterStage: random() < 0.3 ? 'clipper' : 'limiter',
     }),
     limited: random() < 0.8,
     blocks: blocksOf(release + 0.2, rate),

@@ -11,7 +11,8 @@ image: effects
 Chisper has seven effects: **Distortion**, **Filter**, **Chorus**, **Delay**, **Compressor**, **Reverb** and **EQ**.
 They process the whole sound after all the notes are mixed together, one after another in an effect chain that you
 can reorder. Each effect has its own **Mix** and presets, and every knob can be modulated by an envelope, an LFO, a
-macro or velocity. After the last effect come **Master** and a limiter that keeps the peaks from clipping.
+macro or velocity. After the last effect come **Master** and a limiter that keeps the peaks from clipping (or a soft
+clip, chosen in the [settings](/manual/midi-keyboard-setup/)).
 
 A preset saves the whole chain: which effects are in it, their order and every knob. Effects turn the dry oscillator
 signal into a finished sound: the grit of a bass, the width of a pad, the echoes and the space around a lead.
@@ -315,12 +316,13 @@ Presets: *Low Cut*, *Air*, *Mid Scoop*, *Telephone*.
 - A clip exported as a WAV includes the effects; **Clip + tail** keeps the echoes and the reverb after the last note
   ([Getting started](/manual/getting-started/)).
 - **Master** (in the header, −40 to +12 dB) comes after all the effects, followed by a limiter that keeps the peaks
-  from clipping.
+  from clipping, or the soft clip that the gear can put in its place.
 
 <Tip>
 
-A loud distortion or *OTT* can hit the limiter. Turn down the **Level** of the effect rather than **Master**: a preset
-saves **Level** but not **Master**, so the sound stays under the limiter for everyone who opens it.
+A loud distortion or *OTT* can hit the limiter (or saturate the soft clip). Turn down the **Level** of the effect
+rather than **Master**: a preset saves **Level** but not **Master**, so the sound stays under the limiter for everyone
+who opens it.
 
 </Tip>
 

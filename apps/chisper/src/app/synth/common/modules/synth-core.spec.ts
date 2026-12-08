@@ -1,5 +1,6 @@
 import { registrar } from 'standardized-audio-context-mock';
 import { recordAnalytics } from '../../../../test-utils/analytics';
+import { blockStorage } from '../../../../test-utils/storage';
 import { createSynthCore, stopModels } from '../../../../test-utils/models';
 import { withoutAudioWorklet } from '../../../../test-utils/no-audio-worklet';
 import { setChromium, setPlaybackStats } from '../../../../test-utils/user-agent';
@@ -225,6 +226,68 @@ describe('synthCore', () => {
         actions.unmute();
         actions.retryAudio();
       }).not.toThrow();
+    });
+  });
+
+  describe('the last stage of the master', () => {
+    it('is the limiter on a machine that chose none, or a value no one knows', async () => {
+      const first = setup();
+      await flush();
+      expect(first.model.$masterStage.value).toBe('limiter');
+      expect(first.state()?.masterStage ?? 'limiter').toBe('limiter');
+      localStorage.setItem('masterStage', JSON.stringify('loud'));
+      const second = setup();
+      await flush();
+      expect(second.model.$masterStage.value).toBe('limiter');
+      expect(second.messages()).toEqual([]);
+    });
+
+    it('starts in the mode this machine chose: its node made in it', async () => {
+      localStorage.setItem('masterStage', JSON.stringify('clipper'));
+      const { model, state, messages } = setup();
+      await flush();
+      expect(model.$masterStage.value).toBe('clipper');
+      expect(state()?.masterStage).toBe('clipper');
+      expect(messages()).toEqual([]);
+    });
+
+    it('switches as the sound plays (no reload), the choice kept on this machine', async () => {
+      const { model, actions, messages, audioCtx } = setup();
+      await flush();
+      actions.setMasterStage('clipper');
+      expect(model.$masterStage.value).toBe('clipper');
+      expect(messages()).toEqual([{ masterStage: 'clipper' }]);
+      expect(JSON.parse(localStorage.getItem('masterStage') ?? 'null')).toBe('clipper');
+      // (the same again: nothing)
+      actions.setMasterStage('clipper');
+      actions.setMasterStage('limiter');
+      expect(messages()).toEqual([{ masterStage: 'clipper' }, { masterStage: 'limiter' }]);
+      expect(JSON.parse(localStorage.getItem('masterStage') ?? 'null')).toBe('limiter');
+      expect(nodesOf(audioCtx, ENGINE_PROCESSOR)).toHaveLength(1);
+    });
+
+    it('a node made again (Retry after the module failed) starts in the mode chosen', async () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const restore = failLoads(1);
+      const { actions, state } = setup();
+      restore();
+      await flush();
+      actions.setMasterStage('clipper');
+      actions.retryAudio();
+      await flush();
+      expect(state()?.masterStage).toBe('clipper');
+      error.mockRestore();
+    });
+
+    it('where the storage keeps nothing, the choice lasts until the reload', async () => {
+      blockStorage('localStorage');
+      const first = setup();
+      await flush();
+      first.actions.setMasterStage('clipper');
+      expect(first.model.$masterStage.value).toBe('clipper');
+      expect(first.messages()).toEqual([{ masterStage: 'clipper' }]);
+      const second = setup();
+      expect(second.model.$masterStage.value).toBe('limiter');
     });
   });
 

@@ -126,7 +126,7 @@ const lateNotes = (starts, track) =>
 const recordRun = async ({ launched, origin, kase, side, index, previous }) => {
   fs.mkdirSync(tracesDir, { recursive: true });
   const traceFile = path.join(tracesDir, `${launched.name}-${kase.id}-${side}-${index}.trace`);
-  const { context, page, call, errors } = await openPage(launched.browser, origin);
+  const { context, page, call, errors } = await openPage(launched.browser, origin, { storage: kase.storage });
   const chromium = launched.name === 'chromium';
   const quanta = chromium && index === 0;
   const trace = (categories, during) => traceEvents(launched.browser, page, categories, during);

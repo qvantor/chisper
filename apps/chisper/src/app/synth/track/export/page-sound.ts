@@ -1,5 +1,6 @@
 import { getSnapshot } from '../../../app';
 import type { NoiseModel, OscillatorModel } from '../../common/modules';
+import type { MasterStage } from '../../common/chain/chain-params';
 import type { RenderSound } from './render-models';
 
 // what an oscillator of the page plays: its table as it is (drawn or edited too), its unison shape
@@ -10,18 +11,21 @@ const oscillatorOf = ({ $waveTable, $morph, $unisonShape }: OscillatorModel) => 
 });
 
 // The sound of the page now, as a render plays it (render-models.ts): the snapshot of its models, the tempo of its
-// field, the tables and the sample of the noise they hold (no download: a table may be drawn), its master gain
+// field, the tables and the sample of the noise they hold (no download: a table may be drawn), its master gain and
+// the last stage of its master (Settings)
 export const pageSound = (
   [osc1, osc2]: [OscillatorModel, OscillatorModel],
   noise: NoiseModel,
   bpm: number,
-  masterGain: number
+  masterGain: number,
+  masterStage: MasterStage
 ): RenderSound => ({
   snapshot: getSnapshot(),
   bpm,
   oscillators: [oscillatorOf(osc1), oscillatorOf(osc2)],
   noise: noise.$sample.value,
   masterGain,
+  masterStage,
 });
 
 // whether the sound of the page can't be rendered yet: a source that is on still loading its table or its sample

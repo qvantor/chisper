@@ -708,6 +708,11 @@ const ENGINE_SCENES = [
     OSC_SCENES[0]
   ),
   engineScene('engine: voices into the limiter alone', [], OSC_SCENES[1]),
+  // (the soft clip of the master in place of the limiter: Settings)
+  {
+    ...engineScene('engine: voices into the soft clip alone', [], OSC_SCENES[1]),
+    state: chainState([], {}, { masterStage: 'clipper' }),
+  },
   engineScene(
     'engine: a chord through every effect and the EQ',
     ['distortion', 'chorus', 'delay', 'compressor', 'reverb', 'eq'],
@@ -726,6 +731,15 @@ export const SCENES = [
     frames: 2 * RATE,
     input: () => notesAndSilences(2 * RATE),
   }),
+  chainScene('soft clip, a chord 12 dB over', chainState([], {}, { masterStage: 'clipper' }), {
+    frames: RATE / 2,
+    amplitude: 2,
+  }),
+  chainScene(
+    'soft clip after the distortion, the reverb',
+    chainState(['distortion', 'reverb'], { reverb: { mix: 0.3 } }, { masterStage: 'clipper', masterGain: 2 }),
+    { frames: RATE, amplitude: 0.6 }
+  ),
   chainScene('reverb, the 70s era', chainState(['reverb']), { frames: RATE, amplitude: 0.5 }),
   ...[0, 1].map((mode) =>
     chainScene(

@@ -1,10 +1,10 @@
-//! The chain: the sound of the voices through the slots of the effects in their order, the master gain and the
-//! limiter, a block at a time. A slot mixes its effect in (`Law`): the dry signal, late by the latency of the
-//! effect, and the wet one, their gains gliding in 10 ms; a slot that is off passes its input and costs nothing
-//! once its effect has faded out (it is forgotten then). A slot whose effect is late crosses between its input
-//! as it is and the late one as it starts and stops; a slot that sounds and leaves the order fades out where it
-//! is first (`pending`). The effects render from one pair of buffers into another
-//! (none works in place), a slot whose effect plays alone only swaps them.
+//! The chain: the sound of the voices through the slots of the effects in their order, the master gain and the last
+//! stage (the limiter, or the soft clip of `clipper` in its place: the mode of the stage), a block at a time. A slot
+//! mixes its effect in (`Law`): the dry signal, late by the latency of the effect, and the wet one, their gains
+//! gliding in 10 ms; a slot that is off passes its input and costs nothing once its effect has faded out (it is
+//! forgotten then). A slot whose effect is late crosses between its input as it is and the late one as it starts and
+//! stops; a slot that sounds and leaves the order fades out where it is first (`pending`). The effects render from
+//! one pair of buffers into another (none works in place), a slot whose effect plays alone only swaps them.
 //!
 //! It is driven by events with a time (`push`: the params, the mix and the state of a slot, the order, the gains,
 //! the mute) taken at the first block at or after it (one without a time: at the next block, never before one
@@ -12,8 +12,12 @@
 //! (`take_reports`). A trap inside an effect is not the end of the sound: the chain keeps in memory which stage
 //! it is at (`work`) before every call of a unit that may trap (its block, a knob, a rest, its sound forgotten),
 //! `fail` drops that effect (its slot passes its input from then on) and `resume` finishes the block from the
-//! step it was at (`step`: an event that trapped is taken again without the unit); the limiter that trapped
+//! step it was at (`step`: an event that trapped is taken again without the unit); the last stage that trapped
 //! leaves the master silent until it is made again (`retry`).
+//!
+//! The mode of the last stage changes as the sound plays (`SET_STAGE`): the output of the stage fades out in 10 ms,
+//! the mode changes, it fades in (a crossfade of the two would be a comb: the limiter is late). The limiter is
+//! there in both modes (a switch makes nothing in a block), the stage that is not chosen renders nothing.
 
 use alloc::{collections::VecDeque, vec, vec::Vec};
 use core::sync::atomic::{compiler_fence, Ordering};
@@ -21,7 +25,7 @@ use core::sync::atomic::{compiler_fence, Ordering};
 use dsp_core::blocks::{louder, loudest, Smoothed};
 use dsp_core::simd::F32x4;
 use dsp_core::squared_mix;
-use jsmath::{cos, max, sin, PI};
+use jsmath::{cos, max, min, sin, PI};
 
 use crate::modulation::{
     Bases, Modulation, LINE_EQ, LINE_FB, LINE_FREQ, LINE_FXFILTER, LINE_MIX, LINE_PAN, LINE_Q, LINE_TIME,
@@ -32,7 +36,8 @@ use crate::units::{law, Law, Moves, Unit, DELAY, EQ, FXFILTER, LIMITER, MAX_METE
 /// whether it plays (a, b: not 0), the order (a: how many slots, the values: which), the master gain (a), the
 /// mute (a: the seconds of the fade), its end, everything forgotten (a preset switch), the levels of the macros (the
 /// values: MACROS, one that is not a number leaves its macro; a: not 0, there at once; b: not 0, a piece from its
-/// frame to them, there at frame b). Only appended to (the ABI)
+/// frame to them, there at frame b), the mode of the last stage (a: not 0, the soft clip; else the limiter). Only
+/// appended to (the ABI)
 pub const SET_PARAMS: u32 = 0;
 pub const SET_MIX: u32 = 1;
 pub const SET_ACTIVE: u32 = 2;
@@ -42,6 +47,13 @@ pub const MUTE: u32 = 5;
 pub const UNMUTE: u32 = 6;
 pub const CLEAR: u32 = 7;
 pub const SET_MACROS: u32 = 8;
+pub const SET_STAGE: u32 = 9;
+
+/// the last stage of a chain as `chain_new` takes it: none (a render at another rate runs one apart), the limiter,
+/// the soft clip
+pub const NO_STAGE: u32 = 0;
+pub const LIMITED: u32 = 1;
+pub const CLIPPED: u32 = 2;
 
 /// the stage of the limiter (the slots are theirs by index)
 pub const LIMITER_STAGE: u32 = SLOTS as u32;
@@ -104,9 +116,18 @@ pub struct Chain {
     count: usize,
     // the order to come, once the slots that leave it have faded out
     pending: Option<([usize; SLOTS], usize)>,
-    // (None: made without one, or it failed)
+    // (None: made without one, or the last stage failed)
     limiter: Option<Unit>,
     limited: bool,
+    // the mode of the last stage: the soft clip in place of the limiter; the mode to come
+    clipping: bool,
+    clips: bool,
+    // a switch of the mode on its way: the gain of the output of the stage, what it moves by a sample (down: the mode
+    // changes once it is 0; up: back to 1; 0: none), the samples of silence before it rises (the line of the
+    // limiter fills)
+    stage_gain: f64,
+    stage_step: f64,
+    stage_hold: usize,
     gain: f64,
     // the mute: its gain now, what it loses a sample (0: it holds)
     mute: f64,
@@ -284,6 +305,11 @@ impl Chain {
                 None
             },
             limited,
+            clipping: false,
+            clips: false,
+            stage_gain: 1.0,
+            stage_step: 0.0,
+            stage_hold: 0,
             gain: 1.0,
             mute: 1.0,
             fade: 0.0,
@@ -592,7 +618,10 @@ impl Chain {
                     self.slots[kind].wet.snap();
                     self.slots[kind].direct.snap();
                 }
-                if self.limiter.is_some() {
+                // (a switch of the last stage on its way is over: nothing sounds; the soft clip has nothing to
+                // forget)
+                self.set_clipping(self.clips);
+                if self.limiter.is_some() && !self.clipping {
                     self.begin(LIMITER_STAGE, IN_FORGET);
                     if let Some(limiter) = &mut self.limiter {
                         limiter.forget();
@@ -600,8 +629,38 @@ impl Chain {
                     self.end();
                 }
             }
+            SET_STAGE => self.switch_stage(event.a != 0.0),
             _ => {}
         }
+    }
+
+    /// the mode of the last stage at once, no fade: the soft clip in place of the limiter (a chain made in it, before
+    /// it plays: chain_new)
+    pub fn set_clipping(&mut self, clipping: bool) {
+        self.clipping = clipping;
+        self.clips = clipping;
+        self.stage_gain = 1.0;
+        self.stage_step = 0.0;
+        self.stage_hold = 0;
+    }
+
+    // the mode of the last stage to come: its output fades out, the mode changes, it fades in; a way back on the way
+    // turns the fade where it is. Without a stage that plays (none, or it failed) the mode is the new one at once
+    fn switch_stage(&mut self, clipping: bool) {
+        self.clips = clipping;
+        if self.limiter.is_none() {
+            self.set_clipping(clipping);
+            return;
+        }
+        let step = 1.0 / (GLIDE * self.rate);
+        // (the silence of a limiter that fills is at a gain of 0)
+        self.stage_step = if clipping != self.clipping {
+            -step
+        } else if self.stage_gain < 1.0 {
+            step
+        } else {
+            0.0
+        };
     }
 
     /// the input of the block reserved (left, then right): whoever feeds the chain writes it there
@@ -902,7 +961,7 @@ impl Chain {
         }
     }
 
-    // the mute and the master gain, then the limiter into the output
+    // the mute and the master gain, then the last stage into the output
     fn master(&mut self) {
         let frames = self.frames;
         let from = Self::pair(self.side);
@@ -955,9 +1014,17 @@ impl Chain {
                 if self.trap == (LIMITER_STAGE, IN_PROCESS) {
                     panic!("a trap of the specs");
                 }
-                limiter.process(in_l, in_r, out_l, out_r);
+                // (the mode once a block: the limiter as it was, the soft clip a function of its own)
+                if self.clipping {
+                    crate::clipper::process(in_l, in_r, out_l, out_r);
+                } else {
+                    limiter.process(in_l, in_r, out_l, out_r);
+                }
+                if self.stage_step != 0.0 {
+                    self.fade_stage(out_l, out_r);
+                }
             }
-            // (a limiter that failed: the master is silent until it is made again)
+            // (a last stage that failed: the master is silent until it is made again)
             None if self.limited => {
                 out_l.fill(0.0);
                 out_r.fill(0.0);
@@ -969,7 +1036,43 @@ impl Chain {
         }
     }
 
-    /// after a trap: the stage it was in is dropped (an effect: its slot passes its input; the limiter: silence),
+    // a switch of the mode of the last stage on its way: its output faded a sample at a time, a line; faded out, the
+    // mode to come from the next block (the limiter from an empty line at a gain of 1, heard once its line has the
+    // sound: as many samples of silence as it is late before it fades in, else the first sample out of the line
+    // would be a step)
+    #[cold]
+    #[inline(never)]
+    fn fade_stage(&mut self, out_l: &mut [f32], out_r: &mut [f32]) {
+        for (left, right) in out_l.iter_mut().zip(out_r.iter_mut()) {
+            if self.stage_step > 0.0 && self.stage_hold > 0 {
+                self.stage_hold -= 1;
+                *left = 0.0;
+                *right = 0.0;
+                continue;
+            }
+            self.stage_gain = min(1.0, max(0.0, self.stage_gain + self.stage_step));
+            let gain = self.stage_gain as f32;
+            *left *= gain;
+            *right *= gain;
+        }
+        if self.stage_step < 0.0 && self.stage_gain == 0.0 {
+            self.clipping = self.clips;
+            self.stage_step = -self.stage_step;
+            // (the soft clip again while the line of the limiter filled: none of its silence left)
+            self.stage_hold = 0;
+            if !self.clipping {
+                self.begin(LIMITER_STAGE, IN_FORGET);
+                if let Some(limiter) = &mut self.limiter {
+                    limiter.forget();
+                    self.stage_hold = limiter.latency();
+                }
+            }
+        } else if self.stage_step > 0.0 && self.stage_gain == 1.0 {
+            self.stage_step = 0.0;
+        }
+    }
+
+    /// after a trap: the stage it was in is dropped (an effect: its slot passes its input; the last: silence),
     /// `resume` finishes the block (a trap before the stages, in a knob, a rest or a sound forgotten: from the step
     /// it was at). False: the trap was not in a stage (the block is whatever it is: the caller plays silence)
     pub fn fail(&mut self) -> bool {
@@ -977,8 +1080,10 @@ impl Chain {
         self.work = NO_WORK;
         let staged = self.step == STAGES;
         if stage == LIMITER_STAGE {
-            // (not dropped: its state is where the trap left it, a free could trap again)
+            // (not dropped: its state is where the trap left it, a free could trap again; a switch of its mode on
+            // its way is over)
             core::mem::forget(self.limiter.take());
+            self.set_clipping(self.clips);
             if staged {
                 // SAFETY: the buffers of the output, held once
                 let (out_l, out_r) = unsafe { (self.buffer(2), self.buffer(3)) };
@@ -1017,7 +1122,7 @@ impl Chain {
     }
 
     /// the unit of a stage made again (allocates: not while a block renders): an effect at its params, off until
-    /// its slot plays, or the limiter. Whether the stage has its unit now
+    /// its slot plays, or the limiter (the last stage, in its mode). Whether the stage has its unit now
     pub fn retry(&mut self, stage: u32) -> bool {
         if stage == LIMITER_STAGE {
             if self.limited && self.limiter.is_none() {
@@ -1072,9 +1177,19 @@ impl Chain {
         self.modulation.macros()
     }
 
-    /// the samples the limiter delays the sound by (0: none)
+    /// the samples the last stage delays the sound by (0: none, the soft clip)
     pub fn latency(&self) -> usize {
-        self.limiter.as_ref().map_or(0, |limiter| limiter.latency())
+        match &self.limiter {
+            Some(limiter) if !self.clipping => limiter.latency(),
+            _ => 0,
+        }
+    }
+
+    /// the mode of the last stage: the soft clip (a switch on its way: the mode that plays until it has faded out;
+    /// the specs)
+    #[cfg(test)]
+    pub fn clipping(&self) -> bool {
+        self.clipping
     }
 
     /// the stage `stage` traps from now on, in its block (the specs)

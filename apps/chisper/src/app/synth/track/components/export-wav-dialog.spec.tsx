@@ -155,6 +155,20 @@ describe('Export WAV', () => {
     });
   });
 
+  it('tells the level by the last stage of the master: the soft clip where the settings chose it', async () => {
+    const { modules } = await setup();
+    act(() => modules.synthCore[1].setMasterStage('clipper'));
+    pending();
+    fireEvent.click(key());
+    expect(screen.getByText('Through the soft clip, as loud as it plays.')).toBeTruthy();
+    choose('Level', 'headroom');
+    expect(screen.getByText('No soft clip: turned down as a whole if too loud.')).toBeTruthy();
+    choose('Level', 'played');
+    fireEvent.click(exportKey());
+    await flush();
+    expect(exportMock.mock.calls[0][0].masterStage).toBe('clipper');
+  });
+
   it('names the file by the preset, the clip and the tempo as they are now; saves it so', async () => {
     const { modules, track } = await setup({ preset: 'Pad' });
     act(() => track[1].setName('Riff'));
@@ -390,8 +404,9 @@ describe('Export WAV', () => {
     const [sound, clip, options] = exportMock.mock.calls[0];
     expect(sound.snapshot).toEqual(getSnapshot());
     expect(sound.bpm).toBe(modules.transport[0].$bpm.value);
-    // (its Master: over 0 dB it drives the limiter)
+    // (its Master: over 0 dB it drives the limiter; its last stage, of the settings)
     expect(sound.masterGain).toBe(0.5);
+    expect(sound.masterStage).toBe('limiter');
     expect(sound.oscillators[0].frames).toEqual(
       modules.osc1[0].$waveTable.value.map(($frame) => $frame.value)
     );

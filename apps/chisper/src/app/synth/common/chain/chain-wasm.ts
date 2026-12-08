@@ -12,10 +12,12 @@ import {
   LFO_STATE,
   LFO_TABLE,
   MACROS,
+  MasterStage,
   MAX_PARAMS,
   NOTE,
   ROUTE,
   ROUTE_SCALES,
+  STAGE_CODE,
 } from './chain-params';
 
 // The chain core (dsp/chain, in engine.wasm) as a worklet and a render on the main thread drive it: the events of
@@ -23,7 +25,7 @@ import {
 // an effect is caught here: the stack pointer back, the effect dropped by the core, the block finished without it
 
 export interface ChainExports extends UnitExports {
-  chain_new: (sampleRate: number, limited: number) => number;
+  chain_new: (sampleRate: number, stage: number) => number;
   chain_free: (chain: number) => void;
   chain_buffers: (chain: number, frames: number) => number;
   chain_process: (chain: number, frame: number) => void;
@@ -52,7 +54,7 @@ const STAGES = FX_KINDS.length + 1;
 export const TRAP_IN = { process: 0, set: 1, rest: 2, forget: 3, make: 5 };
 
 export interface ChainWasmOptions {
-  // without its limiter (a render at another rate runs one apart)
+  // without its last stage, the limiter or the soft clip (a render at another rate runs one apart)
   limited?: boolean;
 }
 
@@ -74,7 +76,11 @@ export const createChainWasm = (
       options[slot * MAX_PARAMS + index] = state.slots[kind].params[key] ?? 0;
     })
   );
-  const handle = exports.chain_new(sampleRate, limited ? 1 : 0);
+  // (the mode of the last stage at once: a node made again, a render, start in it)
+  const handle = exports.chain_new(
+    sampleRate,
+    limited ? STAGE_CODE[state.masterStage ?? 'limiter'] : STAGE_CODE.none
+  );
 
   // an event of the core from frame `at` on: its kind, a, b, then the values
   const event = (kind: number, a: number, b: number, at: number) => {
@@ -122,8 +128,12 @@ export const createChainWasm = (
     // however late the event is taken)
     mute: (seconds: number, at = 0) => event(CHAIN_EVENT.mute, seconds, 0, at),
     unmute: (at = 0) => event(CHAIN_EVENT.unmute, 0, 0, at),
-    // the tails of the effects and the limiter forgotten, the gains of the slots where their knobs have them
+    // the tails of the effects and the limiter forgotten, the gains of the slots where their knobs have them (a
+    // switch of the last stage on its way is over)
     clear: (at = 0) => event(CHAIN_EVENT.clear, 0, 0, at),
+    // the mode of the last stage: its output fades out in 10 ms, the mode changes, it fades in
+    setMasterStage: (stage: MasterStage, at = 0) =>
+      event(CHAIN_EVENT.masterStage, stage === 'clipper' ? 1 : 0, 0, at),
     // the routes of the knobs, at once
     setRoutes: (routes: ChainRoute[]) => {
       const buffer = scratch(Math.max(1, routes.length * ROUTE));
@@ -248,8 +258,10 @@ export const createChainWasm = (
     },
     // the effect of a slot has nothing to play
     idle: (slot: number) => exports.chain_idle(handle, slot) !== 0,
-    // the samples the limiter delays the sound by
-    latency: exports.chain_latency(handle),
+    // the samples the last stage delays the sound by (the limiter's; the soft clip: 0), as it is now
+    get latency() {
+      return exports.chain_latency(handle);
+    },
     // the stage traps from now on, in a call of its unit (TRAP_IN: its block unless told; the specs: the perf
     // build)
     trap: (stage: number, call: number = TRAP_IN.process) => exports.chain_trap?.(handle, stage, call),

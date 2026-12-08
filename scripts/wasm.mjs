@@ -76,8 +76,10 @@ const CORES = [
   // alone (fixed_end, stepped_end: not inlined), mix_osc_panned in the lanes of doubles (one loop: a copy for each of
   // a pan that moves and a width cost 0.5 KB more); 264.3 KB with the Env of an LFO (lfo.rs of dsp-core, both
   // halves: its pass counted at the points across the anchors of the clock, its end held or looped from a point,
-  // its Phase a place on the pass)
-  { crate: 'engine', name: 'engine', budget: 264400 },
+  // its Phase a place on the pass); 265.4 KB with the soft clip of the master in place of the limiter (clipper.rs: its
+  // curve once, the group of four short of a block through the same loop; the fades of a switch of the last stage
+  // a cold function of their own, fade_stage)
+  { crate: 'engine', name: 'engine', budget: 265500 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];
@@ -132,7 +134,9 @@ const cargo = (perf) => {
 // (curve_*: inlined into the lines of the pairs and groups, next to the designs of their spans); so do the pass of a warped voice and its
 // reads of a span (render_voices calls them where a voice is warped alone: inlined, each of its callers had a copy),
 // the levels of a bend sample by sample too, and the loop of the voices of a warp (render_voices_warped: inlined into
-// render_voices, the voices of no warp were 3 to 7 % slower)
+// render_voices, the voices of no warp were 3 to 7 % slower). The soft clip of the master (a channel of it: one copy
+// of its curve) and the fade of a switch of the last stage (cold: inlined into the block of the chain, its one
+// caller, it was 1.2 KB in the path of the limiter) too
 const NO_INLINE = {
   engine: [
     '*Noise11render_into*',
@@ -156,6 +160,8 @@ const NO_INLINE = {
     '*voice20render_voices_warped*',
     '*voice19render_table_mapped*',
     '*voice19render_jumps_warped*',
+    '*clipper7channel*',
+    '*Chain10fade_stage*',
   ],
 };
 

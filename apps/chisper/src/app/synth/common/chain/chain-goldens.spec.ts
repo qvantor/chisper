@@ -19,8 +19,8 @@ import {
 import type { ChainWasm } from './chain-wasm';
 
 // the Rust core of the chain (dsp/chain): the bits of every output sample of every block on the golden scenarios
-// (their hashes in dsp/goldens/chain.json: the slots, their mix, the master, the limiter, the modulation), and
-// random ones: finite, under the ceiling of the limiter
+// (their hashes in dsp/goldens/chain.json: the slots, their mix, the master, the limiter or the soft clip in its
+// place, the modulation), and random ones: finite, under the ceiling of the limiter
 
 const goldens = createGoldens('chain');
 afterAll(() => goldens.save());
@@ -221,6 +221,32 @@ const GOLDEN: [string, Scenario][] = [
     },
   ],
   [
+    'the soft clip in place of the limiter, driven',
+    {
+      rate: RATE,
+      state: chainState(['distortion'], 1, MIXES, { masterStage: 'clipper', masterGain: 3 }),
+      blocks: quanta(0.5),
+      input: notes,
+    },
+  ],
+  [
+    'the last stage switched as it plays: turned back on its way, a clear on its way',
+    {
+      rate: RATE,
+      state: chainState(['distortion', 'delay'], 1, MIXES, { masterGain: 2 }),
+      blocks: quanta(0.8),
+      input: notes,
+      before: (chain, block) => {
+        if (block === blockOf(0.1)) chain.setMasterStage('clipper');
+        if (block === blockOf(0.3)) chain.setMasterStage('limiter');
+        if (block === blockOf(0.305)) chain.setMasterStage('clipper');
+        if (block === blockOf(0.45)) chain.setMasterStage('limiter');
+        if (block === blockOf(0.455)) chain.clear();
+        if (block === blockOf(0.6)) chain.setMasterStage('clipper', (blockOf(0.6) + 0.5) * 128);
+      },
+    },
+  ],
+  [
     '96 kHz, blocks of 1000',
     {
       rate: 96000,
@@ -273,6 +299,7 @@ const randomState = (random: Random): ChainState => {
             velo: random(),
           }
         : null,
+    masterStage: random() < 0.3 ? 'clipper' : 'limiter',
   });
 };
 
@@ -280,7 +307,7 @@ const randomScenario = (random: Random): Scenario => {
   const rate = pick(random, [...RATES, 192000]);
   const frames = Math.floor(random() * 0.3 * rate);
   const blocks = randomBlocks(random, frames);
-  const changes = blocks.map(() => (random() < 0.1 ? Math.floor(random() * 8) : -1));
+  const changes = blocks.map(() => (random() < 0.1 ? Math.floor(random() * 9) : -1));
   const values = blocks.map(() => random());
   return {
     rate,
@@ -314,6 +341,8 @@ const randomScenario = (random: Random): Scenario => {
           return chain.setNote(
             value < 0.3 ? null : { envelopes: [held, held, held], start: value, release: null }
           );
+        case 8:
+          return chain.setMasterStage(value < 0.5 ? 'clipper' : 'limiter');
         default:
           return undefined;
       }

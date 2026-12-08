@@ -16,7 +16,7 @@ node scripts/bench-perf/run.mjs --only=dsp --against=main                     # 
 node scripts/bench-perf/run.mjs --only=dsp --dsp=reverb,chord --against=main  # its cases with these in their names
 ```
 
-Options: `--against=<ref>` (a commit, branch or tag: an A/B run); `--only=` cases (`S5`, `F1`, `S5s`, `SUB`, `C1`, `T1`, `T2`, `T3`, `L1`, `L3`), groups
+Options: `--against=<ref>` (a commit, branch or tag: an A/B run); `--only=` cases (`S5`, `S5c`, `F1`, `S5s`, `SUB`, `C1`, `T1`, `T2`, `T3`, `L1`, `L3`, `L1c`, `L3c`), groups
 (`cpu`, `latency`) or `dsp`; `--runs=N` (the runs of S5 a side, 5 by default); `--browsers=chromium,webkit`;
 `--update-baseline`; `--headless` (latency and quanta not representative: a separate baseline);
 `--keep-traces`; `--dump-trace` (every event of the Chromium trace of S5 in `tmp/bench-perf/trace-events.md`);
@@ -63,6 +63,11 @@ Against a tree without the sub (before its merge) S5s and SUB play no sub on its
 the sub (SUB, the sub of 12 notes with the limiter: ~3.3 Mcps on an M5 Pro, under a tenth of S5), a regression
 they may report by design; S5 tells the rest.
 
+S5c, L1c and L3c are S5, L1 and L3 through the soft clip of the master in place of the limiter (the setting of the
+machine in Settings: the localStorage of the page, `storage` of the case). A tree without it ignores the key and
+plays them through its limiter: against it their shift is the soft clip against the limiter (the cycles it saves,
+its lookahead gone from the latency).
+
 `--against=HEAD` with a clean tree is an A/A run: both sides the same code, nothing should fail (the check of the
 verdicts on the machine). A run without `--against` checks no regression: budgets, invariants and the drift from
 the baseline. The worktrees stay for the next run (a reference is built once): `rm -rf tmp/bench-perf/against && git worktree prune` removes them.
@@ -89,6 +94,7 @@ reference may have no setting. A baseline of before it was taken at normal (256 
 | Id      | Case                                                                                                                                                                                                                                                                                                                                       | Measures                                                                                                                                        |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | **S5**  | the heavy patch, 12 notes held: osc1 `ESW Analog - 303 Saw`, osc2 `ESW Basics - PWM Saw 01` at Oct −1 (256 frames each), unison 8 each, detune 25 / 35, Phase rand 100%; lowpass 2.5 kHz, res 6; distortion (mix 1, drive 8) → delay (mix 0.3) → reverb (mix 0.3, decay 3 s); envelope 10 ms / 100 ms / 300 ms / 0.8 / 300 ms; Poly 12     | the cycles of the audio thread, the main thread and the worker, the memory of the page, the render quanta, dropouts, the counters of the engine |
+| **S5c** | S5 through the soft clip of the master (Settings) in place of the limiter; a tree without it plays S5                                                                                                                                                                                                                                      | as S5: the soft clip against the limiter                                                                                                        |
 | **S5s** | S5 and the sub: Sine, Oct −1; a tree without the sub (the reference of an A/B run) plays S5                                                                                                                                                                                                                                                | as S5: the cost of the sub over the heavy patch                                                                                                 |
 | **SUB** | the sub alone (S5s with no oscillator, no filter, no effect), 12 notes held; a tree without the sub plays its voices with no source on                                                                                                                                                                                                     | as S5: the cost of the sub alone                                                                                                                |
 | **C1**  | S5 and the compressor in its rack: three bands, down and up (Below 0.5, ratio 8); a tree without the compressor (the reference of an A/B run) plays S5                                                                                                                                                                                     | as S5: the cost of the compressor over the heavy patch                                                                                          |
@@ -98,6 +104,8 @@ reference may have no setting. A baseline of before it was taken at normal (256 
 | **T3**  | T1 at Poly 4, the envelope a pluck with no attack and a long release (0 / 360 ms / 0 / 1.24 s): every note of the arpeggio steals a voice, which fades out under a new one (an attack too short to take it over: a voice more for its fade, the shorter the quieter it is, a voice made at every note); a tree of before plays the note on the stolen voice                  | as T1: the cost of the fade and the new voice                                                                                                   |
 | **L1**  | 50 single notes, a key every 300 ms (one oscillator, u1, no attack)                                                                                                                                                                                                                                                                        | latency to the voice and to the output, jitter                                                                                                  |
 | **L3**  | L1 on top of 8 held notes (2 × u8)                                                                                                                                                                                                                                                                                                         | latency under audio load                                                                                                                        |
+| **L1c** | L1 through the soft clip of the master in place of the limiter; a tree without it plays L1                                                                                                                                                                                                                                                 | as L1: what the lookahead of the limiter adds                                                                                                   |
+| **L3c** | L3 through the soft clip of the master in place of the limiter; a tree without it plays L3                                                                                                                                                                                                                                                 | as L3                                                                                                                                           |
 
 - **A CPU run** (~22 s): a fresh browser context, a click (the AudioContext runs), `ready()`, the snapshot, its
   notes, 3 s of warm-up (the mix tables built, the reverb filled), then Instruments records 10 s
@@ -128,7 +136,10 @@ reference may have no setting. A baseline of before it was taken at normal (256 
   effect alone in the chain without its limiter, whose cost follows the level it is given (`fx <effect>`: at rest;
   `, lfos`: two routes on its own knobs; `, lfo mix`: one on its mix, a line a sample of its slot; `fx none` the
   bare chain, what the others are read over), the whole node (`engine chord S5`, `engine chord, no effect`: the
-  chord of `scope chord attack` into the chain in one block of the core), ns per sample divided by the ns of a
+  chord of `scope chord attack` into the chain in one block of the core), the soft clip of the master (`clipper
+  silent`, `clipper quiet`: every group of four under its knee, `clipper loud`: over it, `clipper mixed`; `chain no
+  effect, clipper`, `chain S5, clipper`, `engine chord S5, clipper`: in place of the limiter; a tree without it has
+  none of them), ns per sample divided by the ns of a
   fixed multiply-add of the same run (the speed of the machine out), 7 samples each. V8, not JSC: it catches
   algorithmic regressions (a hot loop that boxes doubles) the operation counts of the specs can't. A module with
   a Rust core (`dsp/`, `tmp/wasm` of the tree) runs it under the names of its cases; a tree of before stage 5 of

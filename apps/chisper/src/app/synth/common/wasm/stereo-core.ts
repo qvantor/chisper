@@ -2,11 +2,12 @@ import { FX_KINDS, FxKind, LIMITER_STAGE, MAX_PARAMS } from '../chain/chain-para
 import { CoreExports, createView } from './wasm-core';
 
 // the kinds of the units of the chain core (dsp/chain/src/units.rs): the effects in the order of FX_TYPES, then
-// the limiter
+// the limiter and the soft clip (the modes of the last stage)
 export const UNIT = {
   ...Object.fromEntries(FX_KINDS.map((kind, index) => [kind, index])),
   limiter: LIMITER_STAGE,
-} as Record<FxKind | 'limiter', number>;
+  clipper: LIMITER_STAGE + 1,
+} as Record<FxKind | 'limiter' | 'clipper', number>;
 
 // the C ABI of an effect alone in the chain core (dsp/chain): unit_new makes one of a kind (its options in the
 // buffer of unit_command, from its second value on, in the order of its keys), unit_buffers reserves a block of

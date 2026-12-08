@@ -2,14 +2,22 @@ import type { EnvelopeParams } from '../envelope/envelope-curve';
 import type { LfosState } from '../lfo/lfo-curve';
 
 // The chain (dsp/chain, in engine.wasm): everything after the voices in the node of the engine, the effects in
-// their slots, the master gain and the limiter. What the main thread, the worklet and the specs share of it: no
-// imports but types, no window or document (a worklet module imports it)
+// their slots, the master gain and the last stage (the limiter, or the soft clip in its place). What the main
+// thread, the worklet and the specs share of it: no imports but types, no window or document (a worklet module
+// imports it)
 
 // the kinds of the effects: the slot of each by its index (FX_TYPES of the preset schema, not imported: it would
-// bundle zod; a spec holds them equal), then the stage of the limiter
+// bundle zod; a spec holds them equal), then the last stage (the limiter, the soft clip: its two modes)
 export const FX_KINDS = ['distortion', 'chorus', 'delay', 'compressor', 'reverb', 'eq', 'fxfilter'] as const;
 export type FxKind = (typeof FX_KINDS)[number];
 export const LIMITER_STAGE = FX_KINDS.length;
+
+// the mode of the last stage, a setting of the machine (master-stage.ts): the limiter (clean peaks, 2.3 ms late)
+// or the soft clip (no latency, loud peaks saturate; dsp/chain/src/clipper.rs)
+export const MASTER_STAGES = ['limiter', 'clipper'] as const;
+export type MasterStage = (typeof MASTER_STAGES)[number];
+// the last stage of chain_new: none (a render at another rate runs one apart), the limiter, the soft clip
+export const STAGE_CODE = { none: 0, limiter: 1, clipper: 2 } as const;
 
 // the params of each kind in the order of its crate (dsp/<kind>/src/lib.rs, dsp/chain/src/delay.rs, eq.rs,
 // fxfilter.rs): the index of a key is its key in the core
@@ -111,6 +119,7 @@ export const CHAIN_EVENT = {
   unmute: 6,
   clear: 7,
   macros: 8,
+  masterStage: 9,
 } as const;
 
 // the targets of the routes in the core (modulation.rs): slot · KEYS + the key of a param of its effect, MIX_KEY the
@@ -193,6 +202,8 @@ export interface ChainState {
   lfos: LfosState | null;
   // the kinds whose meter is watched
   meters: number[];
+  // the mode of the last stage (absent: the limiter)
+  masterStage?: MasterStage;
 }
 
 export const neutralState = (): ChainState => ({
@@ -223,6 +234,8 @@ export interface ChainMessage {
   unmute?: true;
   // everything forgotten: the tails of the effects, the limiter (a preset switch)
   clear?: true;
+  // the mode of the last stage: its output fades out in 10 ms, the mode changes, it fades in
+  masterStage?: MasterStage;
   routes?: ChainRoute[];
   note?: ChainNote | null;
   lfos?: LfosState;
@@ -236,7 +249,7 @@ export interface ChainMessage {
 }
 
 // worklet → main thread: the meter of a kind (about 30 times a second while it is watched), the stages that
-// failed (a trap inside an effect: its slot passes its input; inside the limiter: the master is silent), the
+// failed (a trap inside an effect: its slot passes its input; inside the last stage: the master is silent), the
 // core itself failed (a trap that is in no stage: its node is silent from then on, a new one is made of the state)
 export interface ChainReport {
   meter?: [number, unknown];

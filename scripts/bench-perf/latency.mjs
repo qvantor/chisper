@@ -26,7 +26,7 @@ const noteLatency = async () => {
 // `count` notes one after another on a fresh page, held for half the interval; the held notes and the probe
 // around them
 const session = async ({ launched, origin, kase, count }) => {
-  const { context, page, call, errors } = await openPage(launched.browser, origin);
+  const { context, page, call, errors } = await openPage(launched.browser, origin, { storage: kase.storage });
   try {
     await call('apply', kase.snapshot, 60000);
     if (kase.held)

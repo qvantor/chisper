@@ -1,4 +1,6 @@
 import { wasmCore } from '../../../../test-utils/wasm';
+import { KNEE } from '../limiter/clipper-params';
+import { UNIT } from '../wasm/stereo-core';
 import {
   CHAIN_EVENT,
   CHAIN_KEYS,
@@ -18,6 +20,7 @@ import {
   MIX_KEY,
   NOTE,
   ROUTE,
+  STAGE_CODE,
   TARGET_KEYS,
 } from './chain-params';
 import type { ChainExports } from './chain-wasm';
@@ -57,6 +60,10 @@ const SIZES = [
   'macroSource',
   'macros',
   'macroQueue',
+  'event.masterStage',
+  'clipperKind',
+  'clipperCode',
+  'knee',
 ];
 // then of each kind: its kind, how many params it has, the key of its mix (-1: its slot mixes)
 const KIND = 3;
@@ -95,8 +102,11 @@ describe('the layout of the chain core', () => {
       macroSource: MACRO_SOURCE,
       macros: MACROS,
       macroQueue: MACRO_QUEUE,
+      clipperKind: UNIT.clipper,
+      clipperCode: STAGE_CODE.clipper,
+      knee: KNEE,
     });
-    expect(Object.keys(CHAIN_EVENT)).toHaveLength(9);
+    expect(Object.keys(CHAIN_EVENT)).toHaveLength(10);
     expect(LFO_KNOBS).toHaveLength(5);
   });
 

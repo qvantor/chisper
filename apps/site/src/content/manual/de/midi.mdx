@@ -185,10 +185,10 @@ Unter Android hat Chrome Web MIDI: Ein USB-MIDI-Keyboard an einem USB-C-Adapter 
 
 ## Latenz: Auto, Low und Normal
 
-<Figure name='settings' alt='Das Menü Settings von Chisper: Latency mit Auto (auf Low), Low und Normal, der Hinweis Switches to Normal if the sound crackles, und die Zahl der Aussetzer seit dem Öffnen der Seite' narrow>
+<Figure name='settings' alt='Das Menü Settings von Chisper: Latency mit Auto (auf Low), Low und Normal, der Hinweis Switches to Normal if the sound crackles, die Zahl der Aussetzer seit dem Öffnen der Seite und Master mit Limiter und Soft clip' narrow>
 
-Das Zahnrad in der Kopfzeile: die Latenz und wie viele Aussetzer der Sound seit dem Öffnen der Seite hatte.
-Darunter steht der Link zu dieser Anleitung.
+Das Zahnrad in der Kopfzeile: die Latenz, wie viele Aussetzer der Sound seit dem Öffnen der Seite hatte, und das
+Ende des Masters. Darunter steht der Link zu dieser Anleitung.
 
 </Figure>
 
@@ -207,6 +207,20 @@ Browser bei Low 128 Samples auf einmal und bei Normal 256.
   Safari, Firefox und Smartphones legen die Latenz selbst fest, und das Menü sagt *This browser sets the latency
   itself*.
 
+## Master: Limiter oder Soft clip
+
+Das Letzte, durch das der Sound nach **Master** geht, bewahrt seine Spitzen vor dem Übersteuern. **Master** im
+Zahnrad wählt, wie:
+
+- **Limiter** (Standard) macht den Sound kurz leiser, wo eine Spitze über die Grenze ginge. Die Spitzen bleiben
+  sauber, aber alles kommt 2,3 ms später: So weit hört der Limiter voraus.
+- **Soft clip** rundet stattdessen die Spitzen über −3 dBFS ab, ohne Wartezeit: Noten kommen 2,3 ms früher. Ein
+  Sound unter diesem Pegel kommt genau so heraus, wie er ist; lautere Spitzen gehen in die Sättigung, umso mehr, je
+  weiter sie darüber liegen (dreh **Master** herunter, wenn du es hörst, wo du es nicht willst).
+
+Die Wahl bleibt in diesem Browser, nicht in einem Preset, und wechselt sofort, mit einer kurzen Blende, während der
+Sound spielt.
+
 ## Fehlerbehebung
 
 ### Kein Ton
@@ -218,7 +232,8 @@ Browser bei Low 128 Samples auf einmal und bei Normal 256.
 - *Oscillators can't play: Not supported by this browser*: Dem Browser fehlt AudioWorklet, Web Workers,
   MessageChannel oder WebAssembly SIMD. Aktualisiere ihn (Safari ab 16.4) oder nimm Chrome, Edge oder Firefox.
 - *Oscillators can't play: Needs HTTPS or localhost*: Öffne [https://chisper.qvantor.org](/).
-- *Failed to load* unter den Oszillatoren oder *No sound: the master limiter failed*: Drück **Retry**. Auch ein
+- *Failed to load* unter den Oszillatoren oder *No sound: the master limiter failed* (mit **Soft clip** *the master
+  soft clip failed*): Drück **Retry**. Auch ein
   Preset, das gerade geöffnet wird, bleibt einen Moment still, bis seine Tabellen ankommen.
 
 ### Knistern und Aussetzer

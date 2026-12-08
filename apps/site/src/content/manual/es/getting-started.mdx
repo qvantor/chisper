@@ -142,9 +142,11 @@ reproduciendo: un preset con clip toca el suyo, uno sin clip toca el del piano r
    [efectos](/es/manual/efectos-reverb-delay-chorus/) (distorsión, filtro, chorus, delay, compresor, reverb y EQ, en
    el orden en que los arrastres).
 4. **Presets**: el nombre, ◀ ▶ y la flecha circular de *Init*; debajo, **Save**, **Share**, **Midi** (tu
-   [teclado MIDI](/es/manual/teclado-midi/)) y el engranaje (la latencia del sonido, este manual).
+   [teclado MIDI](/es/manual/teclado-midi/)) y el engranaje (la latencia del sonido, el final del máster, este
+   manual).
 5. **Master**: el volumen de todo, de −40 a +12 dB, con un medidor al lado. Un limitador detrás evita que los picos
-   saturen.
+   saturen; en el engranaje, **Soft clip** lo sustituye: el sonido llega 2,3 ms antes y los picos fuertes se
+   redondean (a +12 dB, mucho).
 6. **Sub**: un suboscilador para dar peso a los graves: una senoidal o una de otras cinco formas sencillas, hasta a
    cuatro octavas de la nota.
 7. **Osc 1**: el primer [oscilador wavetable](/es/manual/wavetables/). Arriba, la tabla y sus flechas; luego la
@@ -281,9 +283,10 @@ misma tecla, sin su etiqueta, junto a **Save** en la pantalla **CLIP**. La venta
   sampler que lo repite con precisión de muestra lo toca sin hueco. Su punto de loop cae en medio del sonido: un
   reproductor que hace ahí una pausa o un fundido suena con un chasquido.
 - **Level**: **As played** (por defecto) suena tan fuerte como el sonido: al volumen de **Master**, a través del
-  limitador del sintetizador. **Headroom** deja fuera el limitador (**Master** sigue contando): un sonido que lo
-  superaría se baja entero hasta que sus picos llegan a −0,5 dBTP, así que el archivo suena más bajo, pero sus picos no
-  se aplastan. Un sonido que se queda por debajo del limitador es igual con los dos.
+  limitador del sintetizador (o de su soft clip, si el engranaje tiene **Soft clip**). **Headroom** los deja fuera
+  (**Master** sigue contando): un sonido cuyos picos pasarían de −0,5 dBTP se baja entero hasta que llegan ahí, así
+  que el archivo suena más bajo, pero sus picos no se aplastan. Un sonido que el limitador no toca (o el soft clip:
+  por debajo de −3 dBFS) es igual con los dos.
 
 La ventana guarda tus elecciones en el navegador: la siguiente exportación empieza con ellas.
 

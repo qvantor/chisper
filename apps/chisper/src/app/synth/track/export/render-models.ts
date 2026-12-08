@@ -8,6 +8,7 @@ import { oscillator } from '../../common/modules/oscillator';
 import { sub } from '../../common/modules/sub';
 import { synth } from '../../common/modules/synth';
 import type { SoundCore } from '../../common/modules/synth-core';
+import type { MasterStage } from '../../common/chain/chain-params';
 import { transport } from '../../common/modules/transport';
 import type { UnisonShape } from '../../common/wavetable/voice-options';
 import { filter } from '../../filter/modules/filter';
@@ -28,6 +29,8 @@ export interface RenderSound {
   oscillators: [RenderOscillator, RenderOscillator];
   noise: NoiseSample | null;
   masterGain: number;
+  // the last stage of the master: the limiter, or the soft clip in its place (Settings)
+  masterStage: MasterStage;
 }
 
 // (a load the render never makes: its tables are the page's)

@@ -16,7 +16,7 @@ export const FEATURES = [
   'A filter in every voice, 30 types: ladder, low and high pass of 6 to 24 dB, band, peak, notch, EQ; Drive and Comp',
   'Three envelopes, four LFOs and velocity routed to any knob',
   'Tempo sync and MIDI Clock',
-  'Distortion, a filter effect, chorus, delay, a compressor, reverb and a two-band EQ in any order, a master limiter',
+  'Distortion, a filter effect, chorus, delay, a compressor, reverb and a two-band EQ in any order, a master limiter or soft clip',
   'MIDI keyboards, pitch bend, the computer keyboard and an on-screen piano',
   'Poly and mono, legato and portamento',
   'Piano roll: a looped clip of up to 32 bars, recorded from MIDI or the keyboard, quantize and velocity, MIDI file import and export, clips shared by link',

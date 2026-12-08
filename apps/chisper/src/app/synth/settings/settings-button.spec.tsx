@@ -9,11 +9,13 @@ import { SettingsButton } from './settings-button';
 const mockDropouts = new BehaviorSubject<number | null>(null);
 const mockDropoutWarning = new BehaviorSubject(false);
 const mockDismissDropoutWarning = jest.fn(() => mockDropoutWarning.next(false));
+const mockMasterStage = new BehaviorSubject<'limiter' | 'clipper'>('limiter');
+const mockSetMasterStage = jest.fn((stage: 'limiter' | 'clipper') => mockMasterStage.next(stage));
 
 jest.mock('../common/modules', () => ({
   useSynthCore: () => [
-    { $dropouts: mockDropouts, $dropoutWarning: mockDropoutWarning },
-    { dismissDropoutWarning: mockDismissDropoutWarning },
+    { $dropouts: mockDropouts, $dropoutWarning: mockDropoutWarning, $masterStage: mockMasterStage },
+    { dismissDropoutWarning: mockDismissDropoutWarning, setMasterStage: mockSetMasterStage },
   ],
 }));
 
@@ -32,6 +34,7 @@ const open = async () => {
 beforeEach(() => {
   mockDropouts.next(null);
   mockDropoutWarning.next(false);
+  mockMasterStage.next('limiter');
 });
 
 describe('SettingsButton', () => {
@@ -147,6 +150,27 @@ describe('SettingsButton', () => {
     act(() => mockDropouts.next(2));
     expect(count.lastElementChild).toHaveTextContent(/^2$/);
     expect(count.lastElementChild?.classList.contains('some')).toBe(true);
+  });
+
+  it('chooses the last stage of the master on its keys, in every browser: what each sounds like under them', async () => {
+    await open();
+    const keys = screen.getByRole('radiogroup', { name: 'Master' }).children;
+    expect(Array.from(keys, (key) => key.textContent)).toEqual(['Limiter', 'Soft clip']);
+    expect(screen.getByRole('radio', { name: 'Limiter' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('Clean peaks, 2.3 ms later.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Soft clip' }));
+    expect(mockSetMasterStage).toHaveBeenCalledWith('clipper');
+    expect(screen.getByRole('radio', { name: 'Soft clip' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('2.3 ms sooner, loud peaks saturate.')).toBeInTheDocument();
+    // (at once: no reload)
+    expect(reloadPage).not.toHaveBeenCalled();
+  });
+
+  it('chooses it where site data is blocked too (until the reload)', async () => {
+    blockStorage('localStorage');
+    await open();
+    expect(screen.getByRole('radiogroup', { name: 'Master' })).toBeInTheDocument();
   });
 
   // the toast the warning shows (react-hot-toast is mocked: its content rendered by the spec)

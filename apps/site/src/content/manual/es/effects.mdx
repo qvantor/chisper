@@ -12,7 +12,7 @@ Chisper tiene siete efectos: **Distortion**, **Filter**, **Chorus**, **Delay**, 
 Procesan el sonido entero, una vez mezcladas todas las notas, uno tras otro en una cadena de efectos que puedes
 reordenar. Cada efecto tiene su propio **Mix** y sus presets, y cualquier perilla se puede modular con una envolvente,
 un LFO, un macro o la velocidad. Después del último efecto vienen **Master** y un limitador que evita que los picos
-saturen.
+saturen (o un soft clip, que se elige en los [ajustes](/es/manual/teclado-midi/)).
 
 Un preset guarda la cadena entera: qué efectos hay en ella, su orden y cada perilla. Los efectos convierten la señal
 seca del oscilador en un sonido terminado: la aspereza de un bajo, la anchura de un pad, los ecos y el espacio
@@ -323,12 +323,13 @@ Presets: *Low Cut*, *Air*, *Mid Scoop*, *Telephone*.
 - Un clip exportado como WAV incluye los efectos; **Clip + tail** conserva los ecos y la reverb después de la última
   nota ([Primeros pasos](/es/manual/primeros-pasos/)).
 - **Master** (en la cabecera, de −40 a +12 dB) va después de todos los efectos, seguido de un limitador que evita que
-  los picos saturen.
+  los picos saturen, o del soft clip que el engranaje puede poner en su lugar.
 
 <Tip>
 
-Una distorsión fuerte o *OTT* pueden llegar al limitador. Baja el **Level** del efecto en vez de **Master**: un preset
-guarda **Level**, pero no **Master**, así que el sonido se queda por debajo del limitador para cualquiera que lo abra.
+Una distorsión fuerte o *OTT* pueden llegar al limitador (o al soft clip). Baja el **Level** del efecto en vez de
+**Master**: un preset guarda **Level**, pero no **Master**, así que el sonido se queda por debajo del limitador para
+cualquiera que lo abra.
 
 </Tip>
 

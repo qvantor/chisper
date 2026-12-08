@@ -49,11 +49,13 @@ const hook =
   (name, ...args) =>
     page.evaluate(callHook, [name, args]);
 
-// a page of the app at the start of a run: the hook there, the audio running (a click: a user gesture), ready
+// a page of the app at the start of a run: the hook there, the audio running (a click: a user gesture), ready;
+// `storage`: what its localStorage holds before the app starts (a setting of the machine: the last stage of the
+// master; JSON values, as the app writes them; a tree without that setting ignores it)
 export const openPage = async (
   browser,
   origin,
-  { rate = SCENE_RATE, viewport = { width: 1440, height: 900 } } = {}
+  { rate = SCENE_RATE, viewport = { width: 1440, height: 900 }, storage = {} } = {}
 ) => {
   const context = await browser.newContext({ viewport });
   await context.route('**/*', (route) => {
@@ -82,6 +84,10 @@ export const openPage = async (
       }
     };
   }, forced);
+  if (Object.keys(storage).length > 0)
+    await context.addInitScript((entries) => {
+      Object.entries(entries).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
+    }, storage);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

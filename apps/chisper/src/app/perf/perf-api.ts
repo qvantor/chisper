@@ -292,7 +292,8 @@ export const createPerfApi = (models: PerfModels) => {
       [models.osc1[0], models.osc2[0]],
       models.noise[0],
       clip.bpm,
-      core.$masterGain.value
+      core.$masterGain.value,
+      core.$masterStage.value
     );
     const buffer = await (await render(sound, clip, options)).arrayBuffer();
     const ms = performance.now() - started;

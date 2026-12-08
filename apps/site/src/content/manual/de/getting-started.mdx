@@ -140,9 +140,11 @@ die Pfeile weiter: Ein Preset mit Clip spielt seinen eigenen, eines ohne den Cli
    [Effekten](/de/anleitung/effekte-reverb-delay-chorus/) um (Distortion, Filter, Chorus, Delay, Kompressor, Reverb
    und EQ, in der Reihenfolge, in die du sie ziehst).
 4. **Presets**: der Name, ◀ ▶ und der Kreispfeil von *Init*; darunter **Save**, **Share**, **Midi** (dein
-   [MIDI-Keyboard](/de/anleitung/midi-keyboard/)) und das Zahnrad (die Latenz des Sounds, diese Anleitung).
+   [MIDI-Keyboard](/de/anleitung/midi-keyboard/)) und das Zahnrad (die Latenz des Sounds, das Ende des Masters, diese
+   Anleitung).
 5. **Master**: die Lautstärke von allem, −40 bis +12 dB, mit einer Pegelanzeige daneben. Ein Limiter dahinter
-   bewahrt die Spitzen vor dem Übersteuern.
+   bewahrt die Spitzen vor dem Übersteuern; im Zahnrad tritt **Soft clip** an seine Stelle: Der Sound kommt 2,3 ms
+   früher, und laute Spitzen gehen in die Sättigung (bei +12 dB stark).
 6. **Sub**: ein Sub-Oszillator für Gewicht im Bass: ein Sinus oder eine von fünf anderen einfachen Formen, bis zu
    vier Oktaven von der Note entfernt.
 7. **Osc 1**: der erste [Wavetable-Oszillator](/de/anleitung/wavetables/). Oben die Tabelle mit ihren Pfeilen, die
@@ -279,9 +281,10 @@ liegt dieselbe Taste ohne Beschriftung neben **Save** auf dem Bildschirm **CLIP*
   eine DAW oder ein Sampler, der ihn samplegenau loopt, ihn ohne Lücke spielt. Sein Loop-Punkt liegt mitten im Klang:
   Ein Player, der dort pausiert oder ausblendet, knackst.
 - **Level**: **As played** (Standard) ist so laut, wie der Sound spielt: mit der Lautstärke von **Master**, durch den
-  Limiter des Synthesizers. **Headroom** lässt den Limiter weg (**Master** zählt weiter): Ein Sound, der über ihn ginge,
-  wird als Ganzes leiser gemacht, bis seine Spitzen bei −0,5 dBTP liegen; die Datei ist leiser, ihre Spitzen werden aber
-  nicht gestaucht. Ein Sound, der unter dem Limiter bleibt, ist mit beiden gleich.
+  Limiter des Synthesizers (oder seinen Soft Clip, wenn im Zahnrad **Soft clip** gewählt ist). **Headroom** lässt
+  beide weg (**Master** zählt weiter): Ein Sound, dessen Spitzen über −0,5 dBTP gingen, wird als Ganzes leiser
+  gemacht, bis sie dort liegen; die Datei ist leiser, ihre Spitzen werden aber nicht gestaucht. Ein Sound, den der
+  Limiter nicht anfasst (oder der Soft Clip: unter −3 dBFS), ist mit beiden gleich.
 
 Der Dialog merkt sich deine Auswahl im Browser: Der nächste Export beginnt damit.
 

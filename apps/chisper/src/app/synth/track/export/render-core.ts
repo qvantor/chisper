@@ -1,4 +1,5 @@
 import { createChain } from '../../common/chain/chain';
+import type { MasterStage } from '../../common/chain/chain-params';
 import { createRenderClock } from '../../common/clock/render-clock';
 import { createDirectEngine, DirectEngineOptions } from '../../common/engine/direct-engine';
 import type { EngineExports } from '../../common/engine/engine-wasm';
@@ -13,6 +14,8 @@ export interface RenderCoreOptions extends DirectEngineOptions {
   wavetables?: WavetableEngineDependencies;
   // the master gain (the Master of the page: over 1 it drives the limiter; by default 1)
   masterGain?: number;
+  // its last stage (the limiter by default; the soft clip in its place)
+  masterStage?: MasterStage;
 }
 
 // The core of a render of the track, in place of the synth core for a copy of the models of the sound: the clock
@@ -23,12 +26,15 @@ export const createRenderCore = ({
   sampleRate,
   wavetables: dependencies,
   masterGain = 1,
+  masterStage = 'limiter',
   ...options
 }: RenderCoreOptions) => {
   const time = createRenderClock(sampleRate);
   const engine = createDirectEngine(exports, sampleRate, options);
   const chain = createChain(time.clock, engine);
   chain.setMasterGain(masterGain);
+  // (in the state before the node is made: it starts in that mode)
+  chain.setMasterStage(masterStage);
   const wavetables = createWavetableEngine(engine, dependencies);
   return {
     // (the core of the models: SoundCore)

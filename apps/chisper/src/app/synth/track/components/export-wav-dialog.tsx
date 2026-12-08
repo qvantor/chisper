@@ -31,6 +31,8 @@ import { SynthCoreContext } from '../../common/modules/synth-core';
 import { TransportContext, type TempoSource } from '../../common/modules/transport';
 import { wavBytes, type WavFormat } from '../../services/wav-writer';
 import type { WavetableStatus } from '../../common/wavetable/wavetable-engine';
+import type { MasterStage } from '../../common/chain/chain-params';
+import { STAGE_NAMES } from '../../common/master/master-stage';
 import { pageSound, soundLoading } from '../export/page-sound';
 import type { ClipLevel, ClipSpan } from '../export/render-clip';
 import { bpmLabel, wavTagChunks, type WavTags } from '../export/wav-tags';
@@ -103,9 +105,10 @@ const LEVELS: Choice<ClipLevel>[] = [
   { value: 'played', label: iconKey(LimitedIcon, 'As played') },
   { value: 'headroom', label: iconKey(HeadroomIcon, 'Headroom') },
 ];
-const LEVEL_NOTES: Record<ClipLevel, string> = {
-  played: 'Through the limiter, as loud as it plays.',
-  headroom: 'No limiter: turned down as a whole if too loud.',
+// (`stage`: the last stage of the master the page plays through, Settings)
+const LEVEL_NOTES: Record<ClipLevel, (stage: string) => string> = {
+  played: (stage) => `Through the ${stage}, as loud as it plays.`,
+  headroom: (stage) => `No ${stage}: turned down as a whole if too loud.`,
 };
 
 // the choices by default: the format of a CD (16 bits at 44.1 kHz, what any player takes), the clip alone (its loop
@@ -346,8 +349,9 @@ const useTempoNow = ({ $bpm, $tempo, $source }: PageTempo) => {
 interface PageModels extends PageTempo {
   oscillators: [OscillatorModel, OscillatorModel];
   noise: NoiseModel;
-  // the Master of the page
+  // the Master of the page and its last stage
   $masterGain: BehaviorSubject<number>;
+  $masterStage: BehaviorSubject<MasterStage>;
 }
 
 // the file an export saves as it is now (the clip, the preset, the tempo, the choices): its name, the length of the
@@ -416,10 +420,12 @@ export const ExportWavDialog = ({
   $tempo,
   $source,
   $masterGain,
+  $masterStage,
 }: Props) => {
   const [{ $clip }, { stop }] = useTrack();
   const presets = React.useContext(PresetsContext);
   const [options, setOptions] = React.useState<Options>(readOptions);
+  const masterStage = useBehaviorSubject($masterStage);
   const [progress, setProgress] = React.useState<number | null>(null);
   // the controller of the render of now (a cancelled one is none: it ends on its own, telling nothing)
   const abort = React.useRef<AbortController | null>(null);
@@ -451,7 +457,7 @@ export const ExportWavDialog = ({
     const tags = wavTagsOf(clip, preset, dirty);
     // the sound of the click, as its name and its tags (a preset applied while the chunk of the render loads is not
     // in it: its knobs on the tables of the one before)
-    const sound = pageSound(oscillators, noise, bpm, $masterGain.value);
+    const sound = pageSound(oscillators, noise, bpm, $masterGain.value, $masterStage.value);
     let shown = 0;
     try {
       const { exportWav } = await import('../export');
@@ -545,7 +551,7 @@ export const ExportWavDialog = ({
         <PopoverGroup>
           <GroupLabel>Level</GroupLabel>
           <RowKeys>{keys('Level', 'level', LEVELS)}</RowKeys>
-          <PopoverNote>{LEVEL_NOTES[options.level]}</PopoverNote>
+          <PopoverNote>{LEVEL_NOTES[options.level](STAGE_NAMES[masterStage])}</PopoverNote>
         </PopoverGroup>
       </Panel>
       <Bar>
@@ -626,6 +632,7 @@ export const ExportWav = ({ compact = false }: { compact?: boolean }) => {
       $tempo={transport[0].$tempo}
       $source={transport[0].$source}
       $masterGain={synthCore[0].$masterGain}
+      $masterStage={synthCore[0].$masterStage}
       $status={synthCore[0].wavetables.$status}
     />
   );

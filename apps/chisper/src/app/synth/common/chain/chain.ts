@@ -12,13 +12,14 @@ import {
   FX_KINDS,
   isLfoSource,
   LIMITER_STAGE,
+  MasterStage,
   neutralState,
 } from './chain-params';
 
 // The chain on the main thread: what the knobs tell the half of the engine node after the voices (engine.worklet.ts:
-// the effects in their slots, the master gain, the limiter) → output. Until the node exists, or when the browser
-// has no AudioWorklet or no wasm SIMD or the module failed, the master is silent (no fallback: nothing plays
-// unlimited) and `$status` tells why; retry() loads a failed module again.
+// the effects in their slots, the master gain, the last stage: the limiter or the soft clip) → output. Until the
+// node exists, or when the browser has no AudioWorklet or no wasm SIMD or the module failed, the master is silent
+// (no fallback: nothing plays unlimited) and `$status` tells why; retry() loads a failed module again.
 //
 // Everything is told to the node in messages (no AudioParam): the chain keeps the whole state here and the node is
 // made with it (its options), so a node made later, or again, plays what the knobs say. A stage that failed in the
@@ -27,14 +28,14 @@ import {
 // trapped is never freed (a free could trap again), so a stage is made again MAX_REMAKES times at most, as a node
 // whose core trapped is (engine-host.ts)
 
-// the name of a stage in the reports (analytics.ts): its effect, the limiter
-const stageName = (stage: number) => FX_KINDS[stage] ?? 'limiter';
-
 // `host`: the node it plays in (that of the synth core, or the engine of a render: the voices play in it too, and it
 // is the core's to destroy)
 export const createChain = (clock: Pick<SynthClock, 'currentTime'>, host: EngineHost) => {
   const $status = new BehaviorSubject<FxStatus>('loading');
   const state: ChainState = neutralState();
+  const masterStage = () => state.masterStage ?? 'limiter';
+  // the name of a stage in the reports (analytics.ts): its effect, the last stage by its mode
+  const stageName = (stage: number) => FX_KINDS[stage] ?? masterStage();
   // the stages that failed in the core (bits), the status of each stage: that of the module unless it failed
   let failed = 0;
   // the failed stages a retry is making again (bits): 'loading' until the node tells what came of it
@@ -148,6 +149,13 @@ export const createChain = (clock: Pick<SynthClock, 'currentTime'>, host: Engine
     setMasterGain: (gain: number) => {
       state.masterGain = gain;
       post({ masterGain: gain });
+    },
+    // the mode of the last stage: the node fades its output out and in around the change (a node made later is
+    // made in it)
+    setMasterStage: (stage: MasterStage) => {
+      if (masterStage() === stage) return;
+      state.masterStage = stage;
+      post({ masterStage: stage });
     },
     // the output (after the effects, before the limiter) fades out in `seconds` from now (the time of the
     // context goes with it: the fade ends then, however late the node takes the message), opens again at once
