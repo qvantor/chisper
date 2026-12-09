@@ -20,6 +20,14 @@ import {
   EnvelopeTimeStage,
   ModSource,
   nearestDivision,
+  NOTE_DEFAULTS,
+  NOTE_DIAGONAL,
+  noteKnobsOf,
+  NoteKnobs,
+  NotePoint,
+  notePointsOf,
+  noteSection,
+  NoteSection,
   quartersOf,
   VELOCITY_DEFAULTS,
   VelocityKnob,
@@ -54,8 +62,12 @@ export type VelocityKnobs = Record<VelocityKnob, number>;
 
 const isEnvelope = (id: ModSource): id is EnvelopeId => (ENVELOPES as readonly string[]).includes(id);
 
-// the snapshot of the model, env: { e1, e2, e3, vel }
-type EnvSnap = Record<string, EnvelopeKnobs | VelocityKnobs>;
+// the snapshot of the model, env: { e1, e2, e3, vel, note? }
+type EnvSnap = Record<string, EnvelopeKnobs | VelocityKnobs | NoteSection>;
+
+// the tabs of the section of the velocity: VELO and NOTE
+export type VelocityTab = 'velo' | 'note';
+const isVelocityTab = (id: ModSource): id is VelocityTab => id === 'velo' || id === 'note';
 
 const isDivision = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) >= 0 && (value as number) <= DIVISION_MAX;
@@ -103,18 +115,23 @@ const velocityFrom = (snap?: Partial<Record<VelocityKnob, unknown>> | null): Vel
 // the envelopes ENV 1–3: ENV 1 is the volume of every note, each of them modulates the knobs it is assigned
 // to. A note reads them when it is pressed (an edit changes the next notes; in BPM a new tempo too). The curves
 // of their stages are dragged on the chart, ENVELOPE_CURVES by default. With them the velocity of a note (VELO, a
-// source of the routes, and its share of the volume), read when it is pressed too
+// source of the routes, and its share of the volume), read when it is pressed too; and NOTE, the key of a note
+// through a curve of points (a source of the routes after the macros), with its Legato (Portamento Time): it glides
+// with the pitch
 export const envelopes = ({ transport: [{ $tempo }] }: Deps) =>
   rxModel(() => {
     const $envelopes = new ObjectBS<Envelopes>(envelopesFrom({}));
     const $velocity = new ObjectBS<VelocityKnobs>(velocityFrom());
-    // the selected tab (an envelope, the velocity or an LFO), the knobs show its routes, and the envelope the ENV
-    // section shows: the last one selected. The state of the UI, not in the preset
+    const $note = new ObjectBS<NoteKnobs>(NOTE_DEFAULTS);
+    // the selected tab (an envelope, the velocity, NOTE or an LFO), the knobs show its routes, the envelope the ENV
+    // section shows and the tab the section of the velocity shows: the last ones selected. The state of the UI, not
+    // in the preset
     const $selected = new BehaviorSubject<ModSource>(ENVELOPES[0]);
     const $envelope = new BehaviorSubject<EnvelopeId>(ENVELOPES[0]);
-    return { $envelopes, $velocity, $selected, $envelope };
+    const $velocityTab = new BehaviorSubject<VelocityTab>('velo');
+    return { $envelopes, $velocity, $note, $selected, $envelope, $velocityTab };
   })
-    .actions(({ $envelopes, $velocity, $selected, $envelope }) => {
+    .actions(({ $envelopes, $velocity, $note, $selected, $envelope, $velocityTab }) => {
       // an edit of an envelope by the user (ENV 2 or 3 counted: ENV 1, the amplitude, is every patch's)
       const put = (id: EnvelopeId, envelope: EnvelopeKnobs) => {
         if (id !== ENVELOPES[0]) featureUsed('env', id);
@@ -166,23 +183,46 @@ export const envelopes = ({ transport: [{ $tempo }] }: Deps) =>
         },
         setVelocity: (knob: VelocityKnob, value: number) =>
           $velocity.next({ ...$velocity.value, [knob]: value }),
+        // the points of the curve of NOTE (an edit of the chart: x, level, the curve of the segment after each; the
+        // curves on their grid, the ends at x 0 and 1)
+        setNotePoints: (points: readonly NotePoint[]) => {
+          const valid = notePointsOf(points);
+          if (!valid) return;
+          featureUsed('env', 'note');
+          $note.next({ ...$note.value, points: valid });
+        },
+        // Legato (Portamento Time) of NOTE: on, it glides as the pitch does (off: a use)
+        setNoteLegato: (legato: boolean) => {
+          if (!legato) featureUsed('env', 'note');
+          $note.next({ ...$note.value, legato });
+        },
+        // Init Graph: the diagonal again (Legato stays)
+        initNoteGraph: () => $note.next({ ...$note.value, points: NOTE_DIAGONAL }),
         select: (id: ModSource) => {
           $selected.next(id);
           if (isEnvelope(id)) $envelope.next(id);
+          if (isVelocityTab(id)) $velocityTab.next(id);
         },
       };
     })
     .plugins(
       urlSnapshotPlugin({
-        // env: { e1, e2, e3, vel }, each envelope { attack, hold, decay, sustain, release, curves: { attack,
-        // decay, release }, bpm, divs: { attack, hold, decay, release } }, vel { amp, k }
-        modelToSnap: ({ $envelopes, $velocity }): EnvSnap => ({
-          ...Object.fromEntries(ENVELOPES.map((id) => [ENVELOPE_KEYS[id], $envelopes.value[id]])),
-          vel: $velocity.value,
-        }),
-        applySnap: (snap, { $envelopes, $velocity }) => {
+        // env: { e1, e2, e3, vel, note? }, each envelope { attack, hold, decay, sustain, release, curves: { attack,
+        // decay, release }, bpm, divs: { attack, hold, decay, release } }, vel { amp, k }, note { points?, legato? }
+        // without its defaults (none at all: no section, the hashes of before)
+        modelToSnap: ({ $envelopes, $velocity, $note }): EnvSnap => {
+          const note = noteSection($note.value);
+          return {
+            ...Object.fromEntries(ENVELOPES.map((id) => [ENVELOPE_KEYS[id], $envelopes.value[id]])),
+            vel: $velocity.value,
+            ...(note && { note }),
+          };
+        },
+        applySnap: (snap, { $envelopes, $velocity, $note }) => {
           $envelopes.next(envelopesFrom(snap));
           $velocity.next(velocityFrom(snap['vel'] as Partial<VelocityKnobs> | null | undefined));
+          // (a url snapshot skips presetDataSchema: what isn't a curve of NOTE is its default)
+          $note.next(noteKnobsOf(snap['note']));
         },
       })
     );

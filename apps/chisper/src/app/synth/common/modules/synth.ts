@@ -6,6 +6,7 @@ import {
   Observable,
   pairwise,
   skip,
+  skipWhile,
   startWith,
   Subject,
   throttleTime,
@@ -16,11 +17,12 @@ import { PrimitiveBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
 import {
   ENVELOPE_TIME_STAGES,
   ENVELOPES,
+  isNoteDiagonal,
   MOD_SOURCES,
   PITCH_BEND_DEFAULT,
   PITCH_BEND_MAX,
 } from '@chisper/preset-schema';
-import { getFq, noteToString } from '../../services';
+import { getFq, noteToMidi, noteToString } from '../../services';
 import { urlSnapshotPlugin } from '../../../app';
 import { featureUsed } from '../../../common/services/analytics';
 import type {
@@ -28,6 +30,7 @@ import type {
   VoiceFilterOptions,
   VoiceModuleKnobs,
   VoiceNoiseOptions,
+  VoiceNote,
   VoiceOscOptions,
   VoiceRoute,
   VoiceStartedMessage,
@@ -37,7 +40,9 @@ import type {
 import { KILL_FADE } from '../wavetable/voice-options';
 import type { ParamAutomation, VoiceHandle, WavetableEngine } from '../wavetable/wavetable-engine';
 import { after, SynthClock } from '../clock/synth-clock';
+import { NOTE_SOURCE } from '../chain/chain-params';
 import { attackRise, EnvelopeParams, envelopeValue } from '../envelope/envelope-curve';
+import { noteCurveLevel, noteX } from '../envelope/note-curve';
 import { velocityAmp, velocityLevel, velocityShare } from '../envelope/velocity';
 import {
   filterTargetScale,
@@ -63,7 +68,7 @@ import {
   VoiceParam,
 } from '../wavetable/wavetable-osc-params';
 import { noteLfosOf } from '../../modulation/note-lfos';
-import { Glide, glideFrom, glideValue, scheduleGlide, steady } from './glide';
+import { Glide, glideFrom, glideLinear, glideShare, glideValue, scheduleGlide, steady } from './glide';
 import {
   DEFAULT_VELOCITY,
   InputControllerModule,
@@ -424,6 +429,10 @@ interface VoiceConfig {
   pitch: Glide;
   // its velocity
   velocity: NoteVelocity;
+  // NOTE: x of its key (with portamento and Legato of NOTE a glide to it as the pitch, from the x of the note before)
+  // and its level (the curve of NOTE at its x)
+  noteX: Glide;
+  noteLevel: number;
   // its envelopes (its own, in legato those of its phrase)
   phrase: Phrase;
   // the routes of the modulation (to its params: voiceRoutes) and the filter (null: off)
@@ -449,6 +458,16 @@ interface CreatedVoice {
   routes: VoiceRoute[];
 }
 
+// a voice is told a new NOTE only while a route of its reads it
+const readsNote = (routes: VoiceRoute[]) => routes.some(({ source }) => source === NOTE_SOURCE);
+
+// the NOTE of a voice at `x` (a glide of its x: from its start, the pitch glides alike), its level that of x
+const voiceNote = (x: Glide, level: number): VoiceNote => ({
+  x: x.to,
+  level,
+  ...(x.seconds > 0 && { glide: { from: x.from, seconds: x.seconds } }),
+});
+
 // the voice of a note in the engine node: both oscillators (off: not active when it was pressed) with their
 // unison voices and its envelopes (ENV 1 is its volume); the knobs are the base of its params (oscillator
 // $params), the unison and its shape, the phases, on/off and the envelopes are read now
@@ -461,6 +480,8 @@ const createVoiceHandle = ({
   sub: subSource,
   pitch,
   velocity: { level, amp },
+  noteX: x,
+  noteLevel,
   phrase: { id: phrase, envelopes, start: envStart },
   routes: modRoutes,
   filter,
@@ -496,6 +517,7 @@ const createVoiceHandle = ({
       routes,
       filter,
       velocity: { level, amp },
+      note: voiceNote(x, noteLevel),
       ...(mono && { mono: true }),
     },
     values
@@ -545,6 +567,12 @@ class Voice {
   private heldAt = -Infinity;
   // the velocity it plays: of its note, in mono of the last note it took over
   velocity: NoteVelocity;
+  // its NOTE: x of the key it plays (a glide to it, as its pitch) and its level; whether a route of its reads it, and
+  // what its voice wasn't told meanwhile (notes took it over while none did: staleNote, told once a route reads it)
+  noteX: Glide;
+  noteLevel: number;
+  readsNote: boolean;
+  staleNotes: { note: VoiceNote; time: number }[] = [];
 
   // from createVoiceHandle, the voicing makes a voice only for a handle
   constructor(config: VoiceConfig, { handle, sources, routes }: CreatedVoice) {
@@ -560,7 +588,10 @@ class Voice {
     this.sources = sources;
     this.keys = sourceKeys(config);
     this.velocity = config.velocity;
+    this.noteX = config.noteX;
+    this.noteLevel = config.noteLevel;
     this.routes = JSON.stringify(routes);
+    this.readsNote = readsNote(routes);
     handle.onStarted = (started, scheduled) => {
       if (__PERF__) config.onStarted?.({ started, scheduled });
       if (started > scheduled) this.startLate(started / config.clock.sampleRate);
@@ -638,6 +669,20 @@ class Voice {
   // its frequency at `time` (seconds of the context): where a glide is by then, its note once there
   pitchAt(time: number) {
     return glideValue(this.pitch, time);
+  }
+
+  // x of its NOTE at `time`: where a glide is by then (as its pitch), its key once there
+  noteXAt(time: number) {
+    return glideLinear(this.noteX, time);
+  }
+
+  // a NOTE from `time` its voice isn't told (no route reads it): kept until one does, as its voice keeps those sent
+  // (one replaces those from its time on); of those whose time has come by `now` the last one alone (a note of the
+  // track sent ahead: those after it wait, each for its time)
+  staleNote(note: VoiceNote, time: number, now: number) {
+    const kept = this.staleNotes.filter((stale) => stale.time < time);
+    const due = kept.filter((stale) => stale.time <= now);
+    this.staleNotes = [...due.slice(-1), ...kept.slice(due.length), { note, time }];
   }
 
   // mono: a new note on the voice starts its envelopes again (out of legato, or from its release), at its time
@@ -744,6 +789,7 @@ class Voice {
     const json = JSON.stringify(next);
     if (json === this.routes) return null;
     this.routes = json;
+    this.readsNote = readsNote(next);
     return { routes: next, json };
   };
 
@@ -761,6 +807,7 @@ interface VoicingContext {
   setRoutes: WavetableEngine['setRoutes'];
   setFilter: WavetableEngine['setFilter'];
   setVelocity: WavetableEngine['setVelocity'];
+  setNote: WavetableEngine['setNote'];
   // the knobs of a module of playing voices changed (those no param carries: the noise's, the sub's)
   setKnobs: WavetableEngine['setKnobs'];
   // the wavetable oscillator can play (its module is ready)
@@ -776,6 +823,8 @@ interface VoicingContext {
   // the tempo now (the envelopes in BPM)
   tempo: () => number;
   $velocity: EnvelopesModule[0]['$velocity'];
+  // the curve of NOTE and its Legato (Portamento Time)
+  $note: EnvelopesModule[0]['$note'];
   $routes: ModulationModule[0]['$routes'];
   // the filter the notes play now (null: off)
   voiceFilter: () => VoiceFilterOptions | null;
@@ -794,14 +843,16 @@ interface VoicingContext {
 // (TRACK_LEAD ahead) wait in the synth, each until its time (sendFx)
 const FX_EARLY = 0.005;
 
-// the fx follow the same note: its envelopes from the same start, released at the same time, the same velocity
+// the fx follow the same note: its envelopes from the same start, released at the same time, the same velocity and
+// NOTE
 const sameFxNote = (a: FxNote | null, b: FxNote) =>
   a?.envelopes === b.envelopes &&
   a.start === b.start &&
   a.release === b.release &&
   a.from === b.from &&
   a.velo === b.velo &&
-  a.velocity === b.velocity;
+  a.velocity === b.velocity &&
+  a.note === b.note;
 
 class Voicing {
   private config: VoicingContext;
@@ -842,11 +893,28 @@ class Voicing {
   private velocityOf = (key: string) =>
     noteVelocity(this.velocities.get(key) ?? DEFAULT_VELOCITY, this.config.$velocity.value);
 
+  // NOTE of a note at the curve now: x of its key and its level
+  private noteOf = (note: Note) => {
+    const x = noteX(noteToMidi(note));
+    return { x, level: noteCurveLevel(this.config.$note.value.points, x) };
+  };
+
+  // x of the NOTE of every voice that sounds at `time` (the dots of the chart)
+  noteXs = (time: number) =>
+    [...this.sounding].filter((voice) => voice.scheduled <= time).map((voice) => voice.noteXAt(time));
+
   // the voice of a note (held under `key`) from `at` (seconds of the context: a note of the track; none: now),
   // null if the oscillator isn't ready (a note played meanwhile is not played later); with portamento it glides
-  // from `from` (Hz: the note of the last key held, in mono where its voice is). In mono a note starts a phrase
-  // of its own: its voice takes the next notes over, no other voice joins it
-  private getVoice = (note: Note, key: string, from: number | undefined, at?: number): Voice | null => {
+  // from `from` (Hz: the note of the last key held, in mono where its voice is), its NOTE with Legato of NOTE from
+  // `fromX` (x of that note, in mono where the voice is). In mono a note starts a phrase of its own: its voice takes
+  // the next notes over, no other voice joins it
+  private getVoice = (
+    note: Note,
+    key: string,
+    from: number | undefined,
+    fromX: number | undefined,
+    at?: number
+  ): Voice | null => {
     const { clock, createVoice, $legato, $portamento, $envelopes, $routes, oscillators, noise, sub } =
       this.config;
     const { voiceFilter, lfoRanges, tempo, $voiceStarts, $maxVoices } = this.config;
@@ -861,6 +929,8 @@ class Voicing {
     const mono = $maxVoices.value === 1;
     const phrase = $legato.value && !mono ? (this.phrase ??= own) : own;
     const frequency = getFq(note);
+    const glides = from !== undefined && $portamento.value > 0;
+    const { x, level: noteLevel } = this.noteOf(note);
 
     const voiceConfig: VoiceConfig = {
       clock,
@@ -872,11 +942,15 @@ class Voicing {
       oscillators,
       noise,
       sub,
-      pitch:
-        from !== undefined && $portamento.value > 0
-          ? { from, to: frequency, start: now, seconds: $portamento.value / 1000 }
-          : steady(frequency, now),
+      pitch: glides
+        ? { from, to: frequency, start: now, seconds: $portamento.value / 1000 }
+        : steady(frequency, now),
       velocity: this.velocityOf(key),
+      noteX:
+        glides && fromX !== undefined && this.config.$note.value.legato
+          ? { from: fromX, to: x, start: now, seconds: $portamento.value / 1000 }
+          : steady(x, now),
+      noteLevel,
       phrase,
       routes: $routes.value,
       filter: voiceFilter(),
@@ -921,6 +995,7 @@ class Voicing {
         from,
         velo,
         velocity,
+        note: this.last.noteLevel,
       };
       // a note of the phrase, or a late voice that didn't move its start, changes nothing; a note that started
       // the envelopes again does (also at the same time), a note of another velocity too
@@ -1029,6 +1104,7 @@ class Voicing {
     const now = timeOf(this.config.clock, at);
     const max = this.config.$maxVoices.value;
     const from = last && (max === 1 ? last.pitchAt(now) : getFq(last.note));
+    const fromX = last && (max === 1 ? last.noteXAt(now) : noteX(noteToMidi(last.note)));
     const sharp = this.sharp();
     if (this.voicesCount >= max)
       this.released = this.released.filter((voice) => voice.releaseEnd > now + RELEASE_LEAD);
@@ -1043,7 +1119,7 @@ class Voicing {
       }
       this.kill(victim, at, sharp ? stealFade(victim.peak(now, now + KILL_FADE)) : 1);
     }
-    const voice = this.getVoice(note, key, from, at);
+    const voice = this.getVoice(note, key, from, fromX, at);
     if (!voice) return null;
     this.voices[key] = voice;
     this.sounding.add(voice);
@@ -1077,8 +1153,10 @@ class Voicing {
   private handOver(voice: Voice, note: Note, key: string, seconds: number, again: boolean, at?: number) {
     this.uncount(voice);
     this.voices[key] = voice;
-    voice.glide(note, key, seconds, timeOf(this.config.clock, at));
+    const time = timeOf(this.config.clock, at);
+    voice.glide(note, key, seconds, time);
     this.takeVelocity(voice, key, at);
+    this.takeNote(voice, note, seconds, time);
     if (!again) {
       // in legato a note for the fx only by its velocity
       this.followFx();
@@ -1115,6 +1193,22 @@ class Voicing {
     const same = level === voice.velocity.level && amp === voice.velocity.amp;
     voice.velocity = velocity;
     if (!same) this.config.setVelocity([voice.id], { level, amp }, at);
+  }
+
+  // the voice plays the NOTE of `note` from `time` (seconds of the context): with Legato of NOTE where its pitch
+  // glides (`seconds`) gliding there alike from where it is, else in 10 ms (nothing when it is there)
+  private takeNote(voice: Voice, note: Note, seconds: number, time: number) {
+    const { x, level } = this.noteOf(note);
+    const glides = seconds > 0 && this.config.$note.value.legato;
+    const same =
+      !glides && x === voice.noteX.to && level === voice.noteLevel && glideShare(voice.noteX, time) === 1;
+    voice.noteX = glides ? { from: voice.noteXAt(time), to: x, start: time, seconds } : steady(x, time);
+    voice.noteLevel = level;
+    if (same) return;
+    const told = voiceNote(voice.noteX, level);
+    // (no route reads it: nothing to tell its voice until one does)
+    if (voice.readsNote) this.config.setNote([voice.id], told, time);
+    else voice.staleNote(told, time, this.config.clock.currentTime);
   }
 
   // mono: `note` (held under `key`) on top of `stack` from `at`, its voice takes it over, else a new voice plays it
@@ -1264,6 +1358,13 @@ class Voicing {
       changed.set(next.json, same);
     });
     changed.forEach(({ routes: next, voices }) => this.config.setRoutes(voices, next));
+    // a voice notes took over while no route read its NOTE: the one it has now (a glide from its time, where it is),
+    // then those of the notes sent ahead, each from its time
+    this.sounding.forEach((voice) => {
+      if (!voice.readsNote || voice.staleNotes.length === 0) return;
+      voice.staleNotes.forEach(({ note, time }) => this.config.setNote([voice.id], note, time));
+      voice.staleNotes = [];
+    });
   };
 
   // the knobs of the filter changed (null: off): the voices glide to them
@@ -1287,7 +1388,7 @@ export const synth = ({
   synthCore: [{ clock, wavetables }],
   inputController: [{ $onPress, $onRelease, $bend }],
   transport: [{ $tempo }],
-  envelopes: [{ $envelopes, $velocity }],
+  envelopes: [{ $envelopes, $velocity, $note }],
   lfo,
   modulation: [{ $routes, $macros, $macroMoves, liveMacros }],
   oscillator: oscillators,
@@ -1313,6 +1414,7 @@ export const synth = ({
       setRoutes: wavetables.setRoutes,
       setFilter: wavetables.setFilter,
       setVelocity: wavetables.setVelocity,
+      setNote: wavetables.setNote,
       setKnobs: wavetables.setKnobs,
       isReady: () => wavetables.$status.value === 'ready',
       $maxVoices,
@@ -1321,6 +1423,7 @@ export const synth = ({
       $envelopes,
       tempo: () => $tempo.value,
       $velocity,
+      $note,
       $routes,
       voiceFilter,
       lfoRanges: () => lfo[0].$ranges.value,
@@ -1420,6 +1523,14 @@ export const synth = ({
             throttleTime(BEND_INTERVAL, clock.scheduler, { leading: true, trailing: true })
           )
           .subscribe((cents) => wavetables.setBend(cents)),
+        // the curve of NOTE of the node (the glides of x of the voices read it; the diagonal it has until another one)
+        $note
+          .pipe(
+            map(({ points }) => points),
+            distinctUntilChanged(isEqual),
+            skipWhile(isNoteDiagonal)
+          )
+          .subscribe((points) => wavetables.setNoteCurve(points)),
         // the macros of the node (the voices and the chain read them): their levels of now, then every move at its
         // time, the moves of a task in one message (the pieces of the lines of the track); the routes stay as they are
         $macroMoves

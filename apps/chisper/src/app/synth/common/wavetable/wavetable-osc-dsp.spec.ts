@@ -4,6 +4,8 @@ import FFT from 'fft.js';
 import { filterModel } from '@chisper/math';
 import { frequencyResponseDb } from '@chisper/ui-kit';
 import { EnvelopeParams, envelopeValue } from '../envelope/envelope-curve';
+import { noteCurveLevel } from '../envelope/note-curve';
+import { glideLinear } from '../modules/glide';
 import {
   createLfoGlobal,
   createLfoRunner,
@@ -35,9 +37,11 @@ import {
   VoiceFilterOptions,
   VoiceFilterType,
   VoiceModuleKnobs,
+  VoiceNote,
   VoiceOptions,
   VoiceOscOptions,
   VoiceRoute,
+  VoicesNoteCurve,
   VoiceStats,
   VoiceVelocity,
 } from './voice-options';
@@ -67,6 +71,7 @@ interface CoreStore {
 interface CoreShared {
   stats(): VoiceStats;
   setLfos(state: LfosState): void;
+  setNoteCurve(points: VoicesNoteCurve['points']): void;
 }
 interface CoreVoice {
   process(
@@ -78,6 +83,7 @@ interface CoreVoice {
   setRoutes(routes: VoiceRoute[]): void;
   setFilter(filter: VoiceFilterOptions | null): void;
   setVelocity(velocity: VoiceVelocity, time?: number): void;
+  setNote(note: VoiceNote, time?: number): void;
   setKnobs<M extends KnobsModule>(module: M, values: VoiceModuleKnobs[M]): void;
   end(): void;
   readonly ended: boolean;
@@ -220,8 +226,9 @@ interface RenderOptions {
   phrase?: number;
   routes?: VoiceRoute[];
   filter?: VoiceFilterOptions | null;
-  // its velocity (none: no VELO, the amp 1)
+  // its velocity (none: no VELO, the amp 1), its NOTE (none: 0)
   velocity?: VoiceVelocity;
+  note?: VoiceNote;
   random?: () => number;
   rate?: number;
   // the frame of the first block processed (its node came late), 0 by default
@@ -247,6 +254,7 @@ const render = ({
   routes = [],
   filter = null,
   velocity,
+  note,
   random,
   rate = RATE,
   from = 0,
@@ -264,6 +272,7 @@ const render = ({
       routes,
       filter,
       ...(velocity && { velocity }),
+      ...(note && { note }),
     },
     store,
     random ?? seeded(1),
@@ -2658,6 +2667,92 @@ describe('the wavetable voice', () => {
           if (frame === 512) dsp.setVelocity(first);
         });
         expect(replaced).toEqual(once);
+      });
+    });
+
+    describe('NOTE', () => {
+      const NOTE = 12;
+      // gain1 at 1 less NOTE: the output is 1 - its level times the sine near its peak (`sine`)
+      const noteRoute = [route('gain1', -1, 0, 1, NOTE)];
+      const sinePeak = peak(8192, { envelopes: [FLAT, FLAT] }).left;
+      // the points of the routes of the blocks (a, a + 32, …): the level there is the one worked out
+      const points = (frames: number) =>
+        Array.from({ length: frames }, (_, i) => i).filter((i) => i % BLOCK !== 127 && i % 32 === 0);
+
+      it('moves a param by amount × its level from the first sample; one no route reads plays as no NOTE, bit for bit', () => {
+        const { store } = core.storeWith({ a: [saw, square, sine] });
+        const play = (params: Params, routes: VoiceRoute[], note?: VoiceNote) =>
+          render({ store, oscs: [osc({ unison: 2 })], params, routes, note, frames: 1024 }).left;
+        const note = { x: 0.5, level: 0.25 };
+        expect(play({ position1: 0.25 }, [route('position1', 1, 0, 1, NOTE)], note)).toEqual(
+          play({ position1: 0.5 }, [])
+        );
+        expect(play({ position1: 0.25 }, [route('position1', 0.5)], note)).toEqual(
+          play({ position1: 0.25 }, [route('position1', 0.5)])
+        );
+      });
+
+      it('a note that takes the voice over: its NOTE in 10 ms from the sample of its time, no step', () => {
+        const { left } = peak(4096, {
+          envelopes: [FLAT, FLAT],
+          routes: noteRoute,
+          note: { x: 0, level: 0 },
+          before: (frame, dsp) => {
+            if (frame === 896) dsp.setNote({ x: 1, level: 1 }, 1000 / RATE);
+          },
+        });
+        // read at the points of the routes (a line between two): the line from sample 1000, not from its block
+        expect(left[992]).toBeCloseTo(sinePeak[992], 6);
+        expect(left[1024]).toBeCloseTo((1 - 24 / 480) * sinePeak[1024], 6);
+        expect(left[1248]).toBeCloseTo((1 - 248 / 480) * sinePeak[1248], 6);
+        expect(left[1504]).toBeCloseTo(0, 6);
+        expect(maxStep(left)).toBeLessThan(0.003);
+      });
+
+      it('glides with the pitch: the share of the interval its glide has passed (glide.ts) at the points', () => {
+        const glide = { from: 0.25, to: 0.75, start: 0, seconds: 0.05 };
+        const curve: [number, number, number][] = [
+          [0, 0, 3],
+          [0.5, 1, -2],
+          [1, 0.2, 0],
+        ];
+        // (the level at its end: the main thread works it out by the curve)
+        const play = (level: number, shared = core.createVoiceShared()) =>
+          peak(4096, {
+            envelopes: [FLAT, FLAT],
+            routes: noteRoute,
+            shared,
+            note: { x: 0.75, level, glide: { from: 0.25, seconds: 0.05 } },
+          }).left;
+        const diagonal = play(0.75);
+        const shared = core.createVoiceShared();
+        shared.setNoteCurve(curve);
+        const curved = play(noteCurveLevel(curve, 0.75), shared);
+        points(4096).forEach((i) => {
+          const x = glideLinear(glide, i / RATE);
+          expect(diagonal[i]).toBeCloseTo((1 - x) * sinePeak[i], 6);
+          expect(curved[i]).toBeCloseTo((1 - noteCurveLevel(curve, x)) * sinePeak[i], 6);
+        });
+      });
+
+      it('a glide a note interrupts goes on from where it is (sent ahead of its time)', () => {
+        const first = { from: 0, to: 1, start: 0, seconds: 0.05 };
+        const at = 1000 / RATE;
+        const second = { from: glideLinear(first, at), to: 0.5, start: at, seconds: 0.05 };
+        const { left } = peak(8192, {
+          envelopes: [FLAT, FLAT],
+          routes: noteRoute,
+          note: { x: 1, level: 1, glide: { from: 0, seconds: 0.05 } },
+          before: (frame, dsp) => {
+            if (frame === 512)
+              dsp.setNote({ x: 0.5, level: 0.5, glide: { from: second.from, seconds: 0.05 } }, at);
+          },
+        });
+        points(8192).forEach((i) => {
+          const x = i / RATE < at ? glideLinear(first, i / RATE) : glideLinear(second, i / RATE);
+          expect(left[i]).toBeCloseTo((1 - x) * sinePeak[i], 6);
+        });
+        expect(maxStep(left)).toBeLessThan(0.01);
       });
     });
   });

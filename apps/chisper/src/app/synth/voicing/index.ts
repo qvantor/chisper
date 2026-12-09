@@ -1,1 +1,1 @@
-export { VoicingSection } from './components';
+export { VOICING_WIDTH, VoicingSection } from './components';

@@ -91,8 +91,12 @@ const CORES = [
   // 1.8 KB: the drifts in the loop of the other modes cost their LFO cases 2 to 5 %; a silent table restarts its
   // slaves, the version that fades out into one keeps them: sync_keeps); 274.3 KB with the phase of the sample before a
   // segment of Sync as its lanes played it, not rebuilt from the phase of the doubles (lane_at: a moving pitch whose
-  // wrap falls between two segments, the drift of the slave on for a cycle)
-  { crate: 'engine', name: 'engine', budget: 274600 },
+  // wrap falls between two segments, the drift of the slave on for a cycle); 276.1 KB with NOTE (note.rs: the curve of
+  // the node, the level of a voice at the points of its routes, a line to a new one or a glide of x as its pitch; the
+  // motions of a block and the points of the curve in room allocated with them: arrays of them were 3.8 KB of stores
+  // of the constructors; a glide of NOTE that takes a voice over from where it is, the jump of its motion faded, and
+  // ends on the curve of the node at its x: `end`)
+  { crate: 'engine', name: 'engine', budget: 276400 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

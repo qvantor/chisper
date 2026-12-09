@@ -2,7 +2,8 @@
 //! base + Σ amount × level (base × 2^Σ for a log one), clamped; one value while every envelope a param follows
 //! is in a flat stage. Source 3, after ENV 1–3, is the velocity of the voice (VELO: velocity.rs), flat but
 //! for a glide to the velocity of a note that takes the voice over; sources 4–7 its LFOs (lfo.rs), 8–11 the macros
-//! of the node (dsp-core/src/macros.rs: one level each in Shared, flat but for a glide to a new one). A bipolar
+//! of the node (dsp-core/src/macros.rs: one level each in Shared, flat but for a glide to a new one), 12 NOTE (the
+//! key of the note through its curve, note.rs: flat but for a line or a glide to a new one). A bipolar
 //! route moves a param by amount × (level - ½) (a uni one: amount × level, to the bit). The params are the knobs of
 //! the modules of targets.rs, by id; the base of each comes from the module that has it (BaseOf), asked only for
 //! the params a route moves. The pitch of an oscillator (Semi, Fine) is two params of base 0 (an offset of its
@@ -15,6 +16,7 @@ use crate::envelope::EnvelopeBlock;
 use crate::glided::{glide_length, Glided};
 use crate::lfo::{moved_phase, LfoBlock, PHASE};
 use crate::macros::Macros;
+use crate::note::NoteLevel;
 use crate::targets::{self, CUTOFF, FILTER, FILTER_EXTRA, FILTER_GAIN, LFO_KNOBS, TARGETS, WARP};
 use crate::voice::is_constant;
 use alloc::{vec, vec::Vec};
@@ -53,9 +55,9 @@ fn pass_of<B: BaseOf>(bases: &B, target: &Target, (first, last): (f64, f64)) -> 
 }
 
 // the sources of the routes, by index (sources.rs of dsp-core, those of the chain: MOD_SOURCES of the schema): ENV
-// 1–3, the velocity of the voice, LFO 1–4, the macros of the node
+// 1–3, the velocity of the voice, LFO 1–4, the macros of the node, NOTE
 use crate::sources::VELO;
-pub use crate::sources::{is_lfo, LFO_SOURCE as LFO, MACRO_SOURCE as MACRO, SOURCES};
+pub use crate::sources::{is_lfo, LFO_SOURCE as LFO, MACRO_SOURCE as MACRO, NOTE_SOURCE as NOTE, SOURCES};
 
 /// the scale of a param: linear, log (the routes in octaves), pow (a share of the travel of the knob)
 pub const LINEAR: u32 = 0;
@@ -75,12 +77,14 @@ pub struct VoiceRoute {
 }
 
 /// what the routes of a voice read: its envelopes, its velocity (VELO), its LFOs (none for the routes of the knobs
-/// of the LFOs), the macros of its node (rendered for the block)
+/// of the LFOs), the macros of its node (rendered for the block), its NOTE (rendered for the block while a route
+/// reads it)
 pub struct Sources<'a> {
     pub envelopes: &'a [EnvelopeBlock],
     pub velocity: &'a Glided,
     pub lfos: &'a [LfoBlock],
     pub macros: &'a Macros,
+    pub note: &'a NoteLevel,
 }
 
 const BLOCK: usize = 128;
@@ -110,11 +114,20 @@ fn glided<'a>(sources: &Sources<'a>, k: usize) -> &'a Glided {
     }
 }
 
-// source `k` of the routes: an envelope, the velocity, an LFO, a macro (their fields, no call through a vtable in
-// the loops of the routes)
+// source `k` of the routes: an envelope, the velocity, an LFO, a macro, NOTE (their fields, no call through a
+// vtable in the loops of the routes; NOTE behind the macros: the branches of the others as they were)
 #[inline(always)]
 fn source<'a>(sources: &Sources<'a>, k: usize) -> Level<'a> {
     if k == VELO || k >= MACRO {
+        if k >= NOTE {
+            let note = sources.note;
+            return Level {
+                constant: note.constant,
+                value: note.value,
+                values: &note.values,
+                cut: &note.values,
+            };
+        }
         let glided = glided(sources, k);
         Level {
             constant: glided.constant,
@@ -148,6 +161,8 @@ fn flat_until(sources: &Sources, k: usize) -> f64 {
         sources.lfos[k - LFO].flat_until()
     } else if k < VELO {
         sources.envelopes[k].flat_until()
+    } else if k == NOTE {
+        sources.note.flat_until()
     } else if glided(sources, k).gliding() {
         f64::NEG_INFINITY
     } else {
@@ -796,6 +811,7 @@ mod tests {
     use super::*;
     use crate::envelope::EnvelopeParams;
     use crate::lfo::{LfoGlobal, LfoState, DELAY, KNOBS, LFOS, RATE};
+    use crate::note::{NoteLevel, VoiceNote};
     use crate::targets::{target, CUTOFF, FILTER, GAIN, OSC};
     use core::cell::RefCell;
 
@@ -873,6 +889,7 @@ mod tests {
             velocity: &velocity,
             lfos: &[],
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         modulation.apply(&bases, &sources, 0.0, 0.0, 128.0, 128, None);
         modulation.moved(param).map(|values| values[0])
@@ -928,6 +945,7 @@ mod tests {
                 velocity: &velocity,
                 lfos: &[],
                 macros: &Macros::default(),
+                note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
             };
             for _ in 0..blocks {
                 modulation.apply(&bases, &sources, frame, 0.0, 128.0, 128, None);
@@ -990,6 +1008,7 @@ mod tests {
                 velocity: &velocity,
                 lfos: &[],
                 macros: &Macros::default(),
+                note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
             };
             for _ in 0..blocks {
                 modulation.apply(&bases, &sources, frame, 0.0, 128.0, 128, None);
@@ -1037,6 +1056,7 @@ mod tests {
             velocity: &velocity,
             lfos: &[],
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         modulation.apply(&bases, &sources, 0.0, 0.0, 128.0, 128, None);
         modulation.set(&[ranged(50.0)]);
@@ -1126,6 +1146,7 @@ mod tests {
                 velocity: &velocity,
                 lfos: &[],
                 macros: &macros,
+                note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
             };
             modulation.apply(&bases, &sources, 0.0, 0.0, 128.0, 128, None);
             (
@@ -1161,9 +1182,9 @@ mod tests {
             only(GAIN1),
         );
         assert!(modulation.uses(MACRO) && !modulation.uses_lfos());
-        // past the macros: no source
+        // past the macros and NOTE: no source
         assert_eq!(
-            moved(&[route(12.0, GAIN1, 2.0, LINEAR, false)], GAIN1, true).0,
+            moved(&[route(13.0, GAIN1, 2.0, LINEAR, false)], GAIN1, true).0,
             None
         );
     }
@@ -1197,6 +1218,7 @@ mod tests {
                 velocity: &velocity,
                 lfos: &[],
                 macros: &macros,
+                note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
             };
             let frame = played.len() as f64;
             modulation.apply(&bases, &sources, frame, 0.0, 128.0, 128, None);
@@ -1258,6 +1280,7 @@ mod tests {
             velocity: &velocity,
             lfos: &lfos,
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         modulation.apply(&bases, &sources, 0.0, 0.0, 128.0, 128, None);
         assert_eq!(modulation.moved(GAIN1).map(|values| values[0]), Some(0.5));
@@ -1298,6 +1321,7 @@ mod tests {
             velocity: &velocity,
             lfos: &[],
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         let apply = |a: f64, b: f64, restart: Option<f64>| {
             let mut modulation = Modulation::new(RATE_48, 3, false, &routes, accesses);
@@ -1352,6 +1376,7 @@ mod tests {
             velocity: &velocity,
             lfos: &[],
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         let apply = |a: f64, b: f64, restart: Option<f64>| {
             let mut modulation = Modulation::new(RATE_48, 3, false, &routes, only(phase));
@@ -1410,6 +1435,7 @@ mod tests {
                 velocity: &velocity,
                 lfos: &lfos,
                 macros: &Macros::default(),
+                note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
             };
             let mut modulation = Modulation::new(RATE_48, 3, true, &routes, accesses);
             modulation.apply(&bases, &sources, 0.0, 0.0, 128.0, 128, Some(70.0));
@@ -1440,6 +1466,7 @@ mod tests {
             velocity: &velocity,
             lfos: &[],
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         let mut played: Vec<f32> = Vec::new();
         let mut render = |modulation: &mut Modulation, blocks: usize| {
@@ -1489,6 +1516,7 @@ mod tests {
             velocity: &velocity,
             lfos: &[],
             macros: &Macros::default(),
+            note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
         };
         modulation.apply(&bases, &sources, 0.0, 0.0, 128.0, 128, None);
         assert_eq!(

@@ -12,7 +12,8 @@ import { HELD_AGAIN_GATE, RELEASE_GATE, VoiceParam } from '../wavetable/wavetabl
 import { curveShape, envelopeValue } from '../envelope/envelope-curve';
 import { UNISON_SHAPE } from '../wavetable/voice-options';
 import type { TableState } from '../wavetable/wavetable-engine';
-import { glideValue } from './glide';
+import { noteCurveLevel } from '../envelope/note-curve';
+import { glideShare, glideValue } from './glide';
 import { MIN_TAKE_ATTACK, stealFade } from './synth';
 
 // the wavetable oscillator loads its module asynchronously
@@ -39,7 +40,7 @@ const setup = async ({
 
   // the voices the synth made in the voices node, from its events
   const events = voiceEvents(audioCtx, wavetables);
-  const { voices, end, started, bends } = events;
+  const { voices, end, started, bends, noteCurves } = events;
   // a param of a voice: its events so far played into an AudioParam mock
   const param = (voice: VoiceView, name: VoiceParam) => {
     voices();
@@ -69,6 +70,7 @@ const setup = async ({
     end,
     started,
     bends,
+    noteCurves,
     travel,
     wall,
   };
@@ -105,6 +107,8 @@ describe('synth', () => {
       routes: [],
       filter: null,
       velocity: { level: KEY, amp: KEY },
+      // NOTE of A4 on the diagonal: its x
+      note: { x: 69 / 128, level: 69 / 128 },
     });
     expect(param(voice, 'frequency').value).toBeCloseTo(440);
     expect(param(voice, 'gain1').value).toBe(0.5);
@@ -1071,14 +1075,14 @@ describe('synth', () => {
       expect(voices()).toHaveLength(1);
     });
 
-    it('the fx follow the voice: its glide in legato is no new note, its last key releases them', async () => {
+    it('the fx follow the voice: its glide in legato is no new note (its NOTE that of B), its last key releases them', async () => {
       const { onPress, onRelease, synthModel, travel } = await mono();
       onPress([4, 'A']);
       const note = synthModel.$fxNote.value;
       await travel(1);
       onPress([4, 'B']);
       onRelease([4, 'A']);
-      expect(synthModel.$fxNote.value).toBe(note);
+      expect(synthModel.$fxNote.value).toEqual({ ...note, note: 71 / 128 });
       await travel(1);
       onRelease([4, 'B']);
       expect(synthModel.$fxNote.value).toMatchObject({ start: 0, release: 2 });
@@ -1149,6 +1153,7 @@ describe('synth', () => {
         from: [expect.closeTo(envelopeValue(curved, 1.2, 1), 9), 0, 0],
         velo: KEY,
         velocity: KEY,
+        note: 71 / 128,
       });
       expect(envelopeValue(curved, 1.2, 1)).toBeCloseTo(0.4818, 4);
     });
@@ -2582,15 +2587,23 @@ describe('synth', () => {
       await travel(1);
       onPress([4, 'C']);
       const velocity = { velo: KEY, velocity: KEY };
-      expect(synthModel.$fxNote.value).toEqual({ envelopes, start: 1, release: null, ...velocity });
+      // (NOTE: x of its key on the diagonal)
+      expect(synthModel.$fxNote.value).toEqual({
+        envelopes,
+        start: 1,
+        release: null,
+        ...velocity,
+        note: 60 / 128,
+      });
       await travel(1);
       onPress([4, 'E']);
       // a key released that is not the last one: nothing
       onRelease([4, 'C']);
-      expect(synthModel.$fxNote.value).toEqual({ envelopes, start: 2, release: null, ...velocity });
+      const e4 = { ...velocity, note: 64 / 128 };
+      expect(synthModel.$fxNote.value).toEqual({ envelopes, start: 2, release: null, ...e4 });
       await travel(0.5);
       onRelease([4, 'E']);
-      expect(synthModel.$fxNote.value).toEqual({ envelopes, start: 2, release: 2.5, ...velocity });
+      expect(synthModel.$fxNote.value).toEqual({ envelopes, start: 2, release: 2.5, ...e4 });
     });
 
     it('in legato those of the phrase: not started again by its notes, released with its last key', async () => {
@@ -2600,8 +2613,8 @@ describe('synth', () => {
       const phrase = synthModel.$fxNote.value;
       await travel(1);
       onPress([4, 'E']);
-      // a note of the phrase changes nothing: no new value
-      expect(synthModel.$fxNote.value).toBe(phrase);
+      // a note of the phrase starts nothing: its NOTE alone
+      expect(synthModel.$fxNote.value).toEqual({ ...phrase, note: 64 / 128 });
       expect(synthModel.$fxNote.value).toMatchObject({ start: 0, release: null });
       onRelease([4, 'E']);
       expect(synthModel.$fxNote.value?.release).toBeNull();
@@ -2672,7 +2685,161 @@ describe('synth', () => {
         release: null,
         velo: KEY,
         velocity: KEY,
+        note: 64 / 128,
       });
+    });
+  });
+
+  describe('NOTE', () => {
+    const x = (midi: number) => midi / 128;
+    const curve: [number, number, number][] = [
+      [0, 0.2, 3],
+      [0.5, 1, -2],
+      [1, 0, 0],
+    ];
+
+    it('plays a note at x of its key through the curve; not the octave of an oscillator nor the bend', async () => {
+      const { onPress, voices, envelopeModel, osc1, inputController } = await setup();
+      onPress([4, 'C']);
+      expect(voices()[0].options.note).toEqual({ x: x(60), level: x(60) });
+      envelopeModel[1].setNotePoints(curve);
+      osc1[1].setOscValue('octave', 2);
+      inputController[1].setBend(1);
+      onPress([4, 'E']);
+      onPress([9, 'G']);
+      expect(voices()[1].options.note).toEqual({ x: x(64), level: noteCurveLevel(curve, x(64)) });
+      // MIDI 127 is 1
+      expect(voices()[2].options.note).toEqual({ x: 1, level: 0 });
+    });
+
+    it('with portamento a new voice glides from x of the last key held as its pitch does; Legato of NOTE off: none', async () => {
+      const { onPress, voices, synthActions, envelopeModel } = await setup();
+      synthActions.setPortamento(100);
+      onPress([4, 'C']);
+      onPress([4, 'E']);
+      expect(voices()[0].options.note).toEqual({ x: x(60), level: x(60) });
+      expect(voices()[1].options.note).toEqual({
+        x: x(64),
+        level: x(64),
+        glide: { from: x(60), seconds: 0.1 },
+      });
+      envelopeModel[1].setNoteLegato(false);
+      onPress([4, 'G']);
+      expect(voices()[2].options.note).toEqual({ x: x(67), level: x(67) });
+    });
+
+    it('mono: a note that takes the voice over sends its NOTE while a route reads it, gliding from where it is', async () => {
+      const { onPress, voices, synthActions, modulation, travel } = await setup();
+      synthActions.setMaxVoices(1);
+      synthActions.setLegato(true);
+      synthActions.setPortamento(100);
+      modulation[1].addRoute('note', 'osc1.wave');
+      onPress([4, 'A']);
+      await travel(1);
+      onPress([4, 'B']);
+      expect(voices()).toHaveLength(1);
+      const [voice] = voices();
+      expect(voice.notes).toEqual([
+        { note: { x: x(71), level: x(71), glide: { from: x(69), seconds: 0.1 } }, time: 1 },
+      ]);
+      // halfway through its glide (in pitch) a third key: from where x is then
+      await travel(0.05);
+      onPress([4, 'C']);
+      // (a view of the events so far: the voices again)
+      const share = glideShare({ from: 0, to: 1, start: 1, seconds: 0.1 }, 1.05);
+      expect(share).toBeGreaterThan(0.5);
+      expect(voices()[0].notes.at(-1)?.note).toEqual({
+        x: x(60),
+        level: x(60),
+        glide: { from: expect.closeTo(x(69) + (x(71) - x(69)) * share, 9), seconds: 0.1 },
+      });
+    });
+
+    it('mono without Legato of NOTE or portamento: the new NOTE in 10 ms (no glide), none for the same one', async () => {
+      const { onPress, onRelease, voices, synthActions, modulation, envelopeModel, travel } = await setup();
+      synthActions.setMaxVoices(1);
+      synthActions.setLegato(true);
+      synthActions.setPortamento(100);
+      envelopeModel[1].setNoteLegato(false);
+      modulation[1].addRoute('note', 'osc1.wave');
+      onPress([4, 'A']);
+      await travel(1);
+      onPress([4, 'B']);
+      onRelease([4, 'B']);
+      const [voice] = voices();
+      expect(voice.notes).toEqual([
+        { note: { x: x(71), level: x(71) }, time: 1 },
+        { note: { x: x(69), level: x(69) }, time: 1 },
+      ]);
+      envelopeModel[1].setNoteLegato(true);
+      synthActions.setPortamento(0);
+      onPress([4, 'B']);
+      expect(voices()[0].notes.at(-1)).toEqual({ note: { x: x(71), level: x(71) }, time: 1 });
+      onPress([4, 'B']);
+      expect(voices()[0].notes).toHaveLength(3);
+    });
+
+    it('no route reads it: nothing sent as notes take the voice over, the NOTE it has once a route reads it', async () => {
+      const { onPress, voices, synthActions, modulation, travel } = await setup();
+      synthActions.setMaxVoices(1);
+      synthActions.setLegato(true);
+      synthActions.setPortamento(100);
+      onPress([4, 'A']);
+      await travel(1);
+      onPress([4, 'B']);
+      expect(voices()[0].notes).toEqual([]);
+      modulation[1].addRoute('note', 'osc1.wave');
+      // (its glide from its time: the voice is where the glide is)
+      expect(voices()[0].notes).toEqual([
+        { note: { x: x(71), level: x(71), glide: { from: x(69), seconds: 0.1 } }, time: 1 },
+      ]);
+      modulation[1].addRoute('note', 'noise.level');
+      expect(voices()[0].notes).toHaveLength(1);
+    });
+
+    it('no route reads it: notes of the track sent ahead are told each from its time once one does, of those due the last', async () => {
+      const { onPress, voices, synthActions, modulation, travel } = await setup();
+      const track = { source: 'track' as const };
+      synthActions.setMaxVoices(1);
+      synthActions.setLegato(true);
+      onPress([4, 'A']);
+      await travel(1);
+      onPress([4, 'B'], 100, { ...track, at: 1.01 });
+      onPress([4, 'C'], 100, { ...track, at: 1.02 });
+      onPress([4, 'D'], 100, { ...track, at: 1.03 });
+      // (the times of B and C have come: C alone of them, its voice is there once told)
+      await travel(0.025);
+      onPress([4, 'E'], 100, { ...track, at: 1.04 });
+      expect(voices()).toHaveLength(1);
+      expect(voices()[0].notes).toEqual([]);
+      modulation[1].addRoute('note', 'osc1.wave');
+      expect(voices()[0].notes).toEqual([
+        { note: { x: x(60), level: x(60) }, time: 1.02 },
+        { note: { x: x(62), level: x(62) }, time: 1.03 },
+        { note: { x: x(64), level: x(64) }, time: 1.04 },
+      ]);
+    });
+
+    it('tells the node the curve once it is not the diagonal, then every change', async () => {
+      const { noteCurves, envelopeModel } = await setup();
+      expect(noteCurves()).toEqual([]);
+      envelopeModel[1].setNotePoints(curve);
+      envelopeModel[1].setNoteLegato(false);
+      envelopeModel[1].initNoteGraph();
+      expect(noteCurves()).toEqual([
+        curve,
+        [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+      ]);
+    });
+
+    it('the fx follow NOTE of the last note: the level of its key at the curve', async () => {
+      const { onPress, synthModel, envelopeModel } = await setup();
+      envelopeModel[1].setNotePoints(curve);
+      onPress([4, 'E']);
+      expect(synthModel.$fxNote.value?.note).toBe(noteCurveLevel(curve, x(64)));
     });
   });
 

@@ -26,6 +26,8 @@ import {
   VoiceFilterType,
   VoiceModuleKnobs,
   VoiceNoiseOptions,
+  VoiceNote,
+  VoicesNoteCurve,
   VoiceOptions,
   VoiceOscOptions,
   VoiceRoute,
@@ -76,6 +78,7 @@ export interface OscExports extends CoreExports {
   osc_shared_macros: (shared: number, at: number, instantly: number) => void;
   // (none in a core of before the pieces of an automation)
   osc_shared_macros_until?: (shared: number, at: number, until: number) => void;
+  osc_shared_note_curve: (shared: number, count: number) => void;
   osc_io: (shared: number, frames: number) => number;
   osc_io_stride: (shared: number) => number;
   osc_io_lengths: (shared: number) => number;
@@ -86,6 +89,7 @@ export interface OscExports extends CoreExports {
   osc_voice_set_routes: (voice: number) => void;
   osc_voice_set_filter: (voice: number) => void;
   osc_voice_set_velocity: (voice: number) => void;
+  osc_voice_set_note: (voice: number) => void;
   osc_voice_set_knobs: (voice: number, module: number, count: number) => void;
   osc_voice_end: (voice: number, store: number, shared: number) => void;
   osc_voice_ended: (voice: number) => number;
@@ -98,6 +102,7 @@ export interface OscExports extends CoreExports {
   osc_scope_routes: (scope: number, id: number) => void;
   osc_scope_filter: (scope: number, id: number) => void;
   osc_scope_velocity: (scope: number, id: number) => void;
+  osc_scope_note: (scope: number, id: number) => void;
   osc_scope_knobs: (scope: number, id: number, module: number, count: number) => void;
   osc_scope_bend: (scope: number, cents: number, instantly: number) => void;
   osc_scope_direct: (scope: number, id: number, frames: number) => number;
@@ -112,6 +117,7 @@ export interface OscExports extends CoreExports {
   osc_scope_stats: (scope: number) => void;
   // (the perf build only)
   osc_scope_trap?: (scope: number, id: number) => void;
+  osc_note_curve_level?: (count: number, x: number) => number;
 }
 
 // the size of the command buffer of the core (dsp/wavetable-osc/src/lib.rs)
@@ -391,6 +397,11 @@ export const createVoiceSharedWasm = (scope: OscScope) => {
       if (until !== undefined && piece) piece(handle, at, until);
       else scope.exports.osc_shared_macros(handle, at, instantly ? 1 : 0);
     },
+    // the curve of NOTE of its voices (the glides of x read it)
+    setNoteCurve: (points: VoicesNoteCurve['points']) => {
+      writeNoteCurve(scope.command(), points);
+      scope.exports.osc_shared_note_curve(handle, points.length);
+    },
     // (once no voice of it is left)
     free: () => scope.exports.osc_shared_free(handle),
   };
@@ -436,6 +447,28 @@ const writeVelocity = (command: Float64Array, at: number, velocity: VoiceVelocit
   command[at++] = velocity?.level ?? 0;
   command[at++] = velocity?.amp ?? 1;
   return at;
+};
+
+// a voice without a NOTE: 0; a glide of x: from (NaN: none), its seconds
+const writeNote = (command: Float64Array, at: number, note: VoiceNote | undefined) => {
+  command[at++] = note?.x ?? 0;
+  command[at++] = note?.level ?? 0;
+  command[at++] = note?.glide?.from ?? NaN;
+  command[at++] = note?.glide?.seconds ?? 0;
+  return at;
+};
+
+// the points of a curve of NOTE: x, level, k each
+const writeNoteCurve = (command: Float64Array, points: VoicesNoteCurve['points']) =>
+  points.forEach((point, i) => command.set(point, i * 3));
+
+// the level at x of the curve of `points` as the core works it out (the perf build: the specs hold
+// noteCurveLevel to it); NaN: not such points
+export const coreNoteCurveLevel = (scope: OscScope, points: VoicesNoteCurve['points'], x: number) => {
+  const level = scope.exports.osc_note_curve_level;
+  if (!level) throw new Error('no osc_note_curve_level: the perf build of the core');
+  writeNoteCurve(scope.command(), points);
+  return level(points.length, x);
 };
 
 const writeEnvelopes = (command: Float64Array, at: number, envelopes: EnvelopeParams[]) => {
@@ -541,6 +574,7 @@ const writeVoiceOptions = (
   at = writeSub(scope, command, at, options.sub ?? null);
   at = writeEnvelopes(command, at, options.envelopes);
   at = writeVelocity(command, at, options.velocity);
+  at = writeNote(command, at, options.note);
   at = writeFilter(command, at, options.filter);
   return writeRoutes(command, at, options.routes);
 };
@@ -652,6 +686,12 @@ export const createVoiceWasm = (
       const command = scope.command();
       command[writeVelocity(command, 0, velocity)] = time;
       exports.osc_voice_set_velocity(handle);
+    },
+    setNote: (note: VoiceNote, time = 0) => {
+      if (ended) return;
+      const command = scope.command();
+      command[writeNote(command, 0, note)] = time;
+      exports.osc_voice_set_note(handle);
     },
     // new knobs of a module (those no param carries: the noise's); a voice that doesn't play it takes nothing
     setKnobs: <M extends KnobsModule>(module: M, values: VoiceModuleKnobs[M]) => {
@@ -784,6 +824,16 @@ export const createVoiceScopeWasm = (
           command[writeVelocity(command, 0, event.velocity)] = event.time ?? 0;
           event.voices.forEach((id) => guard(() => exports.osc_scope_velocity(handle, id)));
         });
+      } else if (event.kind === 'note') {
+        flush();
+        guard(() => {
+          const command = scope.command();
+          command[writeNote(command, 0, event.note)] = event.time ?? 0;
+          event.voices.forEach((id) => guard(() => exports.osc_scope_note(handle, id)));
+        });
+      } else if (event.kind === 'noteCurve') {
+        flush();
+        guard(() => shared.setNoteCurve(event.points));
       } else if (event.kind === 'knobs') {
         flush();
         guard(() => {

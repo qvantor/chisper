@@ -86,13 +86,14 @@ const uint = (n) => (n < 24 ? n : { uint: n, info: 24 });
 // params, floats too (the chorus the phase of its LFO, `lfophasor`: 0..1 of a cycle). `lfos` edits LFO modules
 // (`LFO<index>`): each { index, params, points, loop } its plain params (a name, kParamMode 'Envelope', as it is,
 // the others floats) and its curve: `points` [x, level, c] (c its curveVals: 0.5 a line), written as the presets
-// have it (yVals 1 - the level, a point more at x 1 at the level of the first), `loop` its loopbackPointNum.
-// `globals` are the plain params of `Global0` (floats: kParamOversampling 0 renders at the quality 1×, its default 1
-// oversamples the oscillators)
+// have it (yVals 1 - the level, a point more at x 1 at the level of the first), `loop` its loopbackPointNum. `note` the
+// curve of NOTE (mod source 17, `scalars.note`): { points: [x, level, c], legato } (its last point at x 1; none: the
+// diagonal of the init state), its Legato (Portamento Time) alone too. `globals` are the plain params of `Global0`
+// (floats: kParamOversampling 0 renders at the quality 1×, its default 1 oversamples the oscillators)
 export const editedState = (
   initFile,
   oscs,
-  { slots = [], noise = null, fx = null, lfos = [], globals = null } = {}
+  { slots = [], noise = null, fx = null, lfos = [], note = null, globals = null } = {}
 ) => {
   const init = readFileSync(initFile);
   const length = Number(init.readBigUInt64LE(9));
@@ -148,6 +149,22 @@ export const editedState = (
       set(lfo, 'curveData', { map: curve, info: curve.length });
     }
   });
+  if (note) {
+    const array = (values) => ({ array: values.map((value) => ({ f32: value })), info: values.length });
+    const { points, legato } = note;
+    const curve = [
+      ...(points ? [['curveVals', array(points.map(([, , c]) => c))]] : []),
+      ...(legato === undefined ? [] : [['legato', legato]]),
+      ...(points
+        ? [
+            ['numPoints', points.length - 1],
+            ['xVals', array(points.map(([x]) => x))],
+            ['yVals', array(points.map(([, level]) => 1 - level))],
+          ]
+        : []),
+    ];
+    set(get(doc, 'scalars'), 'note', { map: curve, info: curve.length });
+  }
   if (globals) {
     const plain = floats(globals);
     set(get(doc, 'Global0'), 'plainParams', { map: plain, info: plain.length });

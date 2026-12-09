@@ -261,7 +261,7 @@ describe('the macros', () => {
     const [{ $macros }] = createModulation();
     expect($macros.value).toEqual([0, 0, 0, 0]);
     expect(getSnapshot()['mac']).toEqual({});
-    expect(MOD_SOURCES.slice(8)).toEqual(['macro1', 'macro2', 'macro3', 'macro4']);
+    expect(MOD_SOURCES.slice(8, 12)).toEqual(['macro1', 'macro2', 'macro3', 'macro4']);
     expect(
       ['osc1.wave', 'filter.cutoff', 'delay.time', 'lfo1.rate', 'noise.level', 'sub.pan'].every((target) =>
         takesSource('macro3', target)

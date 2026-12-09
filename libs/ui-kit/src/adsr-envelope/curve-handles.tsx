@@ -62,7 +62,8 @@ interface PointProps {
   max: number;
   // the k of a double click
   fallback: number;
-  onChange: (k: number) => void;
+  // (`alt`: Alt/Option was held, the editor of points moves every curve by as much)
+  onChange: (k: number, alt: boolean) => void;
 }
 
 // the point of a curved stage (or of any curve from one corner to another: a segment of the points of an LFO), in
@@ -86,20 +87,20 @@ export const CurvePoint = ({
   const share = curveShape(k, 0.5);
   const min = -max;
 
-  const emit = (next: number) => {
+  const emit = (next: number, alt: boolean) => {
     const value = number.thresholds(number.round(next, PRECISION), min, max);
     if (value === last.current) return;
     last.current = value;
-    onChange(value);
+    onChange(value, alt);
   };
   // a change from the k it has now (a key, a double click)
-  const emitFromNow = (next: number) => {
+  const emitFromNow = (next: number, alt: boolean) => {
     last.current = k;
-    emit(next);
+    emit(next, alt);
   };
-  const toShare = (next: number) => {
-    if (Math.abs((next - 0.5) * span) < SNAP) emit(0);
-    else emit(curveFromMidShare(number.thresholds(next, MID_SHARE_EDGE, 1 - MID_SHARE_EDGE)));
+  const toShare = (next: number, alt: boolean) => {
+    if (Math.abs((next - 0.5) * span) < SNAP) emit(0, alt);
+    else emit(curveFromMidShare(number.thresholds(next, MID_SHARE_EDGE, 1 - MID_SHARE_EDGE)), alt);
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -107,7 +108,7 @@ export const CurvePoint = ({
     const startY = e.clientY;
     const tracked = trackPointer(
       e,
-      (move) => toShare(share + (move.clientY - startY) / span),
+      (move) => toShare(share + (move.clientY - startY) / span, move.altKey),
       () => setActive(false)
     );
     if (tracked) setActive(true);
@@ -118,7 +119,7 @@ export const CurvePoint = ({
     if (!direction) return;
     e.preventDefault();
     // up raises the point: more k on a rising stage, less on a falling one
-    emitFromNow(k + direction * Math.sign(y1 - y0) * KEY_STEP);
+    emitFromNow(k + direction * Math.sign(y1 - y0) * KEY_STEP, e.altKey);
   };
 
   return (
@@ -132,7 +133,7 @@ export const CurvePoint = ({
       aria-valuemax={max}
       aria-valuenow={k}
       onPointerDown={onPointerDown}
-      onDoubleClick={() => emitFromNow(fallback)}
+      onDoubleClick={(e) => emitFromNow(fallback, e.altKey)}
       onKeyDown={onKeyDown}
     >
       <circle r={POINT_HIT_RADIUS} fill='transparent' />

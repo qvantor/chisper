@@ -112,7 +112,7 @@ export const VelocityCurve = ({
         k={k}
         max={curveMax}
         fallback={0}
-        onChange={onCurveChange}
+        onChange={(k) => onCurveChange(k)}
       />
     </Chart>
     <Handlers>

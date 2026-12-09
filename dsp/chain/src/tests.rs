@@ -1404,6 +1404,32 @@ fn a_route_moves_a_knob_of_a_unit_once_a_block() {
     same(&after, &through(&mut unit, &input), "the level back");
 }
 
+// NOTE of the last note on a knob of a unit: its level for the note (no glide of its own), the unit set to the knob
+// moved, as by hand; a note without it (a route reads none): 0
+#[test]
+fn note_moves_a_knob_of_a_unit_by_the_level_of_the_last_note() {
+    use dsp_core::sources::NOTE_SOURCE;
+    let rate = 48000.0;
+    let input = signal(17, 8 * BLOCK, 0.4);
+    let mut chain = chain_of(rate, &[DISTORTION], 1.0, false);
+    chain.push(event(CLEAR, 0.0, 0.0, &[]));
+    let mut routes = Vec::new();
+    let target = DISTORTION as usize * KEYS + distortion::LEVEL;
+    route(&mut routes, target, NOTE_SOURCE, -12.0, -24.0, 12.0);
+    write(&mut chain, &routes);
+    chain.written(routes.len()).0.set_routes(&routes);
+    let mut played = note(0.0, 0.01, 1.0);
+    played[NOTE - 1] = 0.75;
+    write(&mut chain, &played);
+    chain.written(NOTE).0.set_note(true, &played);
+    let out = render(&mut chain, &input, |_, _| {});
+    let mut unit = Unit::new(DISTORTION, rate, &params()[0]).unwrap();
+    let mut values = [0.0; MAX_PARAMS];
+    values[distortion::LEVEL] = -12.0 * 0.75;
+    unit.set(1 << distortion::LEVEL, &values, true);
+    same(&out, &through(&mut unit, &input), "the level of NOTE");
+}
+
 // a macro on a knob of a unit, without a note: the event of its level is taken at its frame (the first block at
 // it or after it) and the level glides there in 10 ms, the unit set to the knob moved once a block as by hand; a
 // level that is not a number leaves its macro

@@ -19,6 +19,8 @@ import {
   MAX_PARAMS,
   MIX_KEY,
   NOTE,
+  NOTE_LEVEL,
+  NOTE_SOURCE,
   ROUTE,
   STAGE_CODE,
   TARGET_KEYS,
@@ -64,6 +66,7 @@ const SIZES = [
   'clipperKind',
   'clipperCode',
   'knee',
+  'noteSource',
 ];
 // then of each kind: its kind, how many params it has, the key of its mix (-1: its slot mixes)
 const KIND = 3;
@@ -105,7 +108,10 @@ describe('the layout of the chain core', () => {
       clipperKind: UNIT.clipper,
       clipperCode: STAGE_CODE.clipper,
       knee: KNEE,
+      noteSource: NOTE_SOURCE,
     });
+    // (NOTE of the last note after its envelopes)
+    expect(NOTE_LEVEL).toBe(NOTE - 1);
     expect(Object.keys(CHAIN_EVENT)).toHaveLength(10);
     expect(LFO_KNOBS).toHaveLength(5);
   });

@@ -20,6 +20,7 @@ pub use dsp_core::{envelope, glided, lfo, macros, sources};
 pub mod filter;
 pub mod modulation;
 pub mod noise;
+pub mod note;
 pub mod scope;
 pub mod shared;
 pub mod source;
@@ -36,6 +37,7 @@ use envelope::EnvelopeParams;
 use filter::{FilterOptions, Kind};
 use modulation::VoiceRoute;
 use noise::{NoiseKnobs, NoiseOptions};
+use note::VoiceNote;
 use scope::Scope;
 use shared::{Shared, IO_ROWS, LFO_STATE, PARAMS};
 use store::Store;
@@ -122,6 +124,16 @@ fn read_velocity(reader: &mut Reader) -> VoiceVelocity {
     VoiceVelocity {
         level: reader.next(),
         amp: reader.next(),
+    }
+}
+
+// the NOTE of a note: x, its level, a glide of x from (NaN: none), its seconds
+fn read_note(reader: &mut Reader) -> VoiceNote {
+    VoiceNote {
+        x: reader.next(),
+        level: reader.next(),
+        from: reader.next(),
+        seconds: reader.next(),
     }
 }
 
@@ -228,6 +240,7 @@ fn read_voice_options(reader: &mut Reader) -> VoiceOptions {
         })
         .collect();
     let velocity = read_velocity(reader);
+    let note = read_note(reader);
     let filter = read_filter(reader);
     let routes = read_routes(reader);
     VoiceOptions {
@@ -241,6 +254,7 @@ fn read_voice_options(reader: &mut Reader) -> VoiceOptions {
         routes,
         filter,
         velocity,
+        note,
     }
 }
 
@@ -379,6 +393,22 @@ pub unsafe extern "C" fn osc_scope_velocity(scope: *mut Scope, id: f64) {
     let velocity = read_velocity(&mut reader);
     let time = reader.next();
     (*scope).set_velocity(id, velocity, time);
+}
+
+/// a note took voice `id` over: its NOTE goes to the one in the command buffer (x, level, glide from, seconds) from
+/// the time after it (seconds of the context; 0: now)
+///
+/// # Safety
+/// `scope` comes from osc_scope_new and was not freed
+#[no_mangle]
+pub unsafe extern "C" fn osc_scope_note(scope: *mut Scope, id: f64) {
+    let mut reader = Reader {
+        values: command(),
+        at: 0,
+    };
+    let note = read_note(&mut reader);
+    let time = reader.next();
+    (*scope).set_note(id, note, time);
 }
 
 /// the params of voice `id` given directly from now on, for blocks of `frames`: their lengths (1: one value), then
@@ -538,6 +568,20 @@ pub extern "C" fn osc_model_design(
         design.fat,
     ]);
     1
+}
+
+/// the level at `x` of the curve of NOTE of the `count` points (x, level, k) of the command buffer (note.rs; NaN: not
+/// such points). The perf build: the specs hold `noteCurveLevel` of the app to it bit for bit
+#[cfg(feature = "perf")]
+#[no_mangle]
+pub extern "C" fn osc_note_curve_level(count: usize, x: f64) -> f64 {
+    let mut curve = note::NoteCurve::default();
+    let count = count.min(note::NOTE_POINTS + 1);
+    if curve.set(&command()[..count * note::POINT]) {
+        curve.level(x)
+    } else {
+        f64::NAN
+    }
 }
 
 /// the warp of `mode` at `knob` (warp.rs) on the `count` phases (0.32) of the command buffer, in place (a mode that
@@ -791,6 +835,17 @@ pub unsafe extern "C" fn osc_shared_macros_until(shared: *mut Shared, at: f64, u
     (*shared).set_macros_until(at, until, &command()[..macros::MACROS]);
 }
 
+/// the curve of NOTE of the voices: `count` points (x, level, k) in the command buffer (not such points: the curve
+/// as it was)
+///
+/// # Safety
+/// `shared` comes from osc_shared_new and was not freed
+#[no_mangle]
+pub unsafe extern "C" fn osc_shared_note_curve(shared: *mut Shared, count: usize) {
+    let count = count.min(note::NOTE_POINTS + 1);
+    (*shared).note_curve.set(&command()[..count * note::POINT]);
+}
+
 /// VoiceStats into the command buffer (the peak cost starts again)
 ///
 /// # Safety
@@ -944,6 +999,22 @@ pub unsafe extern "C" fn osc_voice_set_velocity(voice: *mut Voice) {
     let velocity = read_velocity(&mut reader);
     let time = reader.next();
     (*voice).set_velocity(velocity, time);
+}
+
+/// a note took the voice over: its NOTE goes to the one in the command buffer (x, level, glide from, seconds) from
+/// the time after it (seconds of the context; 0: now)
+///
+/// # Safety
+/// `voice` comes from osc_voice_new and was not freed
+#[no_mangle]
+pub unsafe extern "C" fn osc_voice_set_note(voice: *mut Voice) {
+    let mut reader = Reader {
+        values: command(),
+        at: 0,
+    };
+    let note = read_note(&mut reader);
+    let time = reader.next();
+    (*voice).set_note(note, time);
 }
 
 /// ends the voice at once (its process threw): its versions and mixes are given back

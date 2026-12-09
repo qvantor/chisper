@@ -19,6 +19,7 @@ import {
   LFO_TARGET,
   MIX_KEY,
   NEUTRAL_PARAMS,
+  NOTE_SOURCE,
   TARGET_KEYS,
 } from '../../common/chain/chain-params';
 import { LFO_STATE_INTERVAL } from '../../common/lfo/lfo-curve';
@@ -1818,6 +1819,13 @@ describe('fx', () => {
         expect(chainNote({ ...note(1), velo: 0.7 }, env)).not.toHaveProperty('velo');
         // a note without one (the track before its first velocity)
         expect(chainNote(note(1), velo)).not.toHaveProperty('velo');
+      });
+
+      it('its NOTE only while a route reads it, a level of 0 included', () => {
+        const noted = [{ ...velo[0], source: NOTE_SOURCE }];
+        expect(chainNote({ ...note(1), note: 0.4 }, noted)).toEqual({ ...note(1), note: 0.4 });
+        expect(chainNote({ ...note(1), note: 0 }, [...env, ...noted])).toEqual({ ...note(1), note: 0 });
+        expect(chainNote({ ...note(1), velo: 0.5, note: 0.4 }, velo)).toEqual({ ...note(1), velo: 0.5 });
       });
     });
   });

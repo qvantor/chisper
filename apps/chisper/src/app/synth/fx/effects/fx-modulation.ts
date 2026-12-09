@@ -4,6 +4,7 @@ import {
   LFO_KNOBS,
   LFO_SOURCE,
   MACRO_SOURCE,
+  NOTE_SOURCE,
   ROUTE_SCALES,
 } from '../../common/chain/chain-params';
 import { EnvelopeParams, envelopeValue } from '../../common/envelope/envelope-curve';
@@ -25,7 +26,8 @@ import {
 // the envelopes of the last note (read when it was pressed), the seconds of the context they started at and
 // were released at (null: the key is held); a note that started them again on a voice that sounds (mono):
 // the levels they start their attacks from (0 without). Its velocity: VELO, the source after the envelopes
-// (constant for the note), and its share of 127 (the dot of the chart of the velocity)
+// (constant for the note), and its share of 127 (the dot of the chart of the velocity); its NOTE (the key through
+// the curve of NOTE: constant for the note, the level it glides to under a portamento)
 export interface FxNote {
   envelopes: EnvelopeParams[];
   start: number;
@@ -33,6 +35,7 @@ export interface FxNote {
   from?: number[];
   velo?: number;
   velocity?: number;
+  note?: number;
 }
 
 // the scale of a knob: linear, log (octaves), pow (a share of its travel: the times of the LFOs)
@@ -76,10 +79,11 @@ const NO_MACROS: MacroLevels = () => NO_LEVELS;
 // the level of macro source `source` among `levels`
 const macroLevel = (levels: readonly number[], source: number) => levels[source - MACRO_SOURCE] ?? 0;
 
-// the level of source `source` (an envelope, VELO) of the note t seconds after its start: each route sums amount ×
-// level, the marks of the knobs show it (an LFO or a macro: 0, not of the note)
+// the level of source `source` (an envelope, VELO, NOTE) of the note t seconds after its start: each route sums
+// amount × level, the marks of the knobs show it (an LFO or a macro: 0, not of the note)
 export const noteLevel = (note: FxNote, source: number, t: number) => {
-  if (!isEnvelope(note, source)) return source < LFO_SOURCE ? (note.velo ?? 0) : 0;
+  if (!isEnvelope(note, source))
+    return source < LFO_SOURCE ? (note.velo ?? 0) : source === NOTE_SOURCE ? (note.note ?? 0) : 0;
   const released = note.release === null ? Infinity : note.release - note.start;
   return envelopeValue(note.envelopes[source], t, released, note.from?.[source]);
 };

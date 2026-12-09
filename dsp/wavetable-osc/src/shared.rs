@@ -5,6 +5,7 @@
 use crate::glided::glide_length;
 use crate::lfo::{LfoGlobal, LfoState, KNOBS, LFOS, STATE, TABLE};
 use crate::macros::{levels_of, Macros, MACROS};
+use crate::note::NoteCurve;
 use crate::store::{FRAME_GUARD, MAX_LEVEL_LENGTH};
 use crate::sub::SubPhase;
 use alloc::{vec, vec::Vec};
@@ -181,6 +182,8 @@ pub struct Shared {
     pub macros: Macros,
     macros_glide: f64,
     pub macro_epochs: [u32; MACROS],
+    // the curve of NOTE (note.rs): the levels of a glide of x
+    pub note_curve: NoteCurve,
     // the phase of the sub of the note started last (a note of Contiguous starts at it) and the serials of the subs
     pub sub: SubPhase,
     pub sub_serial: u64,
@@ -211,6 +214,7 @@ impl Default for Shared {
             macros: Macros::default(),
             macros_glide: 1.0,
             macro_epochs: [0; MACROS],
+            note_curve: NoteCurve::default(),
             sub: SubPhase::default(),
             sub_serial: 0,
             #[cfg(test)]

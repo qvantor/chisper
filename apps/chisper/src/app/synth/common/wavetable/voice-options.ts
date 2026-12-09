@@ -118,6 +118,16 @@ export interface VoiceVelocity {
   amp: number;
 }
 
+// NOTE of a note (the key of the note through the curve of NOTE: a source of the routes, after the macros): its x
+// (the MIDI note / 128, note-curve.ts) and its level; under a glide of the pitch (Legato of NOTE) x glides from
+// `from` over `seconds` from the time of the note as the pitch does (the core works the curve out on the way and
+// ends on it at x: the level is not read)
+export interface VoiceNote {
+  x: number;
+  level: number;
+  glide?: { from: number; seconds: number };
+}
+
 export interface VoiceOptions {
   osc: (VoiceOscOptions | null)[];
   // the noise of the note (none: off)
@@ -139,6 +149,8 @@ export interface VoiceOptions {
   filter: VoiceFilterOptions | null;
   // its velocity (none: no VELO, the amp 1); a note that takes the voice over changes it by a message
   velocity?: VoiceVelocity;
+  // its NOTE (none: 0); a note that takes the voice over changes it by a message
+  note?: VoiceNote;
   // a voice of mono (Poly 1): it lives on RELEASE_LEAD after the end of its release (silent, its phases running),
   // so a note sent it before that end takes it over (its gate comes at most RELEASE_LEAD late)
   mono?: boolean;
@@ -210,6 +222,19 @@ export interface VoicesVelocity {
   velocity: VoiceVelocity;
   time?: number;
 }
+// a note took the voice over: its NOTE goes to `note` from `time` (seconds of the context; none: the next block), at
+// that frame: in 10 ms, or with a glide of x as its pitch glides (a note of the track is sent ahead of its time)
+export interface VoicesNote {
+  kind: 'note';
+  voices: number[];
+  note: VoiceNote;
+  time?: number;
+}
+// the curve of NOTE of the node (its points [x, level, k], NotePoint of the schema): the glides of x read it
+export interface VoicesNoteCurve {
+  kind: 'noteCurve';
+  points: readonly (readonly [number, number, number])[];
+}
 // the knobs of a module of playing voices changed (those that don't play it take nothing)
 export type VoicesKnobs = {
   [M in KnobsModule]: { kind: 'knobs'; voices: number[]; module: M; values: VoiceModuleKnobs[M] };
@@ -222,7 +247,15 @@ export interface VoicesBend {
   instantly?: boolean;
 }
 export type VoiceEvent =
-  VoiceOn | VoiceAutomation | VoicesRoutes | VoicesFilter | VoicesVelocity | VoicesKnobs | VoicesBend;
+  | VoiceOn
+  | VoiceAutomation
+  | VoicesRoutes
+  | VoicesFilter
+  | VoicesVelocity
+  | VoicesNote
+  | VoicesKnobs
+  | VoicesBend
+  | VoicesNoteCurve;
 export interface VoiceEventsMessage {
   events: VoiceEvent[];
 }
@@ -296,7 +329,7 @@ export interface StoreFreedMessage {
 }
 
 // a route of a note: `source` (0: ENV 1, 1: ENV 2, 2: ENV 3, 3: VELO, the velocity after the envelopes, 4–7: LFO
-// 1–4, 8–11: MACRO 1–4, the levels of the node; MOD_SOURCES.indexOf) moves `param` (a param of the voice, 'cutoff'…,
+// 1–4, 8–11: MACRO 1–4, the levels of the node, 12: NOTE; MOD_SOURCES.indexOf) moves `param` (a param of the voice, 'cutoff'…,
 // or a knob of an LFO, 'lfo2.rate': no LFO goes there) by amount × its level (0..1; bipolar: amount × (level - ½)), in the units of the param in its
 // scale: linear, log (octaves: the base × 2^(amount × level)), pow (a share of the travel of the knob, max ·
 // share⁴: the times of the LFOs); the base plus every route is clamped to min..max, the range of the knob (the

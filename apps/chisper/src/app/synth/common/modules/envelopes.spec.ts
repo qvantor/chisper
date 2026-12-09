@@ -163,6 +163,115 @@ describe('envelopes', () => {
     expect($envelopes.value).toEqual(values);
   });
 
+  describe('NOTE', () => {
+    const curve: [number, number, number][] = [
+      [0, 0.2, 3.5],
+      [0.5, 1, -2],
+      [1, 0, 0],
+    ];
+
+    it('is the diagonal with Legato (Portamento Time) on by default: no section in the snapshot', () => {
+      const [{ $note }] = createEnvelopes();
+      expect($note.value).toEqual({
+        points: [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+        legato: true,
+      });
+      expect(getSnapshot()['env']).not.toHaveProperty('note');
+    });
+
+    it('takes points from x 0 to x 1, its curves on their grid; others change nothing', () => {
+      const [{ $note }, { setNotePoints }] = createEnvelopes();
+      setNotePoints([
+        [0, 0.2, 3.456],
+        [0.5, 1, -2],
+        [1, 0, 5],
+      ]);
+      expect($note.value.points).toEqual([
+        [0, 0.2, 3.46],
+        [0.5, 1, -2],
+        [1, 0, 0],
+      ]);
+      const before = $note.value;
+      setNotePoints([
+        [0.1, 0, 0],
+        [1, 1, 0],
+      ]);
+      setNotePoints([[0, 0, 0]]);
+      setNotePoints([
+        [0, 0, 0],
+        [1, 2, 0],
+      ]);
+      expect($note.value).toBe(before);
+    });
+
+    it('Init Graph: the diagonal again, Legato as it is', () => {
+      const [{ $note }, { setNotePoints, setNoteLegato, initNoteGraph }] = createEnvelopes();
+      setNotePoints(curve);
+      setNoteLegato(false);
+      initNoteGraph();
+      expect($note.value).toEqual({
+        points: [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+        legato: false,
+      });
+    });
+
+    it('is in the snapshot as note: { points, legato } without its defaults; applied, falsy kept, missing the defaults', () => {
+      const [{ $note }, { setNotePoints, setNoteLegato }] = createEnvelopes();
+      setNotePoints(curve);
+      expect(getSnapshot()['env']).toMatchObject({ note: { points: curve } });
+      expect((getSnapshot()['env'] as Record<string, unknown>)['note']).toEqual({ points: curve });
+      setNoteLegato(false);
+      const snapshot = getSnapshot();
+      expect((snapshot['env'] as Record<string, unknown>)['note']).toEqual({ points: curve, legato: false });
+      applySnapshot({});
+      expect($note.value).toEqual({
+        points: [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+        legato: true,
+      });
+      applySnapshot(snapshot);
+      expect($note.value).toEqual({ points: curve, legato: false });
+      // Legato off alone; a url snapshot of points that are none (it skips the schema): the diagonal
+      applySnapshot({ env: { note: { legato: false } } });
+      expect($note.value).toEqual({
+        points: [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+        legato: false,
+      });
+      applySnapshot({ env: { note: { points: [[0.5, 0, 0]], legato: 'x' } as never } });
+      expect($note.value).toEqual({
+        points: [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+        legato: true,
+      });
+      // (each knob alone: Legato off kept with points that are none)
+      applySnapshot({ env: { note: { points: [[0.5, 0, 0]], legato: false } as never } });
+      expect($note.value.legato).toBe(false);
+    });
+
+    it('its tab selected, the section of the velocity shows it until VELO is', () => {
+      const [{ $selected, $velocityTab }, { select }] = createEnvelopes();
+      expect($velocityTab.value).toBe('velo');
+      select('note');
+      select('lfo2');
+      expect([$selected.value, $velocityTab.value]).toEqual(['lfo2', 'note']);
+      select('velo');
+      expect($velocityTab.value).toBe('velo');
+    });
+  });
+
   it('does not read the old adsr key', () => {
     const [{ $envelopes }] = createEnvelopes();
     applySnapshot({ adsr: { attack: 0.5 } });

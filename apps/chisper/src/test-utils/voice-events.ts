@@ -5,7 +5,9 @@ import type {
   VoiceEventsMessage,
   VoiceFilterOptions,
   VoiceModuleKnobs,
+  VoiceNote,
   VoiceOptions,
+  VoicesNoteCurve,
   VoiceRoute,
   VoicesReportMessage,
   VoiceVelocity,
@@ -17,7 +19,8 @@ import { engineNodes } from './chain-node';
 // the voices of the engine node of a context as the main thread made them: each rebuilt from the events
 // the engine posted to the node (a voice from its `on`), its params AudioParam mocks the events of each are
 // played into (the calls and their order, the value at the current time), the routes and the filters sent to
-// it (and its velocities); bends() the pitch bends of the nodes, lfos() the states of their LFOs; end() and
+// it (and its velocities, its NOTEs); bends() the pitch bends of the nodes, lfos() the states of their LFOs,
+// noteCurves() the curves of NOTE sent to them; end() and
 // started() answer for the node as its processor tells them
 
 export interface VoicesNodeStub extends AudioWorkletNode {
@@ -46,6 +49,8 @@ export interface VoiceView {
     | { velocity: VoiceVelocity; time?: number }
     | KnobsMessage
   )[];
+  // the NOTEs sent to it (a note took it over), in order
+  notes: { note: VoiceNote; time?: number }[];
   // the node it plays in
   node: VoicesNodeStub;
 }
@@ -89,6 +94,7 @@ export const voiceEvents = (context: BaseAudioContext, engine: { flush: () => vo
   // the pitch bend of the voices (cents), every one sent in order, and the states of the LFOs
   const bends: number[] = [];
   const lfos: SeenLfos[] = [];
+  const noteCurves: VoicesNoteCurve['points'][] = [];
   const byId = new Map<number, VoiceView>();
   const read = new Map<VoicesNodeStub, number>();
 
@@ -106,6 +112,7 @@ export const voiceEvents = (context: BaseAudioContext, engine: { flush: () => vo
         values: event.params,
         params,
         messages: [],
+        notes: [],
         node,
       };
       views.push(view);
@@ -118,6 +125,15 @@ export const voiceEvents = (context: BaseAudioContext, engine: { flush: () => vo
     }
     if (event.kind === 'lfos') {
       lfos.push(event);
+      return;
+    }
+    if (event.kind === 'noteCurve') {
+      noteCurves.push(event.points);
+      return;
+    }
+    if (event.kind === 'note') {
+      const { note, time } = event;
+      event.voices.forEach((id) => byId.get(id)?.notes.push({ note, ...(time !== undefined && { time }) }));
       return;
     }
     if (
@@ -172,6 +188,10 @@ export const voiceEvents = (context: BaseAudioContext, engine: { flush: () => vo
       voices();
       return lfos;
     },
+    noteCurves: () => {
+      voices();
+      return noteCurves;
+    },
     // the node tells that the voice has ended, that it started at frame `started` (scheduled at `scheduled`)
     end: (view: VoiceView) => report(view, { ended: [view.id] }),
     started: (view: VoiceView, started: number, scheduled: number) =>
@@ -190,7 +210,16 @@ export interface VoiceWork {
 }
 
 // the events that change playing voices (not a note on nor the automation of a param; typed: a kind renamed fails)
-const CHANGES: SeenEvent['kind'][] = ['routes', 'filter', 'velocity', 'knobs', 'bend', 'lfos'];
+const CHANGES: SeenEvent['kind'][] = [
+  'routes',
+  'filter',
+  'velocity',
+  'note',
+  'noteCurve',
+  'knobs',
+  'bend',
+  'lfos',
+];
 const countEvents = (context: BaseAudioContext): VoiceWork => {
   const events = voicesNodes(context).flatMap((node) => eventsOf(node));
   const all = events.flatMap((message) => message.events);

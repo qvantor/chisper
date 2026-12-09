@@ -348,8 +348,9 @@ pub unsafe extern "C" fn chain_trap(chain: *mut Chain, stage: u32, call: u32) {
 /// it; LAYOUT of chain-layout.spec.ts names the values in this order): the sizes, the targets of the routes, the
 /// stage of the limiter, the events, the knobs of an LFO, the event of the macros, their source and count, the room
 /// of their queue (QUEUE of macros.rs: what the track may send ahead), the event of the mode of the last stage, the
-/// kind of the soft clip as a unit, the code of chain_new that makes the chain with it, its knee, then of each kind:
-/// the kind, how many params it has, the key of its mix (-1: its slot mixes). How many values it wrote
+/// kind of the soft clip as a unit, the code of chain_new that makes the chain with it, its knee, the source NOTE,
+/// then of each kind: the kind, how many params it has, the key of its mix (-1: its slot mixes). How many values it
+/// wrote
 #[cfg(feature = "perf")]
 #[no_mangle]
 pub extern "C" fn chain_layout() -> usize {
@@ -392,6 +393,7 @@ pub extern "C" fn chain_layout() -> usize {
         units::CLIPPER as f64,
         chain::CLIPPED as f64,
         clipper::KNEE as f64,
+        modulation::NOTE_SOURCE as f64,
     ];
     for kind in 0..units::SLOTS as u32 {
         values.push(kind as f64);

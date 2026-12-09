@@ -39,7 +39,7 @@ import {
 } from './common/modules';
 import { FilterProvider, FilterSection, useFilter } from './filter';
 import { Oscillator1, Oscillator2, MasterHandle, LimiterStatus } from './synth/components';
-import { VoicingSection } from './voicing';
+import { VOICING_WIDTH, VoicingSection } from './voicing';
 import { MidiInput, SettingsButton } from './settings';
 import { EnvelopeSection, VelocitySection } from './envelope';
 import { LfoSection } from './lfo';
@@ -92,10 +92,11 @@ const ModRow = styled.div`
   }
 `;
 
-// the velocity and the voicing under the filter
+// the velocity and the voicing under the filter: the voicing a column of its controls (VOICING_WIDTH), the rest the
+// charts of VELO and NOTE
 const ModRight = styled.div`
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) ${VOICING_WIDTH}px;
   gap: 1px;
 `;
 

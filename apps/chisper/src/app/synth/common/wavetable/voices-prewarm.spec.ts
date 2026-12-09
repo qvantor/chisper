@@ -215,11 +215,46 @@ describe('the warm-up of the voices', () => {
       notes.slice(1).map(({ voice }) => [voice, routesOf(voice)])
     );
     expect(notes.slice(8, 15).map(({ options }) => options.filter?.cutoff)).toEqual(Array(7).fill(200));
-    // the automation of its params, its velocity, the bend and the LFOs (a state at once, one that glides)
+    // the automation of its params, its velocity, its NOTE and the curve of the node, the bend and the LFOs (a state
+    // at once, one that glides)
     const kinds = new Set(applied.flat().map(({ kind }) => kind));
     expect([...kinds].sort()).toEqual(
-      ['bend', 'cancel', 'filter', 'knobs', 'on', 'ramp', 'set', 'target', 'velocity'].sort()
+      [
+        'bend',
+        'cancel',
+        'filter',
+        'knobs',
+        'note',
+        'noteCurve',
+        'on',
+        'ramp',
+        'set',
+        'target',
+        'velocity',
+      ].sort()
     );
+    // (NOTE: the curve of the node before the notes, of curved segments; on the gain of the sine of the first voice,
+    // x gliding over two blocks, then a note that takes it over inside block 2)
+    expect(applied[0][0]).toEqual({ kind: 'noteCurve', points: expect.any(Array) });
+    expect(applied[0][0].kind === 'noteCurve' && applied[0][0].points.some(([, , k]) => k !== 0)).toBe(true);
+    expect(notes[0].options.routes).toContainEqual({
+      source: 12,
+      param: 'gain2',
+      amount: 0.25,
+      min: 0,
+      max: 1,
+    });
+    expect(notes[0].options.note).toEqual({
+      x: 0.75,
+      level: 0.5,
+      glide: { from: 0.25, seconds: 256 / RATE },
+    });
+    expect(applied[0]).toContainEqual({
+      kind: 'note',
+      voices: [0],
+      note: { x: 0.5, level: 1 },
+      time: 320 / RATE,
+    });
     expect(applied[1]).toEqual([expect.objectContaining({ kind: 'filter', voices: [4, 5, 6, 7] })]);
     expect(applied[2].map((event) => [event.kind, 'module' in event ? event.module : null])).toEqual([
       ['knobs', 'noise'],
@@ -351,6 +386,45 @@ describe('the warm-up of the voices', () => {
     store.free();
     return { states, blocks };
   };
+
+  it('moves the gain of the sine of the voice of the scope by NOTE in every block it sounds', () => {
+    // the blocks of the scope, with its route of NOTE or without it (source 12)
+    const blocksOf = (noted: boolean) => {
+      const scope = createOscScope(core);
+      const store = createTableStoreWasm(scope);
+      const blocks: Float32Array[] = [];
+      prewarmVoices(scope, store, RATE, (warmStore, warmShared) => {
+        const voices = createVoiceScopeWasm(scope, RATE, warmStore, warmShared);
+        return {
+          ...voices,
+          apply: (events) =>
+            voices.apply(
+              events.map((event) =>
+                event.kind === 'on' && !noted
+                  ? {
+                      ...event,
+                      options: {
+                        ...event.options,
+                        routes: event.options.routes.filter(({ source }) => source !== 12),
+                      },
+                    }
+                  : event
+              )
+            ),
+          process: (frame, outL, outR) => {
+            voices.process(frame, outL, outR);
+            blocks.push(outL.slice());
+          },
+        };
+      });
+      store.free();
+      return blocks;
+    };
+    const [noted, plain] = [blocksOf(true), blocksOf(false)];
+    expect(noted.map((block, k) => block.some((value, i) => value !== plain[k][i]))).toEqual(
+      Array(6).fill(true)
+    );
+  });
 
   it('switches the LFO of the voice of the scope into Env with a loopback point: its pass over at once, it loops', () => {
     const { states, blocks } = heard();

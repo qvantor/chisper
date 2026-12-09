@@ -280,6 +280,13 @@ impl Scope {
         }
     }
 
+    /// voice `id` goes to the NOTE `note` from `time` (seconds of the context; 0: now)
+    pub fn set_note(&mut self, id: f64, note: crate::note::VoiceNote, time: f64) {
+        if let Some(voice) = self.voice(id) {
+            voice.voice.set_note(note, time);
+        }
+    }
+
     /// the params of voice `id` for the blocks of `frames` from now on, given directly (lengths, then PARAMS ×
     /// frames values); None: no such voice
     pub fn direct(&mut self, id: f64, frames: usize) -> Option<&mut [f32]> {

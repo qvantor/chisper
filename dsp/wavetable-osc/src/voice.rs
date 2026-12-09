@@ -7,8 +7,9 @@ use crate::filter::{self, Designs, FilterOptions, VoiceFilter};
 use crate::glided::{glide_length, Glided};
 use crate::lfo::{LfoBlock, LfoGlobal, DELAY, ENV, KNOBS, LFOS, RATE, RISE, SMOOTH};
 use crate::macros::MACROS;
-use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO};
+use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO, NOTE};
 use crate::noise::{pan_gains, Noise, NoiseOptions, PAN_CURVE};
+use crate::note::{NoteLevel, VoiceNote};
 use crate::shared::{
     Bus, CycleKey, Scratch, Shared, Steps, WarpedCycle, DIRECT_SAMPLES, MIX_SAMPLES, PARAMS, UNISON, VOICES,
 };
@@ -292,6 +293,7 @@ pub struct VoiceOptions {
     pub routes: Vec<VoiceRoute>,
     pub filter: Option<FilterOptions>,
     pub velocity: VoiceVelocity,
+    pub note: VoiceNote,
 }
 
 fn release_start(seen: f64, held: f64, lead: f64) -> f64 {
@@ -2331,6 +2333,8 @@ pub struct Voice {
     // the velocities notes take the voice over with (mono), each from its frame: the notes of the track are sent
     // ahead of their times
     pending_velocities: PendingVelocities,
+    // its NOTE (note.rs), with what notes that take it over wait to change it to
+    note: NoteLevel,
     filter: VoiceFilter,
     stop_frame: f64,
     kill_from: f64,
@@ -2419,6 +2423,10 @@ impl Voice {
         if modulation.uses_lfos() {
             lfos.iter_mut().for_each(LfoBlock::reserve);
         }
+        let mut note = NoteLevel::new(sample_rate, options.note, options.start);
+        if modulation.uses(NOTE) || lfo_mod.uses(NOTE) {
+            note.reserve(BLOCK);
+        }
         shared.grow(BLOCK);
         Voice {
             sample_rate,
@@ -2429,6 +2437,7 @@ impl Voice {
             envelopes,
             velocity: Velocity::new(sample_rate, options.velocity),
             pending_velocities: PendingVelocities::default(),
+            note,
             filter: VoiceFilter::new(sample_rate, options.filter),
             stop_frame: f64::INFINITY,
             kill_from: f64::INFINITY,
@@ -2586,9 +2595,13 @@ impl Voice {
     }
 
     pub fn set_routes(&mut self, routes: &[VoiceRoute]) {
-        // (the levels of the LFOs before the routes: an allocation that traps leaves the routes as they were)
+        // (the levels of the LFOs and of NOTE before the routes: an allocation that traps leaves the routes as they
+        // were)
         if routes.iter().any(|route| is_lfo(route.source as usize)) {
             self.lfos.iter_mut().for_each(LfoBlock::reserve);
+        }
+        if routes.iter().any(|route| route.source == NOTE as f64) {
+            self.note.reserve(BLOCK);
         }
         // (a change of type of the filter that waits for the end of a fade: its knobs keep the ranges of the type
         // that plays until it comes)
@@ -2660,6 +2673,7 @@ impl Voice {
                 velocity: &self.velocity.level,
                 lfos: &[],
                 macros: &shared.macros,
+                note: &self.note,
             };
             self.lfo_mod.apply(&bases, &sources, frame, a, b, n, restart);
         }
@@ -2699,6 +2713,14 @@ impl Voice {
     pub fn set_velocity(&mut self, velocity: VoiceVelocity, time: f64) {
         self.pending_velocities
             .push(ceil(time * self.sample_rate - 1e-6), velocity);
+    }
+
+    /// a note takes the voice over: its NOTE goes to `note` from `time` (seconds of the context; one before the next
+    /// block: from it), from its frame (inside a block too), in a line of ROUTE_GLIDE or a glide of x (its pitch
+    /// glides). Several wait, each for its frame (notes of the track sent ahead); one sent replaces those that wait
+    /// from its time on
+    pub fn set_note(&mut self, note: VoiceNote, time: f64) {
+        self.note.push(note, time);
     }
 
     // the last velocity whose frame the block starting at `frame` has reached
@@ -2835,8 +2857,18 @@ impl Voice {
             }
         }
         self.velocity.render(a as usize, b as usize);
+        // (its levels only while a route reads it: its changes taken all the same)
+        let reads =
+            self.modulation.active && (self.modulation.uses(NOTE) || (lfos && self.lfo_mod.uses(NOTE)));
+        let restarted = restart.map(|r| r as f64);
+        if self
+            .note
+            .render(frame, a, b, n, restarted, &shared.note_curve, reads)
+        {
+            self.wake_routes();
+        }
         if lfos {
-            self.render_lfos(frame, a, b, n, restart.map(|r| r as f64), shared);
+            self.render_lfos(frame, a, b, n, restarted, shared);
         }
         if self.filter.on {
             // (the cutoff no route reads: the filter alone, at the points of its pass: the ends of its spans, the
@@ -2859,9 +2891,9 @@ impl Voice {
                 velocity: &self.velocity.level,
                 lfos: &self.lfos,
                 macros: &shared.macros,
+                note: &self.note,
             };
-            self.modulation
-                .apply(&bases, &sources, frame, a, b, n, restart.map(|r| r as f64));
+            self.modulation.apply(&bases, &sources, frame, a, b, n, restarted);
         }
         let (a, b) = (a as usize, b as usize);
         shared.scratch.bus.clear(a, b);

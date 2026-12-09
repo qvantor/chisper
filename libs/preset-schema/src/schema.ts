@@ -483,8 +483,8 @@ export const ENVELOPE_CURVE_MAX = 10;
 // k on the grid of the points of the chart (steps of 0.01, CurveHandles of ui-kit) within ±ENVELOPE_CURVE_MAX: a
 // k near 0 is a line (1 - e^(-k) of a |k| below ~1e-16 is 0, the shape 0/0: a NaN envelope silences the voices
 // and stays in the loop of the native delay), e^(-k) of a k below -709 is Infinity
-export const envelopeCurve = (k: number) =>
-  Math.round(Math.min(ENVELOPE_CURVE_MAX, Math.max(-ENVELOPE_CURVE_MAX, k)) * 100) / 100;
+const curveOnGrid = (max: number) => (k: number) => Math.round(Math.min(max, Math.max(-max, k)) * 100) / 100;
+export const envelopeCurve = curveOnGrid(ENVELOPE_CURVE_MAX);
 
 const curveRange = (k: number) =>
   range(-ENVELOPE_CURVE_MAX, ENVELOPE_CURVE_MAX).default(k).transform(envelopeCurve);
@@ -561,12 +561,83 @@ const velocitySchema = z
   })
   .prefault({});
 
+// NOTE (key tracking): a source of the routes after the macros, the key of a note (x = its MIDI note / 128, 127 and
+// over 1; not the bend nor the octave of an oscillator) through a curve of points [x, level, k] (k the curve of the
+// segment after it: curveShape of the app, within ±NOTE_CURVE_MAX, the last point none) from x 0 to x 1, the diagonal
+// by default. With `legato` (Legato (Portamento Time), on by default) it glides with the pitch of a voice under a
+// portamento, else a voice a note takes over goes to its level in 10 ms. In the preset env.note: { points, legato },
+// the diagonal and legato on left out, the section too when nothing is left (the presets of before keep their hashes)
+export const NOTE_CURVE_MAX = 12;
+export const NOTE_POINTS_MAX = 64;
+export type NotePoint = [number, number, number];
+export type NoteKnobs = {
+  points: readonly NotePoint[];
+  legato: boolean;
+};
+// the section of a preset: what isn't a default
+export type NoteSection = { points?: NotePoint[]; legato?: boolean };
+export const NOTE_DIAGONAL: readonly NotePoint[] = [
+  [0, 0, 0],
+  [1, 1, 0],
+];
+export const NOTE_DEFAULTS: NoteKnobs = { points: NOTE_DIAGONAL, legato: true };
+// k on the grid of the points of the chart (steps of 0.01) within ±NOTE_CURVE_MAX (as envelopeCurve)
+export const noteCurve = curveOnGrid(NOTE_CURVE_MAX);
+// from x 0 to x 1, going up (two at one x: a step)
+const spansTheKeys = (points: NotePoint[]) =>
+  startsAtZeroAscending(points) && points[points.length - 1][0] === 1;
+export const isNoteDiagonal = (points: readonly NotePoint[]) =>
+  points.length === 2 && points.every((point, i) => point.every((value, j) => value === NOTE_DIAGONAL[i][j]));
+const notePointsSchema = z
+  .array(z.tuple([range(0, 1), range(0, 1), range(-NOTE_CURVE_MAX, NOTE_CURVE_MAX).transform(noteCurve)]))
+  .min(2)
+  .max(NOTE_POINTS_MAX)
+  .refine(spansTheKeys)
+  // (the last point has no segment: no curve)
+  .transform((points) =>
+    points.map((point, i): NotePoint => (i === points.length - 1 ? [point[0], point[1], 0] : point))
+  );
+// points of a curve of NOTE as a preset has them (the curves on their grid), null: not such points
+export const notePointsOf = (points: unknown): NotePoint[] | null => {
+  const parsed = notePointsSchema.safeParse(points);
+  return parsed.success ? parsed.data : null;
+};
+// what of the points and Legato of NOTE isn't a default (nothing: no section)
+const sectionOf = (points: readonly NotePoint[] | undefined, legato: boolean | undefined) => {
+  const section: NoteSection = {};
+  if (points && !isNoteDiagonal(points)) section.points = [...points];
+  if (legato === false) section.legato = false;
+  return Object.keys(section).length > 0 ? section : undefined;
+};
+const noteSchema = z
+  .object({
+    points: notePointsSchema.optional(),
+    legato: z.boolean().optional(),
+  })
+  .optional()
+  .transform((note) => sectionOf(note?.points, note?.legato))
+  // (an optional key of the preset: none is no key)
+  .optional();
+// the knobs of NOTE of a section (of a preset, of a url snapshot, which skips presetDataSchema: anything), each the
+// default where it isn't one (points that are none leave Legato as it is written)
+export const noteKnobsOf = (value: unknown): NoteKnobs => {
+  const section: { points?: unknown; legato?: unknown } =
+    value !== null && typeof value === 'object' ? value : {};
+  return {
+    points: notePointsOf(section.points) ?? NOTE_DEFAULTS.points,
+    legato: typeof section.legato === 'boolean' ? section.legato : NOTE_DEFAULTS.legato,
+  };
+};
+// the section of a preset of the knobs of NOTE (none: the defaults; the knobs are those of the schema already)
+export const noteSection = ({ points, legato }: NoteKnobs) => sectionOf(points, legato);
+
 const envSchema = z
   .object({
     e1: envelopeSchema('env1'),
     e2: envelopeSchema('env2'),
     e3: envelopeSchema('env3'),
     vel: velocitySchema,
+    note: noteSchema,
   })
   .prefault({});
 
@@ -750,11 +821,11 @@ const macSchema = z
 // source × amount, a share of the range of the knob in its scale (-1..1, a log knob in octaves: +0.5 on
 // Cutoff is about +5.5 octaves). Saved as { 'env2:osc1.wave': 0.5 }: one route per source and knob; a bipolar one
 // (around the knob, amount × (level - ½)) as { 'lfo1:filter.gain': { a: 0.5, bi: true } }, one switched off (kept,
-// moving nothing) with off: { a: 0.5, off: true }. The sources: the envelopes, the velocity (VELO), the LFOs, then
-// the macros (only appended to); an index into MOD_SOURCES is the index of the source in the voice and the chain.
-// The knobs of the LFOs take no LFO
-export type ModSource = EnvelopeId | 'velo' | LfoId | MacroId;
-export const MOD_SOURCES: readonly ModSource[] = [...ENVELOPES, 'velo', ...LFOS, ...MACROS];
+// moving nothing) with off: { a: 0.5, off: true }. The sources: the envelopes, the velocity (VELO), the LFOs, the
+// macros, then NOTE (only appended to); an index into MOD_SOURCES is the index of the source in the voice and the
+// chain. The knobs of the LFOs take no LFO
+export type ModSource = EnvelopeId | 'velo' | LfoId | MacroId | 'note';
+export const MOD_SOURCES: readonly ModSource[] = [...ENVELOPES, 'velo', ...LFOS, ...MACROS, 'note'];
 export const isLfo = (source: string): source is LfoId => (LFOS as readonly string[]).includes(source);
 // the target of a route moves a knob of an LFO (lfo2.rate): no LFO goes there
 export const isLfoKnob = (target: string) => /^lfo[1-4]\./.test(target);
@@ -762,7 +833,9 @@ export const isLfoKnob = (target: string) => /^lfo[1-4]\./.test(target);
 // knob (a full one takes none)
 export const MOD_ROUTES_MAX = 64;
 export const MOD_KNOB_SOURCES_MAX = 4;
-const modKeySchema = z.string().regex(/^(env[1-3]|velo|lfo[1-4]|macro[1-4]):[a-z][a-z0-9]*\.[a-z][a-z0-9]*$/);
+const modKeySchema = z
+  .string()
+  .regex(/^(env[1-3]|velo|lfo[1-4]|macro[1-4]|note):[a-z][a-z0-9]*\.[a-z][a-z0-9]*$/);
 // an object has a flag: a route without one is its amount
 const modValueSchema = z.union([
   range(-1, 1),

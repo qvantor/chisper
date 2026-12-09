@@ -3,13 +3,14 @@ title: 'Synth Modulation: Envelopes, LFOs and Velocity on Any Knob'
 h1: 'Modulation: envelopes, LFOs, macros and velocity'
 description: 'Drag an envelope, an LFO, a macro or velocity onto any knob of Chisper: ADSR with curves, tempo-synced LFOs, sidechain pumps, drawn LFO shapes, 64 routes.'
 nav: 'Modulation'
-updated: 2026-12-04
+updated: 2026-12-09
 preset: zesty-drive-bass
 image: modulation-drag
 ---
 
 Modulation makes a knob move by itself. In Chisper you drag the tab of a source (an envelope, ENV 1–3, an LFO,
-LFO 1–4, a macro, MACRO 1–4, or the velocity of the notes, VELO) onto any knob; the knob then moves with that
+LFO 1–4, a macro, MACRO 1–4, the velocity of the notes, VELO, or their key, NOTE) onto any knob; the knob then
+moves with that
 source, up or around its own value, as far as the amount you set. A preset holds up to 64 such routes, four on one
 knob.
 
@@ -26,7 +27,7 @@ The sources are the tabs of the bottom row of the synth, each with a color of it
   the color of the macro.
 - **ENV 1**, **ENV 2**, **ENV 3** (right of the macros): three envelopes. ENV 1 is also the volume of every note.
 - **LFO 1** to **LFO 4** (bottom centre): four LFOs.
-- **VELO** (bottom right, beside Voicing): the velocity of each note.
+- **VELO** and **NOTE** (bottom right, beside Voicing): the velocity of each note and its key.
 
 The dot of a tab counts the routes of that source. The tab you clicked last is the selected one: knobs show its
 routes, and only its routes can be changed on them.
@@ -239,6 +240,32 @@ The computer keyboard and the on-screen piano play every note at velocity 100. T
 [MIDI keyboard](/manual/midi-keyboard-setup/).
 
 </Note>
+
+## Key: NOTE
+
+The NOTE tab, beside VELO, shows how the key of a note becomes a level from 0 to 1: the lowest MIDI note (0) on the
+left of the chart, the highest (127) on the right. By default the curve is a straight line: every key up is a little
+higher, and middle C (60) is a bit under half. The dots on the curve are the notes that sound.
+
+Drag NOTE onto **Cutoff** and higher notes are brighter, as on an acoustic instrument (key tracking). Only the key
+counts: the pitch wheel, **Oct** and **Semi** don't change NOTE. A note keeps its level for as long as it sounds.
+
+### How do I draw the curve of NOTE?
+
+- **Add a point:** double-click the chart where it should go.
+- **Move a point:** drag it. It stays between its neighbours; drop it onto a neighbour for a jump. The first and the
+  last point stay at the ends: they move only up and down.
+- **Remove a point:** double-click it. The first and the last point can't be removed.
+- **Bend a segment:** drag the point in its middle up or down; double-click it to make it straight again. Hold
+  <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac) while you drag and every segment bends by as much.
+- Up to 64 points.
+
+Right-click the NOTE tab (on a touch screen, hold it) for its menu:
+
+- **Legato (Portamento Time)**, on by default: when the pitch of a note glides from the note before
+  (**Portamento** of Voicing), NOTE glides with it, in the same time. Turn it off and NOTE goes to the new key at
+  once.
+- **Init Graph**: the straight line again.
 
 ## Macros: MACRO 1 to MACRO 4
 

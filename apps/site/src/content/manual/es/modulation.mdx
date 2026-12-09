@@ -3,13 +3,14 @@ title: 'Modulación: envolvente ADSR, LFO y velocidad en cualquier perilla'
 h1: 'Modulación: envolventes, LFO, macros y velocidad'
 description: 'Arrastra una envolvente, un LFO, un macro o la velocidad a cualquier perilla: ADSR con curvas, LFO a tempo, bombeo sidechain, formas dibujadas, 64 rutas.'
 nav: 'Modulación'
-updated: 2026-12-04
+updated: 2026-12-09
 preset: zesty-drive-bass
 image: modulation-drag
 ---
 
 La modulación hace que una perilla se mueva sola. En Chisper modulas arrastrando la pestaña de una fuente (una
-envolvente, ENV 1–3; un LFO, LFO 1–4; un macro, MACRO 1–4; o la velocidad de las notas, VELO) a cualquier perilla,
+envolvente, ENV 1–3; un LFO, LFO 1–4; un macro, MACRO 1–4; la velocidad de las notas, VELO; o su tecla, NOTE) a
+cualquier perilla,
 y a partir de ahí la perilla se mueve con esa fuente, hacia arriba o alrededor de su propio valor, hasta donde marque
 la cantidad que fijes. Un preset admite hasta 64 de estas rutas, cuatro por perilla.
 
@@ -28,7 +29,7 @@ Las fuentes son las pestañas de la fila inferior del sintetizador, cada una con
 - **ENV 1**, **ENV 2**, **ENV 3** (a la derecha de los macros): tres envolventes. ENV 1 es además el volumen de
   cada nota.
 - **LFO 1** a **LFO 4** (abajo en el centro): cuatro LFO.
-- **VELO** (abajo a la derecha, junto a Voicing): la velocidad de cada nota.
+- **VELO** y **NOTE** (abajo a la derecha, junto a Voicing): la velocidad de cada nota y su tecla.
 
 El punto de una pestaña cuenta las rutas de esa fuente. La última pestaña en la que hiciste clic es la
 seleccionada: las perillas muestran sus rutas, y solo esas rutas se pueden cambiar en ellas.
@@ -255,6 +256,35 @@ El teclado del ordenador y el piano en pantalla tocan todas las notas a velocida
 fuertes, usa un [teclado MIDI](/es/manual/teclado-midi/).
 
 </Note>
+
+## Tecla: NOTE
+
+La pestaña NOTE, junto a VELO, muestra cómo la tecla de una nota se convierte en un nivel de 0 a 1: la nota MIDI más
+grave (0) a la izquierda del gráfico, la más aguda (127) a la derecha. Por defecto la curva es una recta: cada tecla
+más arriba da un nivel un poco más alto, y el do central (60) queda algo por debajo de la mitad. Los puntos sobre la
+curva son las notas que suenan.
+
+Arrastra NOTE a **Cutoff** y las notas más agudas sonarán más brillantes, como en un instrumento acústico
+(seguimiento de teclado). Solo cuenta la tecla: la rueda de pitch, **Oct** y **Semi** no cambian NOTE. Una nota
+conserva su nivel mientras suena.
+
+### ¿Cómo dibujo la curva de NOTE?
+
+- **Añadir un punto:** haz doble clic en el gráfico donde deba ir.
+- **Mover un punto:** arrástralo. Se queda entre sus vecinos; suéltalo sobre un vecino para hacer un salto. El
+  primer y el último punto se quedan en los extremos: solo se mueven hacia arriba y hacia abajo.
+- **Quitar un punto:** haz doble clic en él. El primer y el último punto no se pueden quitar.
+- **Curvar un segmento:** arrastra hacia arriba o hacia abajo el punto de su centro; con un doble clic vuelve a
+  quedar recto. Mantén pulsada <kbd>Alt</kbd> (<kbd>Option</kbd> en un Mac) mientras arrastras y todos los segmentos
+  se curvan lo mismo.
+- Hasta 64 puntos.
+
+Haz clic derecho en la pestaña NOTE (en una pantalla táctil, mantenla pulsada) para abrir su menú:
+
+- **Legato (Portamento Time)**, activado por defecto: cuando la altura de una nota se desliza desde la nota anterior
+  (**Portamento** de Voicing), NOTE se desliza con ella, en el mismo tiempo. Desactívalo y NOTE pasa a la nueva tecla
+  enseguida.
+- **Init Graph**: de nuevo la recta.
 
 ## Macros: de MACRO 1 a MACRO 4
 
