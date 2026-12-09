@@ -2049,18 +2049,23 @@ mod warped {
     use crate::shared::CycleKey;
     use crate::store::MAX_LEVEL_LENGTH;
     use crate::targets::WARP;
-    use crate::warp::{self, BEND_BOTH, BEND_DOWN, BEND_UP, OFF, PWM, QUANTIZE};
+    use crate::warp::{self, BEND_BOTH, BEND_DOWN, BEND_UP, OFF, PWM, QUANTIZE, SYNC};
     use jsmath::exp;
 
     // a version of table 1 of one frame on the levels of two_level_frames (255 and 127 harmonics: pitch_x): a saw of
     // each, its guards around it
     fn saw_levels(store: &mut Store) {
+        saw_levels_at(store, 1.0);
+    }
+
+    // saw_levels as the version `version`
+    fn saw_levels_at(store: &mut Store, version: f64) {
         let (lengths, harmonics) = ([1024usize, 512], [255, 127]);
         let sizes = lengths.map(|length| length + FRAME_GUARD);
         let offsets = vec![0, sizes[0] as i32, (sizes[0] + sizes[1]) as i32];
         let layout = [vec![255, 127, 0], vec![1024, 512, 1], offsets.clone()];
         let length = sizes[0] + sizes[1] + 1 + FRAME_GUARD;
-        let slot = store.begin(1, 1.0, 1, layout, length, 0.0).expect("a slot");
+        let slot = store.begin(1, version, 1, layout, length, 0.0).expect("a slot");
         let data = store.chunk(slot, 0, length).expect("its room");
         for l in 0..2 {
             let len = lengths[l];
@@ -2279,6 +2284,7 @@ mod warped {
                 (BEND_BOTH, 0.5),
                 (PWM, 0.0),
                 (QUANTIZE, 0.0),
+                (SYNC, 0.0),
             ] {
                 assert_eq!(
                     play(warp, 3.0, frequency, 2048, 128, |_, _| ()),
@@ -2298,6 +2304,7 @@ mod warped {
             (BEND_BOTH, 0.1),
             (PWM, 0.5),
             (QUANTIZE, 0.7),
+            (SYNC, 0.25),
         ] {
             let warped = play(warp, 1.0, still, 1024, 128, |_, _| ());
             assert!(
@@ -2310,7 +2317,14 @@ mod warped {
     #[test]
     fn a_warped_block_cut_into_other_spans_plays_the_same_bits() {
         // (Quantize: its steps smoothed from the samples either side of a span, fine steps and coarse ones)
-        for warp in [(BEND_UP, 0.7), (PWM, 0.5), (QUANTIZE, 0.7), (QUANTIZE, 0.15)] {
+        let warps = [
+            (BEND_UP, 0.7),
+            (PWM, 0.5),
+            (QUANTIZE, 0.7),
+            (QUANTIZE, 0.15),
+            (SYNC, 0.25),
+        ];
+        for warp in warps {
             let whole = play(warp, 4.0, still, 2048, 128, |_, _| ());
             assert_eq!(play(warp, 4.0, still, 2048, 64, |_, _| ()), whole, "{warp:?}");
             assert_eq!(play(warp, 4.0, still, 2048, 48, |_, _| ()), whole, "{warp:?}");
@@ -2371,28 +2385,128 @@ mod warped {
 
     #[test]
     fn a_new_mode_crossfades_into_the_sound_of_that_mode() {
-        let switch = |frame: usize, voice: &mut Voice| {
-            if frame == 512 {
-                voice.set_knobs(WARP, &[PWM as f64, 0.6, 0.0, 0.0]);
+        // (Sync into and out of it, the knob as it was: its slave from the phases of the crossfade, as a voice of it
+        // from the start; the levels of each mode on a flat, read alone as the version a crossfade goes to reads them)
+        let modes = [
+            ((BEND_UP, 0.6), (PWM, 0.6)),
+            ((PWM, 0.215), (SYNC, 0.215)),
+            ((SYNC, 0.215), (BEND_UP, 0.215)),
+        ];
+        for (old, new) in modes {
+            let switch = |frame: usize, voice: &mut Voice| {
+                if frame == 512 {
+                    voice.set_knobs(WARP, &[new.0 as f64, new.1, 0.0, 0.0]);
+                }
+            };
+            let switched = play(old, 1.0, still, 2048, 128, switch);
+            let (from, to) = (
+                play(old, 1.0, still, 2048, 128, |_, _| ()),
+                play(new, 1.0, still, 2048, 128, |_, _| ()),
+            );
+            // the old mode until the block of the event, a crossfade of 10 ms (480 samples) from it, the new one after
+            assert_eq!(switched[..512], from[..512]);
+            for i in 512..992 {
+                let share = (i - 512) as f64 / 480.0;
+                let expected = from[i] as f64 + (to[i] as f64 - from[i] as f64) * share;
+                assert!(
+                    (switched[i] as f64 - expected).abs() < 1e-5,
+                    "{old:?} to {new:?}, {i}: {} against {expected}",
+                    switched[i]
+                );
+            }
+            assert_eq!(switched[1024..], to[1024..], "{old:?} to {new:?}");
+        }
+    }
+
+    // the samples of a cycle of the voice of `play` at `still`
+    fn still_cycle() -> f64 {
+        RATE / still(0) as f64
+    }
+
+    #[test]
+    fn a_knob_of_sync_is_taken_at_once_and_its_slave_runs_on_to_the_wrap() {
+        // a knob that jumps (a `knobs` event at 1280, after a wrap of the voice at about 1150): no one-pole, its slave
+        // bends from where it is (a drift) until the voice wraps, then the map of the new ratio: the bits of a voice
+        // of that knob all along (the levels of both on their flats: read alone, no mix built in another block)
+        let mut drifts = Vec::new();
+        let event = |frame: usize, voice: &mut Voice| {
+            if frame == 1280 {
+                voice.set_knobs(WARP, &[SYNC as f64, 0.2, 0.0, 0.0]);
+            }
+            drifts.push((frame, voice.warp_drift(0, 0), voice.warp_smoothed(0)));
+        };
+        let moved = play((SYNC, 0.1), 1.0, still, 4096, 128, event);
+        let (before, after) = (
+            play((SYNC, 0.1), 1.0, still, 4096, 128, |_, _| ()),
+            play((SYNC, 0.2), 1.0, still, 4096, 128, |_, _| ()),
+        );
+        assert_eq!(moved[..1280], before[..1280]);
+        // (the knob as it is: no glide)
+        assert!(drifts
+            .iter()
+            .all(|(frame, _, knob)| *frame <= 1280 || *knob == 0.2f32 as f64));
+        // (the drift after each block: from the block of the jump to the one the voice wraps in, under a cycle)
+        let drifting: Vec<usize> = drifts
+            .iter()
+            .filter(|(_, d, _)| *d != 0.0)
+            .map(|(f, ..)| *f)
+            .collect();
+        let cycle = still_cycle();
+        assert!(cycle > 256.0);
+        assert_eq!(drifting.first(), Some(&1408));
+        let last = *drifting.last().unwrap();
+        assert!((last as f64) < 1280.0 + cycle, "{drifting:?}");
+        assert_eq!(drifting.len(), (last - 1408) / 128 + 1);
+        assert!(moved[1280..1408] != after[1280..1408]);
+        assert!(moved[1280..1408] != before[1280..1408]);
+        // (the block it wraps in drifts until there)
+        assert!(moved[last..last + 128] != after[last..last + 128]);
+        assert_eq!(moved[last + 128..], after[last + 128..]);
+    }
+
+    #[test]
+    fn a_knob_of_sync_back_at_0_plays_the_bits_of_no_warp_once_its_slave_wraps() {
+        // k = 1 at 0, the map neutral, but the slave of a knob that moved drifts until the voice wraps
+        let back = |frame: usize, voice: &mut Voice| {
+            if frame == 1280 {
+                voice.set_knobs(WARP, &[SYNC as f64, 0.0, 0.0, 0.0]);
             }
         };
-        let switched = play((BEND_UP, 0.6), 1.0, still, 2048, 128, switch);
-        let (from, to) = (
-            play((BEND_UP, 0.6), 1.0, still, 2048, 128, |_, _| ()),
-            play((PWM, 0.6), 1.0, still, 2048, 128, |_, _| ()),
-        );
-        // the old mode until the block of the event, a crossfade of 10 ms (480 samples) from it, the new one after
-        assert_eq!(switched[..512], from[..512]);
-        for i in 512..992 {
-            let share = (i - 512) as f64 / 480.0;
-            let expected = from[i] as f64 + (to[i] as f64 - from[i] as f64) * share;
-            assert!(
-                (switched[i] as f64 - expected).abs() < 1e-5,
-                "{i}: {} against {expected}",
-                switched[i]
-            );
+        let moved = play((SYNC, 0.2), 1.0, still, 8192, 128, back);
+        let plain = play((OFF, 0.0), 1.0, still, 8192, 128, |_, _| ());
+        assert!(moved[1280..1408] != plain[1280..1408]);
+        // (and the glide of its levels from those of k·f to its own: a fade)
+        assert_eq!(moved[4096..], plain[4096..]);
+    }
+
+    #[test]
+    fn a_step_of_the_pitch_at_the_edge_of_a_block_keeps_the_wraps_of_the_slave() {
+        // the pitch an octave up or down from the block at 128 (blocks of 32): whether its first sample wraps is of the
+        // step into it from the last sample of the block before, not of the step of its own block. The voice from
+        // phase 0, a cycle of 126.5 samples (it wraps at 127) or 127.25 (at 128). Up: k jumps at 128 from 1 (the loop
+        // of no warp played the blocks before), a drift of what it moved times the phase there on to the next wrap,
+        // past the block (by the step of its block 128 wrapped: no drift); down: the drift of a jump of k at 64 ends
+        // at 128 (by the step of its block it didn't: the drift went on)
+        for (cycle, ratio, jump) in [(126.5, 2.0, 128), (127.25, 0.5, 64)] {
+            let f = (RATE / cycle) as f32;
+            let frequency = |i: usize| if i < 128 { f } else { (f as f64 * ratio) as f32 };
+            let mut drifts = Vec::new();
+            let knob = |frame: usize, voice: &mut Voice| {
+                if frame == jump {
+                    voice.set_knobs(WARP, &[SYNC as f64, 0.7, 0.0, 0.0]);
+                }
+                drifts.push(voice.warp_drift(0, 0));
+            };
+            let up = ratio > 1.0;
+            play((SYNC, if up { 0.0 } else { 0.5 }), 1.0, frequency, 256, 32, knob);
+            // (the drift after the block before 128 and after the one at 128)
+            let (before, after) = (drifts[4], drifts[5]);
+            if up {
+                assert!(before == 0.0 && after > 0.0, "{drifts:?}");
+            } else {
+                assert!(before > 0.0 && after == 0.0, "{drifts:?}");
+            }
         }
-        assert_eq!(switched[1024..], to[1024..]);
     }
 
     // the runs of level_cut over xs[from..=end]: (a, b, level, w at a, w at b)
@@ -2799,6 +2913,174 @@ mod warped {
                 to == bend_down
             );
         }
+    }
+
+    #[test]
+    fn sync_plays_the_mixes_of_the_levels_of_its_ratio_through_its_map() {
+        // a still knob: the mixes of the levels of k·f on their crossfade (unison 3, each voice its own pitch) read
+        // through its map as a level is (no warped mix: its jump read linearly from a table would not be the one of
+        // the voice read directly), against the same refused every build: the bits of before until its first steady
+        // block, then within 137.7 to 140.6 dB of its peak, its RMS 143.4 to 146.1 under the RMS of the voice
+        for (knob, x) in [(0.5, 3.3), (0.8, 0.55), (0.35, 7.69)] {
+            let (table, direct) = with_and_without_builds(255, (SYNC, knob), 3.0, x, 2048, |_, _| ());
+            assert_eq!(table[..128], direct[..128]);
+            assert!(table[128..] != direct[128..], "{knob} at {x}: no mix");
+            let (largest, rms) = difference_db(&direct, &table);
+            assert!(
+                largest < -135.0 && rms < -140.0,
+                "{knob} at {x}: {largest} dB, RMS {rms} dB"
+            );
+        }
+    }
+
+    #[test]
+    fn sync_goes_silent_once_its_ratio_takes_the_pitch_past_the_levels() {
+        // no top level held (the levels of k·f up to the silent one, as the reference goes silent there): a note whose
+        // fundamental is 11.5 levels under the silent one plays at 0.9 (k 11.9: 10.7 levels up), not at 1 (k 16: 12)
+        let silent = {
+            let mut store = Store::default();
+            saw_table(&mut store, 255);
+            let latest = store.latest(1).expect("the table");
+            store.levels(latest).lengths.len() as f64 - 1.0
+        };
+        let x = silent - 11.5;
+        let quiet = render_saw(255, (SYNC, 1.0), 1.0, x, 1024, 128, |_, _, _| true);
+        assert!(quiet.iter().all(|v| *v == 0.0));
+        let loud = render_saw(255, (SYNC, 0.9), 1.0, x, 1024, 128, |_, _, _| true);
+        assert!(loud.iter().any(|v| v.abs() > 0.1));
+    }
+
+    #[test]
+    fn a_running_slave_cut_into_other_blocks_plays_the_same_bits() {
+        // a knob stepped every 128 samples (an automation), its levels on the flat of level 0 (read alone in a steady
+        // block and in one that isn't), a unison of 3: the same bits in blocks of 64 and 32 (the drifts carried from
+        // a block to the next, the step of k into each)
+        let mut drifted = false;
+        let mut run = |size: usize| {
+            render(
+                saw_levels,
+                (SYNC, 0.1),
+                3.0,
+                still,
+                4096,
+                size,
+                |frame, voice, _| {
+                    drifted |= voice.warp_drift(0, 1) != 0.0;
+                    if frame % 128 == 0 {
+                        let knob = 0.05 + 0.11 * jsmath::sin(frame as f64 / 300.0).abs();
+                        voice.set_knobs(WARP, &[SYNC as f64, knob, 0.0, 0.0]);
+                    }
+                    true
+                },
+            )
+        };
+        let whole = run(128);
+        for size in [64, 32] {
+            let cut = run(size);
+            let first = cut.iter().zip(&whole).position(|(a, b)| a != b);
+            assert_eq!(first, None, "blocks of {size}");
+        }
+        assert!(drifted);
+    }
+
+    // a voice of Sync at `warp` on saw_levels (version 1) at `still`, 4096 frames in blocks of 128, `event` called
+    // before each one (new versions of the table, knobs): its left channel
+    fn sync_versions(warp: f64, mut event: impl FnMut(usize, &mut Voice, &mut Store)) -> Vec<f32> {
+        let mut store = Store::default();
+        saw_levels_at(&mut store, 1.0);
+        let mut shared = Shared::default();
+        let osc = OscOptions {
+            table: 1,
+            unison: 1.0,
+            phase: 0.0,
+            phase_rand: 0.0,
+            random: [0.0; 8],
+            shape: UnisonShape::default(),
+            warp_mode: SYNC,
+            warp,
+            pan: 0.0,
+        };
+        let options = VoiceOptions {
+            osc: [Some(osc), None],
+            ..note()
+        };
+        let mut voice = Voice::new(RATE, options, &mut shared);
+        voice.attach(&mut store, &mut shared);
+        let frames = 4096;
+        let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+        let f = [still(0)];
+        let params: [&[f32]; 12] = [
+            &f,
+            &[1.0],
+            &[0.0],
+            &[0.0],
+            &[30.0],
+            &[1.0],
+            &[0.5],
+            &[0.0],
+            &[0.0],
+            &[0.0],
+            &[1.0],
+            &[0.5],
+        ];
+        for frame in (0..frames).step_by(128) {
+            event(frame, &mut voice, &mut store);
+            let (l, r) = (&mut left[frame..frame + 128], &mut right[frame..frame + 128]);
+            voice.process(frame as f64, &params, &[0.0], l, r, &mut store, &mut shared);
+        }
+        voice.end(&mut store, &mut shared);
+        left
+    }
+
+    #[test]
+    fn a_version_that_sounds_after_a_silent_one_plays_sync_at_its_knob_of_then() {
+        // a silent version from 512 (crossfaded in), the saw again at 2048 (crossfaded in from silence): the knob
+        // moved from 0.1 to 0.2 at 1024 while the table is silent, held, plays as the knob of 0.2 all along from 2048
+        // on, the same bits (its slaves restarted by the silence: neither the ratio nor a drift of before it)
+        let run = |warp: f64, moved: bool| {
+            sync_versions(warp, |frame, voice, store| match frame {
+                512 => silent_frames(store, 2.0, 1),
+                1024 if moved => {
+                    voice.set_knobs(WARP, &[SYNC as f64, 0.2, 0.0, 0.0]);
+                }
+                2048 => saw_levels_at(store, 3.0),
+                _ => (),
+            })
+        };
+        let (moved, at) = (run(0.1, true), run(0.2, false));
+        assert!(moved[1024..2048].iter().all(|v| *v == 0.0));
+        assert!(moved[2048..2176].iter().any(|v| v.abs() > 0.01));
+        assert_eq!(moved[2048..], at[2048..]);
+    }
+
+    #[test]
+    fn a_silent_version_crossfaded_in_leaves_the_slaves_of_sync_running_as_they_fade_out() {
+        // the knob stepped every block (its slaves drift), a new version of the table at 1024: a silent one fades the
+        // voice out as it ran (the version it leaves keeps the drifts), as a version of the same saw crossfades into
+        // itself (the version it goes to keeps them), × 1 - the share of the crossfade
+        let run = |silent: bool| {
+            sync_versions(0.1, |frame, voice, store| {
+                let knob = 0.05 + 0.11 * jsmath::sin(frame as f64 / 300.0).abs();
+                voice.set_knobs(WARP, &[SYNC as f64, knob, 0.0, 0.0]);
+                if frame == 1024 {
+                    if silent {
+                        silent_frames(store, 2.0, 1);
+                    } else {
+                        saw_levels_at(store, 2.0);
+                    }
+                }
+            })
+        };
+        let (faded, same) = (run(true), run(false));
+        for i in 1024..1504 {
+            let expected = same[i] as f64 * (1.0 - (i - 1024) as f64 / 480.0);
+            assert!(
+                (faded[i] as f64 - expected).abs() < 1e-5,
+                "{i}: {} against {expected}",
+                faded[i]
+            );
+        }
+        assert!(faded[1504..].iter().all(|v| *v == 0.0));
     }
 
     #[test]

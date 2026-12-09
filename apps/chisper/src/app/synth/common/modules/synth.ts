@@ -1433,7 +1433,8 @@ export const synth = ({
             })
           )
         ),
-        // the playing notes follow the Warp of both oscillators (a new mode crossfades, the knob glides)
+        // the playing notes follow the Warp of both oscillators (a new mode crossfades, the knob glides; of Sync
+        // as it is)
         combineLatest(oscillators.map(([{ $warpMode, $warp }]) => combineLatest([$warpMode, $warp])))
           .pipe(
             map(([[mode1, warp1], [mode2, warp2]]) => ({ mode1, warp1, mode2, warp2 })),

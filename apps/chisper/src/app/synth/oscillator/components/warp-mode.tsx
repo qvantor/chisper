@@ -15,7 +15,8 @@ interface WarpLook {
 
 // the modes of the Warp as the plate and its menu show them (WARP_MODES, by index). PWM at 0.375 reaches the top of
 // its glyph on a step (40 of 64): its edge straight up and down. Quantize at 0.71 has 4.1 steps a cycle: four and a
-// sliver, a staircase from corner to corner
+// sliver, a staircase from corner to corner. Sync at 0.5845 reads the frame just under 4 times a cycle: four ramps,
+// the last one ending at the top right
 const WARP_LOOKS: Record<WarpModeId, WarpLook> = {
   off: { label: 'Off', hint: 'The frame as it is', knobs: [0] },
   'bend+': {
@@ -38,6 +39,11 @@ const WARP_LOOKS: Record<WarpModeId, WarpLook> = {
     label: 'Quantize',
     hint: 'Holds the frame in steps, fewer and coarser as the knob goes up',
     knobs: [0.71],
+  },
+  sync: {
+    label: 'Sync',
+    hint: 'Plays the frame up to 16 times a cycle, starting it over with each cycle of the note',
+    knobs: [0.5845],
   },
 };
 

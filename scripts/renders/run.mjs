@@ -167,24 +167,27 @@ execFileSync(host, ['state', init]);
 
 // osc A of the init patch at the phase 0 of every voice, ENV 1 open
 const FLAT = { 'A Rand Phase': 0, 'A Phase': 0, 'Env 1 Attack': 0, 'Env 1 Sustain': 1 };
-// the init state with its oscillators on `oscs` (editedState: their tables, plain params) and its mod slots `slots`
-// in a file of its own
-const stateOf = (name, oscs, slots) => {
+// the init state with its oscillators on `oscs` (editedState: their tables, plain params), its mod slots `slots` and
+// the plain params of Global0 `globals` in a file of its own
+const stateOf = (name, oscs, slots, globals) => {
   const state = join(work, `state-${name}.bin`);
-  writeFileSync(state, editedState(init, oscs, { slots }));
+  writeFileSync(state, editedState(init, oscs, { slots, globals }));
   return state;
 };
 // a table of ours (frames of 2048 samples, its mark) written into User of the tables of the Audio Unit, and the
-// init state with its first `oscs` oscillators on it (A alone by default); `removeTables` removes them
+// init state with its first `oscs` oscillators on it (A alone by default), `globals` the plain params of Global0;
+// `removeTables` removes them
 const written = [];
-const tableState = (name, frames, flags = '00000000', oscs = 1) => {
+const tableState = (name, frames, flags = '00000000', oscs = 1, globals) => {
   const file = join(tables(), 'User', `chisper-test-${name}.wav`);
   writeTable(file, frames, flags);
   written.push(file);
   const path = `User/chisper-test-${name}.wav`;
   return stateOf(
     name,
-    Array.from({ length: oscs }, () => ({ path, frames: frames.length }))
+    Array.from({ length: oscs }, () => ({ path, frames: frames.length })),
+    undefined,
+    globals
   );
 };
 const removeTables = () => written.splice(0).forEach((file) => rmSync(file, { force: true }));
@@ -4063,10 +4066,12 @@ if (runs('filter-resonance')) {
 // the warp of osc A (A Warp Mode, A Warp) on tables of ours, one voice, Rand Phase 0: its map of the phase w(φ) at
 // C0 (a sine and a cosine: w = atan2(sin, cos) / 2π, whatever level of the table is read), the steps of Quantize by
 // its knob, the harmonics and the mean of a saw, a sine and a cosine by the warp at C0, the aliasing of the saw at C6
-// and C7, the knob moved every sample (the map read back sample by sample), the harmonics to 16 kHz of Bend -, Bend +/-
-// and Quantize at D2 and D4.
-// `--parts=curves,spectra,aliasing,moving,notes` renders some of them, `--modes=bend+,bend-,bend+-,pwm,quantize` some
-// of the modes (the rows of the others kept as they are)
+// and C7, the knob moved every sample (the map read back sample by sample), the harmonics to 16 kHz of Bend -, Bend +/-,
+// Quantize and Sync at D2 and D4. Sync is rendered at the quality 1× (Global0 kParamOversampling 0): its reset is a
+// jump there, the default quality (1) oversamples the oscillator and its decimation rings around the jump (`syncReset`
+// tells both); the other modes at the default quality.
+// `--parts=curves,spectra,aliasing,moving,notes` renders some of them, `--modes=bend+,bend-,bend+-,pwm,quantize,sync`
+// some of the modes (the rows of the others kept as they are)
 if (runs('warp')) {
   const PARTS = ['curves', 'spectra', 'aliasing', 'moving', 'notes'];
   const listed = (name) =>
@@ -4077,23 +4082,26 @@ if (runs('warp')) {
   const parts = listed('parts') ?? PARTS;
   const file = join(out, 'warp.json');
   // the modes of the menu of A Warp Mode measured here (70 of them: the index floor(70 v))
-  const MODES = { 'bend+': 2, 'bend-': 3, 'bend+-': 4, pwm: 5, quantize: 15 };
+  const MODES = { 'bend+': 2, 'bend-': 3, 'bend+-': 4, pwm: 5, quantize: 15, sync: 1 };
   const modes = listed('modes') ?? Object.keys(MODES);
   const kept = (row) => !modes.includes(row.mode);
   const partial = parts.length < PARTS.length || modes.length < Object.keys(MODES).length;
   const result = partial ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const modeValue = (index) => (index + 0.5) / 70;
-  // what the menu shows at the value of each mode
-  const shown = execFileSync(host, [
+  // the whole menu (what it shows at each of its 70 values: no other sync in it), and at the value of each mode
+  const menuList = execFileSync(host, [
     'display',
     'A Warp Mode',
-    ...Object.values(MODES).map((index) => String(modeValue(index))),
+    ...Array.from({ length: 70 }, (_, index) => String(modeValue(index))),
   ])
     .toString()
     .trim()
     .split('\n')
     .map((line) => line.split('\t')[1]);
-  result.menu = Object.fromEntries(Object.keys(MODES).map((mode, i) => [mode, shown[i]]));
+  result.menu = Object.fromEntries(Object.entries(MODES).map(([mode, index]) => [mode, menuList[index]]));
+  result.menuList = menuList;
+  // the ratio k of Sync by its knob x (the slope of its map, `syncRatio`): 1 + 15 x³, measured
+  const syncRatio = (x) => 1 + 15 * x ** 3;
   // the step count N of Quantize at the knob k > 0 (at 0 it is off): N = 2 + 1022 (1 - k)⁵, measured (`steps`)
   const quantizeSteps = (k) => 2 + 1022 * (1 - k) ** 5;
   const WARPS = Array.from({ length: 21 }, (_, i) => i / 20);
@@ -4121,28 +4129,53 @@ if (runs('warp')) {
   // the warped phase of each sample of a sine and a cosine render
   const phases = (sin, cos) => Float64Array.from(sin, (v, i) => frac(Math.atan2(v, cos[i]) / (2 * Math.PI)));
   try {
-    const states = {
-      sin: tableState('warp-sin', [sine()]),
-      cos: tableState('warp-cos', [cosine]),
-      saw: tableState('warp-saw', [sawFrame()]),
+    const FRAMES = {
+      sin: [sine()],
+      cos: [cosine],
+      saw: [sawFrame()],
       // the saw from 0 up, its jump in the middle (frame 0 of Basic Shapes, of Default Shapes of the Audio Unit)
-      ramp: tableState('warp-ramp', [sawFrame().map((_, i, saw) => -saw[(i + saw.length / 2) % saw.length])]),
+      ramp: [sawFrame().map((_, i, saw) => -saw[(i + saw.length / 2) % saw.length])],
     };
-    // the phase of sample i of a note of C0 unwarped: frac(i / period + offset) (the circular mean over 6000..18000)
-    const pair = (name, params, options) =>
+    // the states of the tables (`suffix` of their names, `globals` the plain params of Global0)
+    const statesOf = (suffix, globals) =>
+      Object.fromEntries(
+        Object.entries(FRAMES).map(([key, frames]) => [
+          key,
+          tableState(`warp-${key}${suffix}`, frames, undefined, 1, globals),
+        ])
+      );
+    const states = statesOf('');
+    // the same tables at the quality 1× (Sync)
+    const QUALITY_1X = { kParamOversampling: 0 };
+    const plain = statesOf('-1x', QUALITY_1X);
+    // the tables a mode is rendered on, and the suffix of the names of their renders
+    const setOf = (mode) => (mode === 'sync' ? plain : states);
+    const suffixOf = (mode) => (mode === 'sync' ? '-1x' : '');
+    // the phase of sample i of a note of C0 unwarped: frac(i / period + offset) (the circular mean over 6000..18000;
+    // at 1× earlier by the latency of the decimation of the default quality), the level of a sine there (r0)
+    const pair = (name, params, options, set = states) =>
       Promise.all([
-        play(`sin-${name}`, states.sin, params, options),
-        play(`cos-${name}`, states.cos, params, options),
+        play(`sin-${name}`, set.sin, params, options),
+        play(`cos-${name}`, set.cos, params, options),
       ]);
-    const [offSin, offCos] = await pair('off', warpParams(null, 0));
-    const unwarped = phases(offSin, offCos);
-    let [re, im] = [0, 0];
-    for (let i = 6000; i < 18000; i++) {
-      re += Math.cos(2 * Math.PI * (unwarped[i] - i / period));
-      im += Math.sin(2 * Math.PI * (unwarped[i] - i / period));
-    }
-    const offset = frac(Math.atan2(im, re) / (2 * Math.PI));
-    const phaseAt = (i) => frac(i / period + offset);
+    const clockOf = async (set, name) => {
+      const [offSin, offCos] = await pair(name, warpParams(null, 0), undefined, set);
+      const unwarped = phases(offSin, offCos);
+      let [re, im, level] = [0, 0, 0];
+      for (let i = 6000; i < 18000; i++) {
+        re += Math.cos(2 * Math.PI * (unwarped[i] - i / period));
+        im += Math.sin(2 * Math.PI * (unwarped[i] - i / period));
+        level += Math.hypot(offSin[i], offCos[i]) / 12000;
+      }
+      const offset = frac(Math.atan2(im, re) / (2 * Math.PI));
+      return { offset, level, phaseAt: (i) => frac(i / period + offset) };
+    };
+    const clocks = {
+      default: await clockOf(states, 'off'),
+      ...(modes.includes('sync') && { '1x': await clockOf(plain, 'off-1x') }),
+    };
+    const clockOfMode = (mode) => (mode === 'sync' ? clocks['1x'] : clocks.default);
+    const { phaseAt } = clocks.default;
     const round6 = (x) => Number(x.toFixed(6));
 
     const order = Object.keys(MODES);
@@ -4151,19 +4184,68 @@ if (runs('warp')) {
       // its step count N too (`steps`): the samples where w crosses φ going down over cycles 3..6 are the middles of
       // its steps, w = k / N there (k = round(φ N) of the count of the law), N the slope of k against their φ through
       // the origin, `worst` the furthest of a crossing from k / N (a share of a step)
-      const first = Math.ceil((3 - offset) * period);
-      const last = Math.floor((6 - offset) * period);
+      // Sync: the slope k of its map and its offset c (`syncRatio`: w unwrapped over each cycle from its reset, w = kφ
+      // + c by squares over φ in 0.02..0.98 of cycles 3..6, `worst` the furthest of a sample from that line) and the
+      // level r = hypot(sin, cos) against the one unwarped (`syncReset`: the furthest from 1 within 4 samples of a
+      // reset, `near`, and further, `far`; at 1× and at the default quality)
+      const cyclesOf = (clock) => [
+        Math.ceil((3 - clock.offset) * period),
+        Math.floor((6 - clock.offset) * period),
+      ];
+      const [first, last] = cyclesOf(clocks.default);
+      const syncFit = (w, clock) => {
+        const [from, to] = cyclesOf(clock);
+        const points = [];
+        let [turns, before] = [0, null];
+        for (let i = from; i < to; i++) {
+          const phi = clock.phaseAt(i);
+          if (phi < 0.02 || phi > 0.98) {
+            [turns, before] = [0, null];
+            continue;
+          }
+          if (before !== null) turns += Math.round(before - w[i]);
+          before = w[i];
+          points.push([phi, w[i] + turns]);
+        }
+        let [sx, sy, sxx, sxy] = [0, 0, 0, 0];
+        for (const [x, y] of points) [sx, sy, sxx, sxy] = [sx + x, sy + y, sxx + x * x, sxy + x * y];
+        const n = points.length;
+        const k = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+        const c = (sy - k * sx) / n;
+        const worst = Math.max(...points.map(([x, y]) => Math.abs(y - k * x - c)));
+        return { k: round6(k), c: round6(c), worst: +worst.toExponential(3) };
+      };
+      const resetOf = (sin, cos, clock) => {
+        const [from, to] = cyclesOf(clock);
+        let [near, far] = [0, 0];
+        for (let i = from; i < to; i++) {
+          const phi = clock.phaseAt(i);
+          const e = Math.abs(Math.hypot(sin[i], cos[i]) / clock.level - 1);
+          if (Math.min(phi, 1 - phi) * period < 4) near = Math.max(near, e);
+          else far = Math.max(far, e);
+        }
+        return { near: round6(near), far: round6(far) };
+      };
       result.curves = (result.curves ?? []).filter(kept);
       result.steps = modes.includes('quantize') ? [] : (result.steps ?? []);
+      result.syncRatio = modes.includes('sync') ? [] : (result.syncRatio ?? []);
+      result.syncReset = modes.includes('sync') ? [] : (result.syncReset ?? []);
       await Promise.all(
         modes.flatMap((mode) =>
           WARPS.map(async (warp) => {
-            const w = phases(...(await pair(`${mode}-${warp}`, warpParams(mode, warp))));
+            const clock = clockOfMode(mode);
+            const [sin, cos] = await pair(`${mode}-${warp}`, warpParams(mode, warp), undefined, setOf(mode));
+            const w = phases(sin, cos);
+            const [start] = cyclesOf(clock);
             const points = Array.from({ length: 64 }, (_, j) => {
-              const i = first + Math.round(((j / 64 - phaseAt(first) + 1) % 1) * period);
-              return [round6(phaseAt(i)), round6(w[i])];
+              const i = start + Math.round(((j / 64 - clock.phaseAt(start) + 1) % 1) * period);
+              return [round6(clock.phaseAt(i)), round6(w[i])];
             });
             result.curves.push({ mode, warp, points });
+            if (mode === 'sync') {
+              result.syncRatio.push({ warp, ...syncFit(w, clock) });
+              result.syncReset.push({ warp, quality: 0, ...resetOf(sin, cos, clock) });
+            }
             if (mode !== 'quantize' || warp === 0) return;
             const law = quantizeSteps(warp);
             const e = (i) => w[i] - phaseAt(i) - Math.round(w[i] - phaseAt(i));
@@ -4192,8 +4274,17 @@ if (runs('warp')) {
           })
         )
       );
+      if (modes.includes('sync'))
+        await Promise.all(
+          [0.25, 0.5, 0.75].map(async (warp) => {
+            const [sin, cos] = await pair(`sync-${warp}-q1`, warpParams('sync', warp));
+            result.syncReset.push({ warp, quality: 1, ...resetOf(sin, cos, clocks.default) });
+          })
+        );
       result.curves.sort((a, b) => order.indexOf(a.mode) - order.indexOf(b.mode) || a.warp - b.warp);
       result.steps.sort((a, b) => a.warp - b.warp);
+      result.syncRatio.sort((a, b) => a.warp - b.warp);
+      result.syncReset.sort((a, b) => a.quality - b.quality || a.warp - b.warp);
     }
 
     if (parts.includes('spectra')) {
@@ -4208,16 +4299,28 @@ if (runs('warp')) {
         for (let i = 6000; i < 6000 + cycles; i++) sum += x[i];
         return sum / cycles;
       };
-      const tables = { saw: states.saw, sine: states.sin, cos: states.cos };
+      const tables = { saw: 'saw', sine: 'sin', cos: 'cos' };
       result.spectra = (result.spectra ?? []).filter(kept);
-      for (const [table, state] of Object.entries(tables)) {
-        const [unwarped] = harmonics(await play(`${table}-spectrum-off`, state, warpParams(null, 0)));
+      for (const [table, key] of Object.entries(tables)) {
+        // (the fundamental unwarped at each quality its modes are rendered at)
+        const unwarped = {};
+        for (const suffix of new Set(modes.map(suffixOf))) {
+          const set = suffix ? plain : states;
+          [unwarped[suffix]] = harmonics(
+            await play(`${table}-spectrum-off${suffix}`, set[key], warpParams(null, 0))
+          );
+        }
         await Promise.all(
           modes.flatMap((mode) =>
             WARPS.filter((_, i) => i % 2 === 0).map(async (warp) => {
-              const x = await play(`${table}-spectrum-${mode}-${warp}`, state, warpParams(mode, warp));
-              const levels = harmonics(x).map((a) => (a > 1e-7 ? dB(a / unwarped) : null));
-              const dc = Number((mean(x) / unwarped).toFixed(4));
+              const x = await play(
+                `${table}-spectrum-${mode}-${warp}`,
+                setOf(mode)[key],
+                warpParams(mode, warp)
+              );
+              const reference = unwarped[suffixOf(mode)];
+              const levels = harmonics(x).map((a) => (a > 1e-7 ? dB(a / reference) : null));
+              const dc = Number((mean(x) / reference).toFixed(4));
               result.spectra.push({ table, mode, warp, harmonics: levels, dc });
             })
           )
@@ -4231,38 +4334,73 @@ if (runs('warp')) {
     if (parts.includes('aliasing')) {
       // the saw at C6 and C7 at 48 kHz, analyze of the oscillator benchmark (as aliasing.json) over the last SIZE
       // samples, at the frequency of the note the fundamental is loudest at within ±1 cent; Quantize by knobs of 2 to
-      // 174 steps (at 0.9 and over it reads the saw at 0 and 1/2 alone: no tone)
+      // 174 steps (at 0.9 and over it reads the saw at 0 and 1/2 alone: no tone); Sync at 1× and at the default
+      // quality (`quality` 0 and 1), `level` its RMS against the one of the saw unwarped at that quality (dB)
       const saw = sawFrame();
       const seconds = SIZE / RATE + 0.25;
       const knobsOf = (mode) =>
-        mode === 'quantize' ? [0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85] : [0.5, 1];
+        ({
+          quantize: [0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85],
+          sync: [0.25, 0.5, 0.75, 1],
+        })[mode] ?? [0.5, 1];
       result.aliasing = (result.aliasing ?? []).filter((row) =>
         row.mode === 'off' ? !modes.includes('bend+') : kept(row)
       );
       const cases = [
         ...(modes.includes('bend+') ? [[null, 0]] : []),
-        ...modes.flatMap((mode) => knobsOf(mode).map((warp) => [mode, warp])),
+        ...modes.flatMap((mode) =>
+          knobsOf(mode).flatMap((warp) =>
+            mode === 'sync'
+              ? [
+                  [mode, warp, 0],
+                  [mode, warp, 1],
+                ]
+              : [[mode, warp]]
+          )
+        ),
       ];
+      const rms = (x) => Math.sqrt(x.subarray(x.length - SIZE).reduce((sum, v) => sum + v * v, 0) / SIZE);
+      const unwarpedRms = {};
+      if (modes.includes('sync'))
+        await Promise.all(
+          [84, 96].flatMap((note) =>
+            [0, 1].map(async (quality) => {
+              const set = quality ? states : plain;
+              const x = await play(`alias-${note}-off-q${quality}`, set.saw, warpParams(null, 0), {
+                note,
+                seconds,
+              });
+              unwarpedRms[`${note}-${quality}`] = rms(x);
+            })
+          )
+        );
       await Promise.all(
         [84, 96].flatMap((note) =>
-          cases.map(async ([mode, warp]) => {
-            const x = await play(`alias-${note}-${mode}-${warp}`, states.saw, warpParams(mode, warp), {
-              note,
-              seconds,
-            });
+          cases.map(async ([mode, warp, quality]) => {
+            const set = quality === 0 ? plain : states;
+            const name = `alias-${note}-${mode}-${warp}${quality === undefined ? '' : `-q${quality}`}`;
+            const x = await play(name, set.saw, warpParams(mode, warp), { note, seconds });
             const frequency = loudestFundamental(x, RATE, note);
             const { aliasing, spur } = analyze(x, frequency, RATE, saw);
             result.aliasing.push({
               note,
               mode: mode ?? 'off',
               warp,
+              ...(quality !== undefined && { quality }),
               aliasing: +aliasing.toFixed(1),
               spur: +spur.toFixed(1),
+              ...(quality !== undefined && { level: dB(rms(x) / unwarpedRms[`${note}-${quality}`]) }),
             });
           })
         )
       );
-      result.aliasing.sort((a, b) => a.note - b.note || a.mode.localeCompare(b.mode) || a.warp - b.warp);
+      result.aliasing.sort(
+        (a, b) =>
+          a.note - b.note ||
+          a.mode.localeCompare(b.mode) ||
+          a.warp - b.warp ||
+          (a.quality ?? 1) - (b.quality ?? 1)
+      );
     }
 
     if (parts.includes('moving') && modes.includes('quantize')) {
@@ -4309,6 +4447,103 @@ if (runs('warp')) {
         error: +best.error.toExponential(3),
         at11_3: +error(11.3).toExponential(3),
         at10_5: +error(10.5).toExponential(3),
+      };
+    }
+
+    if (parts.includes('moving') && modes.includes('sync')) {
+      // Sync at C0 at 1×, A Warp automated as `moving`: the ratio W / φ of each sample (W its map unwrapped from the
+      // reset of its cycle, φ in 0.25..0.95) against the law (`syncRatio`) of the knob through a one-pole, the time
+      // constant (ms, 0..50 by 0.1, 0 none) best by squares, that sum of squares and the ones at 11.3 and 10.5 ms;
+      // `ratio` the ratio itself through the one-pole, `running` a slave that runs at the ratio of each sample from
+      // its reset (W the sum of the ratios of its samples): their best time constants and sums of squares
+      const automation = [
+        {
+          name: 'A Warp',
+          points: [
+            [0.1, 0],
+            [0.4, 1],
+          ],
+        },
+      ];
+      const clock = clocks['1x'];
+      const [sin, cos] = await pair('sync-moving', warpParams('sync', 0), { automation, step: 1 }, plain);
+      const w = phases(sin, cos);
+      const [from, to] = [Math.round(0.08 * RATE), Math.round(0.42 * RATE)];
+      const unwrapped = new Float64Array(to);
+      for (let i = 1; i < to; i++) {
+        const step = w[i] - w[i - 1];
+        unwrapped[i] =
+          clock.phaseAt(i) < clock.phaseAt(i - 1) ? w[i] : unwrapped[i - 1] + step - Math.round(step);
+      }
+      const automated = (i) => Math.min(1, Math.max(0, (i / RATE - 0.1) / 0.3));
+      const pole = (values, tau) => {
+        const a = Math.exp(-1 / (tau * 1e-3 * RATE));
+        let y = values(0);
+        return Float64Array.from({ length: to }, (_, i) => (y = values(i) + (y - values(i)) * a));
+      };
+      const sum = (ratios, model = (i, ratio) => ratio[i]) => {
+        let total = 0;
+        for (let i = from; i < to; i++) {
+          const phi = clock.phaseAt(i);
+          if (phi >= 0.25 && phi <= 0.95) total += (unwrapped[i] / phi - model(i, ratios)) ** 2;
+        }
+        return total;
+      };
+      const ofKnob = (tau) => sum(pole(automated, tau).map(syncRatio));
+      const ofRatio = (tau) => sum(pole((i) => syncRatio(automated(i)), tau));
+      const running = (tau) => {
+        const ratios = pole(automated, tau).map(syncRatio);
+        const W = new Float64Array(to);
+        for (let i = 1; i < to; i++)
+          W[i] =
+            clock.phaseAt(i) < clock.phaseAt(i - 1)
+              ? ratios[i] * clock.phaseAt(i)
+              : W[i - 1] + ratios[i] / period;
+        return sum(ratios, (i) => W[i] / clock.phaseAt(i));
+      };
+      const best = (error) => {
+        let found = { tau: 0, error: error(0) };
+        for (let t = 0.1; t <= 50; t += 0.1) {
+          const e = error(t);
+          if (e < found.error) found = { tau: t, error: e };
+        }
+        return { tau: +found.tau.toFixed(1), error: +found.error.toExponential(3) };
+      };
+      result.syncMoving = {
+        ...best(ofKnob),
+        at11_3: +ofKnob(11.3).toExponential(3),
+        at10_5: +ofKnob(10.5).toExponential(3),
+        ratio: best(ofRatio),
+        running: { ...best(running), at11_3: +running(11.3).toExponential(3) },
+      };
+      // LFO 1 (a mod slot on kParamWarp by 100 %: its default triangle from 0 up, 0.5 s a cycle, from the note) on
+      // Sync at the knob 0, C0 at 1×, 1 s: the knob each sample plays, read back from the slave running at its ratio
+      // (k the step of W a sample times the period, x = ∛((k - 1) / 15); none at a reset), every 25 ms (`knob`) and at
+      // the top of the triangle, 0.25 s (`top`: 1 unsmoothed, 0.955 through 11.3 ms)
+      const slot = { source: 6, osc: 0, param: 0, name: 'kParamWarp', type: 'WTOsc', amount: 100 };
+      const lfoSet = Object.fromEntries(
+        ['sin', 'cos'].map((key) => [
+          key,
+          stateOf(
+            `warp-${key}-1x-lfo`,
+            [{ path: `User/chisper-test-warp-${key}-1x.wav`, frames: 1 }],
+            [slot],
+            QUALITY_1X
+          ),
+        ])
+      );
+      const lfo = phases(...(await pair('sync-lfo', warpParams('sync', 0), { seconds: 1 }, lfoSet)));
+      const knobAt = (i) => {
+        for (let j = i; ; j++) {
+          const phi = clock.phaseAt(j);
+          if (phi * period < 2 || (1 - phi) * period < 2) continue;
+          const step = lfo[j] - lfo[j - 1];
+          return Math.cbrt(Math.max(0, ((step - Math.round(step)) * period - 1) / 15));
+        }
+      };
+      result.syncLfo = {
+        top: round6(knobAt(Math.round(0.25 * RATE))),
+        knob: Array.from({ length: 40 }, (_, j) => [j * 0.025, round6(knobAt(1 + j * 1200))]),
       };
     }
 
@@ -4361,30 +4596,41 @@ if (runs('warp')) {
         'bend-': [0.1, 0.5, 0.9, 1],
         'bend+-': [0.1, 0.5, 0.9, 1],
         quantize: [0.3, 0.5, 0.7, 0.85],
+        sync: [0.25, 0.5, 0.75, 1],
       };
       result.notes = (result.notes ?? []).filter(kept);
+      const noted = modes.filter((mode) => KNOBS[mode]);
       await Promise.all(
         ['saw', 'ramp'].flatMap((table) =>
           NOTES.map(async (note) => {
             const f = 440 * 2 ** ((note - 69) / 12);
             const options = { note };
-            const off = await play(`notes-${table}-${note}-off`, states[table], warpParams(null, 0), options);
-            const [unwarped] = harmonics(off, f);
+            // (the fundamental unwarped at each quality its modes are rendered at)
+            const unwarped = {};
+            for (const suffix of new Set(noted.map(suffixOf))) {
+              const set = suffix ? plain : states;
+              const off = await play(
+                `notes-${table}-${note}-off${suffix}`,
+                set[table],
+                warpParams(null, 0),
+                options
+              );
+              [unwarped[suffix]] = harmonics(off, f);
+            }
             await Promise.all(
-              modes
-                .filter((mode) => KNOBS[mode])
-                .flatMap((mode) =>
-                  KNOBS[mode].map(async (warp) => {
-                    const x = await play(
-                      `notes-${table}-${note}-${mode}-${warp}`,
-                      states[table],
-                      warpParams(mode, warp),
-                      options
-                    );
-                    const levels = harmonics(x, f).map((a) => (a > 1e-7 ? dB(a / unwarped) : null));
-                    result.notes.push({ table, note, mode, warp, harmonics: levels });
-                  })
-                )
+              noted.flatMap((mode) =>
+                KNOBS[mode].map(async (warp) => {
+                  const x = await play(
+                    `notes-${table}-${note}-${mode}-${warp}`,
+                    setOf(mode)[table],
+                    warpParams(mode, warp),
+                    options
+                  );
+                  const reference = unwarped[suffixOf(mode)];
+                  const levels = harmonics(x, f).map((a) => (a > 1e-7 ? dB(a / reference) : null));
+                  result.notes.push({ table, note, mode, warp, harmonics: levels });
+                })
+              )
             );
           })
         )
@@ -4399,12 +4645,23 @@ if (runs('warp')) {
   }
   writeRows(file, {
     about:
-      'Osc A of the Audio Unit at one voice, Rand Phase 0, on tables of ours, A Warp Mode (its index floor(70 v): Bend + 2, Bend - 3, Bend +/- 4, PWM 5, Quantize 15; `menu` what it shows at each) and A Warp. Quantize reads its frame at round(φN)/N (the middle of each step; the last one past N wraps), N = 2 + 1022 (1 - k)⁵ steps a cycle at the knob k > 0, off at 0. curves: {mode, warp, points: [φ, w]} the warped phase w of 64 samples of a cycle of C0 at the phase φ of the unwarped note (w = atan2 of a sine and a cosine render / 2π). spectra: {table, mode, warp, harmonics, dc} the harmonics 1..40 of the saw (scripts/bench-osc/sound.mjs), the sine and the cosine at C0, dB against the fundamental unwarped (null: under -140 dB), dc the mean of 4 cycles from sample 6000 against that fundamental. aliasing: {note, mode, warp, aliasing, spur} the saw at C6 and C7 at 48 kHz, analyze of the oscillator benchmark (as aliasing.json). steps: {warp, count, crossings, worst} the step count of Quantize by its knob (the curves: the slope of k against the φ where w crosses φ going down, the middles of its steps, k / N; worst: the furthest of them from k / N, a share of a step). moving: Bend + at C0 with A Warp automated from 0 at 0.1 s to 1 at 0.4 s, set every sample: `knob` [sample, knob] the knob the map of a sample tells (every 16th, where |2φ - 1| is within 0.2..0.9: it moves every sample), `tau` the time constant (ms) of the one-pole it follows the automation through (the one-pole of the knob and its routes in the core, warp::SMOOTHING, is 11.3 ms: an LFO on the knob, 0.5 to 100 Hz at D2 and D4, follows one of 11.3 ms and no delay in every mode, its renders against those of the core at 11.3 and 10.5 ms). quantizeMoving: {tau, error, at11_3, at10_5} Quantize at C0, A Warp automated as `moving`: the time constant (ms) of the one-pole of the knob whose steps a sample plays the render plays best by squares (its samples of fewer than 100 steps, 4 samples or more from an edge), that sum of squares and the ones at 11.3 and 10.5 ms. notes: {table, note, mode, warp, harmonics} the saw and the ramp (the saw from 0 up, its jump in the middle: frame 0 of Default Shapes) at D2 and D4 by Bend -, Bend +/- and Quantize, the harmonics to 16 kHz as spectra, dB against the fundamental of the note unwarped. scripts/renders/run.mjs --only=warp [--parts=curves,spectra,aliasing,moving,notes] [--modes=bend+,bend-,bend+-,pwm,quantize]',
+      'Osc A of the Audio Unit at one voice, Rand Phase 0, on tables of ours, A Warp Mode (its index floor(70 v): Sync 1, Bend + 2, Bend - 3, Bend +/- 4, PWM 5, Quantize 15; `menu` what it shows at each, `menuList` at each of its 70 values) and A Warp (A Warp Var at its default, 0). Sync renders at the quality 1× (Global0 kParamOversampling 0; the other modes at its default, 1, which oversamples the oscillator): it reads its frame at frac(kφ), restarted at every cycle of the note, k = 1 + 15 x³ at the knob x (`syncRatio`). Quantize reads its frame at round(φN)/N (the middle of each step; the last one past N wraps), N = 2 + 1022 (1 - k)⁵ steps a cycle at the knob k > 0, off at 0. curves: {mode, warp, points: [φ, w]} the warped phase w of 64 samples of a cycle of C0 at the phase φ of the unwarped note (w = atan2 of a sine and a cosine render / 2π). spectra: {table, mode, warp, harmonics, dc} the harmonics 1..40 of the saw (scripts/bench-osc/sound.mjs), the sine and the cosine at C0, dB against the fundamental unwarped (null: under -140 dB), dc the mean of 4 cycles from sample 6000 against that fundamental. aliasing: {note, mode, warp, aliasing, spur} the saw at C6 and C7 at 48 kHz, analyze of the oscillator benchmark (as aliasing.json). steps: {warp, count, crossings, worst} the step count of Quantize by its knob (the curves: the slope of k against the φ where w crosses φ going down, the middles of its steps, k / N; worst: the furthest of them from k / N, a share of a step). moving: Bend + at C0 with A Warp automated from 0 at 0.1 s to 1 at 0.4 s, set every sample: `knob` [sample, knob] the knob the map of a sample tells (every 16th, where |2φ - 1| is within 0.2..0.9: it moves every sample), `tau` the time constant (ms) of the one-pole it follows the automation through (the one-pole of the knob and its routes in the core, warp::SMOOTHING, is 11.3 ms: an LFO on the knob, 0.5 to 100 Hz at D2 and D4, follows one of 11.3 ms and no delay in every mode, its renders against those of the core at 11.3 and 10.5 ms). quantizeMoving: {tau, error, at11_3, at10_5} Quantize at C0, A Warp automated as `moving`: the time constant (ms) of the one-pole of the knob whose steps a sample plays the render plays best by squares (its samples of fewer than 100 steps, 4 samples or more from an edge), that sum of squares and the ones at 11.3 and 10.5 ms. notes: {table, note, mode, warp, harmonics} the saw and the ramp (the saw from 0 up, its jump in the middle: frame 0 of Default Shapes) at D2 and D4 by Bend -, Bend +/-, Quantize and Sync, the harmonics to 16 kHz as spectra, dB against the fundamental of the note unwarped (at the quality of the mode). syncRatio: {warp, k, c, worst} the map of Sync unwrapped over each cycle of the curves from its reset, w = kφ + c by squares (φ in 0.02..0.98 of cycles 3..6), worst the furthest of a sample from that line. syncReset: {warp, quality, near, far} the level hypot(sin, cos) of Sync against the one unwarped, the furthest from 1 within 4 samples of a reset (near) and further (far), at 1× (quality 0: a jump, the level whole) and at the default quality (1: its decimation rings around the jump). Sync rows of aliasing: at both qualities, `level` the RMS against the saw unwarped at that quality (dB). syncMoving: {tau, error, at11_3, at10_5, ratio, running} Sync at C0 at 1×, A Warp automated as `moving`: the ratio W / φ of each sample (W the map unwrapped from its reset, φ in 0.25..0.95) against the law of the knob through a one-pole, its time constant (ms) best by squares, that sum and the ones at 11.3 and 10.5 ms; ratio: the ratio through the one-pole instead; running: a slave that runs at the ratio of each sample from its reset (W a sum). syncLfo: {top, knob} LFO 1 of the Audio Unit (its default triangle from 0 up, 0.5 s a cycle) on the knob of Sync by 100 % from 0, C0 at 1×: the knob each sample plays read back from a slave running at its ratio, at the top of the triangle (0.25 s) and every 25 ms ([s, knob]). scripts/renders/run.mjs --only=warp [--parts=curves,spectra,aliasing,moving,notes] [--modes=bend+,bend-,bend+-,pwm,quantize,sync]',
     ...Object.fromEntries(
-      ['menu', 'curves', 'steps', 'spectra', 'aliasing', 'moving', 'quantizeMoving', 'notes'].map((key) => [
-        key,
-        result[key],
-      ])
+      [
+        'menu',
+        'menuList',
+        'curves',
+        'steps',
+        'spectra',
+        'aliasing',
+        'moving',
+        'quantizeMoving',
+        'notes',
+        'syncRatio',
+        'syncReset',
+        'syncMoving',
+        'syncLfo',
+      ].map((key) => [key, result[key]])
     ),
   });
   console.log('dsp/measurements: warp', parts.join(', '), 'of', modes.join(', '));

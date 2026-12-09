@@ -275,7 +275,7 @@ const PRESET_HASHES: Record<string, string> = {
 const INVALID: Record<string, unknown> = {
   null: null,
   'a fractional unison': { osc1: { u: 1.5 } },
-  'a warp mode past the last': { osc1: { wm: 6 } },
+  'a warp mode past the last': { osc1: { wm: 7 } },
   'a fractional warp mode': { osc1: { wm: 1.5 } },
   'a warp knob past 1': { osc2: { wa: 1.5 } },
   'an oscillator pan past the left': { osc1: { pn: -1.5 } },

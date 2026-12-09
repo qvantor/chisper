@@ -43,10 +43,10 @@ Wie aus einer Tabelle ein Klang wird und wie man durch sie fährt, steht auf
 ## Warp: den Frame biegen, stauchen oder in Stufen teilen
 
 **Warp** formt den Frame um, während er spielt: Der Oszillator läuft durch manche Teile des Zyklus schneller und
-durch andere langsamer oder geht in Stufen durch ihn, so bekommt dieselbe Tabelle eine neue Klangfarbe. Wähl den
-Modus mit der Taste rechts vom Regler **Warp** neben **Wave** (ein Klick öffnet das Menü der Modi, jeder mit seiner
-Kurve) und stell mit dem Regler ein, wie stark. Das geht mit jeder Tabelle, und die Welle in der Mitte des
-Oszillators zeigt den Frame so, wie du ihn hörst.
+durch andere langsamer, geht in Stufen durch ihn oder beginnt ihn neu, so bekommt dieselbe Tabelle eine neue
+Klangfarbe. Wähl den Modus mit der Taste rechts vom Regler **Warp** neben **Wave** (ein Klick öffnet das Menü der
+Modi, jeder mit seiner Kurve) und stell mit dem Regler ein, wie stark. Das geht mit jeder Tabelle, und die Welle in
+der Mitte des Oszillators zeigt den Frame so, wie du ihn hörst.
 
 - **Off**: der Frame, wie er ist. Der Regler **Warp** ist grau.
 - **Bend +** staucht die Mitte des Frames und dehnt seinen Anfang und sein Ende.
@@ -62,6 +62,12 @@ Oszillators zeigt den Frame so, wie du ihn hörst.
   werden die Stufen weniger und gröber, bis zu zwei pro Zyklus bei 100 %: die Werte des Frames an seinem Anfang und
   in seiner Mitte, je einen halben Zyklus lang (ein Sinus verstummt dort). Die Stufen folgen der Note, also klingen
   sie auf jeder Taste gleich.
+- **Sync** spielt den Frame schneller als die Note und beginnt ihn bei jedem Zyklus der Note neu, wie ein
+  Oszillator, der auf einen anderen synchronisiert ist: Bei 0 % ist der Frame, wie er ist; aufgedreht spielt es ihn
+  immer öfter pro Zyklus, bis zu 16-mal bei 100 %, und das letzte Mal bricht dort ab, wo der Zyklus der Note endet.
+  Die Tonhöhe bleibt die der Note, und der Abbruch gibt die harten, hellen Teiltöne des klassischen Sync-Klangs;
+  eine Hüllkurve oder ein LFO auf dem Regler ergibt den typischen Sync-Sweep. Sehr hohe Noten verstummen, wenn der
+  Regler weit aufgedreht ist: Der Frame würde oberhalb dessen spielen, was man hört.
 
 Der Regler nimmt Hüllkurven und LFOs wie jeder andere: Ein LFO auf **Warp** ergibt einen lebendigen, fast
 sprechenden Sweep. Wechselst du den Modus, während eine Note klingt, blendet sie in den neuen über, ohne Sprung.

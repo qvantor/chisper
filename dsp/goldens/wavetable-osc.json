@@ -3583,6 +3583,90 @@
       0.774990975856781
     ]
   },
+  "warp: Sync at still knobs, a high note past its levels, its knob jumped on a note, into it and back to 0 on a note": {
+    "sha256": "ad5ad51710d9c17e84678ec3d8bf6ba238835a2cbf9b4878dafdefbea99bb78a",
+    "at": 0,
+    "head": [
+      1.6944989401028844e-16,
+      0.6969823241233826,
+      0.48753821849823,
+      0.524565577507019,
+      0.43127956986427307,
+      0.4081549048423767,
+      0.3543766438961029,
+      0.30247607827186584
+    ]
+  },
+  "warp: Sync at still knobs, a high note past its levels, its knob jumped on a note, into it and back to 0 on a note: the sum of one node": {
+    "sha256": "57476d5bcc48525ff880db436f3c4271da0671bc65453a56de172f74b2f0e7a5",
+    "at": 0,
+    "head": [
+      -4.71333971658938e-16,
+      3.5414087772369385,
+      2.8158693313598633,
+      2.8478190898895264,
+      2.8203916549682617,
+      2.5443897247314453,
+      2.6153335571289062,
+      2.374683380126953
+    ]
+  },
+  "warp: Sync moved by LFO 1 over a unison of 4, its position moving": {
+    "sha256": "41c9c3649add873ad80facf9b4ae2cc18f16c21ce9078555e65e116ae1574dfa",
+    "at": 0,
+    "head": [
+      -8.791036263405979e-16,
+      1.1957436800003052,
+      0.9245282411575317,
+      1.0407330989837646,
+      0.9635802507400513,
+      0.9786926507949829,
+      0.9666249752044678,
+      0.9368014931678772
+    ]
+  },
+  "warp: Sync moved by LFO 1 over a unison of 4, its position moving: the sum of one node": {
+    "sha256": "41c9c3649add873ad80facf9b4ae2cc18f16c21ce9078555e65e116ae1574dfa",
+    "at": 0,
+    "head": [
+      -8.791036263405979e-16,
+      1.1957436800003052,
+      0.9245282411575317,
+      1.0407330989837646,
+      0.9635802507400513,
+      0.9786926507949829,
+      0.9666249752044678,
+      0.9368014931678772
+    ]
+  },
+  "warp: Sync on a saw, a note gliding up two octaves, its knob moved by an event": {
+    "sha256": "162a8a62f42de68d78a952682fcd2d561d83052ea42f91c4e8cec238f0d76ded",
+    "at": 0,
+    "head": [
+      -6.112188688595847e-16,
+      0.9082846641540527,
+      0.7168704271316528,
+      0.7961342930793762,
+      0.7447905540466309,
+      0.7699006795883179,
+      0.7347968816757202,
+      0.7606057524681091
+    ]
+  },
+  "warp: Sync on a saw, a note gliding up two octaves, its knob moved by an event: the sum of one node": {
+    "sha256": "162a8a62f42de68d78a952682fcd2d561d83052ea42f91c4e8cec238f0d76ded",
+    "at": 0,
+    "head": [
+      -6.112188688595847e-16,
+      0.9082846641540527,
+      0.7168704271316528,
+      0.7961342930793762,
+      0.7447905540466309,
+      0.7699006795883179,
+      0.7347968816757202,
+      0.7606057524681091
+    ]
+  },
   "warp: a new mode on a playing note crossfades, a new version of its table meanwhile, both oscillators": {
     "sha256": "e7fa64e180e2c19e698362bc7eda2affeb61e9aa361416a82cbd53c5ebd22d31",
     "at": 0,

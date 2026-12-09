@@ -86,8 +86,14 @@ const uint = (n) => (n < 24 ? n : { uint: n, info: 24 });
 // params, floats too (the chorus the phase of its LFO, `lfophasor`: 0..1 of a cycle). `lfos` edits LFO modules
 // (`LFO<index>`): each { index, params, points, loop } its plain params (a name, kParamMode 'Envelope', as it is,
 // the others floats) and its curve: `points` [x, level, c] (c its curveVals: 0.5 a line), written as the presets
-// have it (yVals 1 - the level, a point more at x 1 at the level of the first), `loop` its loopbackPointNum
-export const editedState = (initFile, oscs, { slots = [], noise = null, fx = null, lfos = [] } = {}) => {
+// have it (yVals 1 - the level, a point more at x 1 at the level of the first), `loop` its loopbackPointNum.
+// `globals` are the plain params of `Global0` (floats: kParamOversampling 0 renders at the quality 1×, its default 1
+// oversamples the oscillators)
+export const editedState = (
+  initFile,
+  oscs,
+  { slots = [], noise = null, fx = null, lfos = [], globals = null } = {}
+) => {
   const init = readFileSync(initFile);
   const length = Number(init.readBigUInt64LE(9));
   const header = JSON.parse(init.subarray(17, 17 + length).toString());
@@ -142,6 +148,10 @@ export const editedState = (initFile, oscs, { slots = [], noise = null, fx = nul
       set(lfo, 'curveData', { map: curve, info: curve.length });
     }
   });
+  if (globals) {
+    const plain = floats(globals);
+    set(get(doc, 'Global0'), 'plainParams', { map: plain, info: plain.length });
+  }
   slots.forEach(({ source, osc, param, name, amount, bipolar, type = 'Oscillator' }, i) => {
     const params = [['kParamAmount', { f64: amount }], ...(bipolar ? [['kParamBipolar', { f32: 1 }]] : [])];
     set(doc, `ModSlot${i}`, {

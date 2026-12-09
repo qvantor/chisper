@@ -7,6 +7,9 @@
 // - PWM: w = φ / (1 - k) until it reaches 1, then 0 (the first sample of the frame held over the rest)
 // - Quantize: w = round(φN)/N, the phase in N = 2 + 1022 (1 - k)⁵ steps a cycle, each read at its middle (the last
 //   one, past N, wraps); off at 0. The voices smooth the jump of a step between two samples, the chart draws the steps
+// - Sync: w = frac(kφ), the frame read k = 1 + 15x³ times a cycle (x the knob) from each restart; at 0 the frame as it
+//   is. The voices run the slave (a knob that moves bends its phase until the note wraps), the chart draws the map of
+//   the knob
 
 export const WARP_OFF = 0;
 export const WARP_BEND_UP = 1;
@@ -14,10 +17,14 @@ export const WARP_BEND_DOWN = 2;
 export const WARP_BEND_BOTH = 3;
 export const WARP_PWM = 4;
 export const WARP_QUANTIZE = 5;
+export const WARP_SYNC = 6;
 
 // seconds of the one-pole the voices read the knob through, its routes too (SMOOTHING of warp.rs: the chart draws the
 // knob where its routes move it through it)
 export const WARP_SMOOTHING = 0.0113;
+
+// the seconds of the one-pole of the knob of `mode`: none of Sync (its knob as it is: `smoothed` of warp.rs)
+export const warpSmoothing = (mode: number) => (mode === WARP_SYNC ? 0 : WARP_SMOOTHING);
 
 // the largest slope of PWM: its knob at 1 - 2^-24 and over reads phase 0 at every sample
 const PWM_MAX = 16777216;
@@ -37,8 +44,11 @@ export const quantizeSteps = (k: number) => {
   return 2 + 1022 * (x * x * x * x * x);
 };
 
+// the ratio of Sync at its knob k > 0: 1 + 15k³, 1 at 0 (the frame as it is) to 16
+export const syncRatio = (k: number) => 1 + 15 * (k * k * k);
+
 // the param of the map of `mode` at the knob: a of a bend (-0.8..0.8), the slope of PWM (1..PWM_MAX), the share of a
-// step of Quantize (1/1024..1/2; 0 at 0, off), 0 of Off (a knob that isn't a number: 0)
+// step of Quantize (1/1024..1/2; 0 at 0, off), the ratio of Sync (1..16), 0 of Off (a knob that isn't a number: 0)
 export const warpParam = (mode: number, knob: number) => {
   const k = knob > 0 ? Math.min(knob, 1) : 0;
   switch (mode) {
@@ -52,6 +62,8 @@ export const warpParam = (mode: number, knob: number) => {
       return 1 - k <= 1 / PWM_MAX ? PWM_MAX : 1 / (1 - k);
     case WARP_QUANTIZE:
       return k > 0 ? 1 / quantizeSteps(k) : 0;
+    case WARP_SYNC:
+      return syncRatio(k);
     default:
       return 0;
   }
@@ -59,12 +71,22 @@ export const warpParam = (mode: number, knob: number) => {
 
 // whether the map leaves every phase as it is (the frame as without a warp)
 export const warpNeutral = (mode: number, param: number) =>
-  warpBends(mode) || mode === WARP_QUANTIZE ? param === 0 : mode === WARP_PWM ? param === 1 : true;
+  warpBends(mode) || mode === WARP_QUANTIZE
+    ? param === 0
+    : mode === WARP_PWM || mode === WARP_SYNC
+      ? param === 1
+      : true;
 
 // the levels of a table (3 an octave) the pitch moves up by under the map: 3·log2 of its slope at the wrap of the
-// frame (Bend - and PWM squeeze it, Bend + stretches it: none; nor Quantize, a step holds a phase)
+// frame (Bend - and PWM squeeze it, Bend + stretches it: none; nor Quantize, a step holds a phase; Sync reads the frame
+// k times as fast)
 export const warpLevels = (mode: number, param: number) => {
-  const slope = warpBends(mode) && param < 0 ? (1 - param) / (1 + param) : mode === WARP_PWM ? param : 1;
+  const slope =
+    warpBends(mode) && param < 0
+      ? (1 - param) / (1 + param)
+      : mode === WARP_PWM || mode === WARP_SYNC
+        ? param
+        : 1;
   return slope > 1 ? 3 * Math.log2(slope) : 0;
 };
 
@@ -72,7 +94,7 @@ export const warpLevels = (mode: number, param: number) => {
 const truncSat = (x: number) => (x !== x ? 0 : Math.max(-2147483648, Math.min(2147483647, Math.trunc(x))));
 
 // one phase (0.32: an integer 0..2^32 - 1) through the map of `mode` at its param: a bend at a, PWM at its slope,
-// Quantize at the share of a step, a lane of the core
+// Quantize at the share of a step, Sync at its ratio, a lane of the core
 export const warpSample = (mode: number, param: number, phase: number) => {
   const p = f(param);
   if (warpBends(mode)) {
@@ -89,6 +111,8 @@ export const warpSample = (mode: number, param: number, phase: number) => {
     const k = Math.floor(f(y + 0.5));
     return (truncSat(f(k * r)) << 8) >>> 0;
   }
+  // (Sync: the phase × the ratio, its whole cycles dropped by the shift out of 32 bits)
+  if (mode === WARP_SYNC) return (truncSat(f(f(phase >>> 8) * p)) << 8) >>> 0;
   const y = f(f(phase >>> 8) * p);
   return TOP > y ? (truncSat(y) << 8) >>> 0 : 0;
 };

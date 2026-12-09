@@ -368,6 +368,19 @@ mod lanes4 {
         pub fn to_f32(self) -> F32x4 {
             F32x4(f32x4_convert_i32x4(self.0))
         }
+        /// the lanes not above those of `other` (unsigned): all their bits set, else none
+        #[inline(always)]
+        pub fn not_above(self, other: U32x4) -> U32x4 {
+            U32x4(u32x4_le(self.0, other.0))
+        }
+        /// four lanes picked out of the eight of `self` (0..4) and `other` (4..8)
+        #[inline(always)]
+        pub fn pick<const A: usize, const B: usize, const C: usize, const D: usize>(
+            self,
+            other: U32x4,
+        ) -> U32x4 {
+            U32x4(i32x4_shuffle::<A, B, C, D>(self.0, other.0))
+        }
         /// the first four values of a slice
         #[inline(always)]
         pub fn load(values: &[u32]) -> U32x4 {
@@ -605,6 +618,24 @@ mod lanes4 {
         #[inline(always)]
         pub fn to_f32(self) -> F32x4 {
             F32x4(self.0.map(|x| x as i32 as f32))
+        }
+        #[inline(always)]
+        pub fn not_above(self, other: U32x4) -> U32x4 {
+            U32x4(core::array::from_fn(|k| {
+                if self.0[k] <= other.0[k] {
+                    u32::MAX
+                } else {
+                    0
+                }
+            }))
+        }
+        #[inline(always)]
+        pub fn pick<const A: usize, const B: usize, const C: usize, const D: usize>(
+            self,
+            other: U32x4,
+        ) -> U32x4 {
+            let lane = |k: usize| if k < 4 { self.0[k] } else { other.0[k - 4] };
+            U32x4([lane(A), lane(B), lane(C), lane(D)])
         }
         #[inline(always)]
         pub fn load(values: &[u32]) -> U32x4 {

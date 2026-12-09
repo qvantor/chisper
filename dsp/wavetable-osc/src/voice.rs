@@ -521,6 +521,34 @@ impl Phases {
     }
 }
 
+// Sync: the phase in 0.32 of sample k (under SPAN) of a span from the phase ph, its step inc moving by d_inc a sample:
+// the lane of Phases that plays it. Of a moving step not the phase of the doubles the next span starts from (its
+// steps rounded to 2^-32 added up: a few hundred 2^-32 off it at the end of a segment), so whether the first sample of
+// the next span wraps is told by this one (warp::SyncLine::before), as the lanes of a span tell it of theirs
+#[inline(always)]
+pub(crate) fn lane_at(ph: f64, inc: f64, d_inc: f64, k: u32) -> u32 {
+    let first = cycles(ph);
+    if d_inc == 0.0 {
+        return ((first.wrapping_add(cycles(inc).wrapping_mul(k as u64)) & CYCLE_MASK) >> LOW_BITS) as u32;
+    }
+    // (a + k·s + d·k(k - 1) / 2, as Phases::before adds them up)
+    let rounded = |x: f64| round(x * 4294967296.0) as i64 as u32;
+    let (s, d) = (rounded(inc), rounded(d_inc));
+    ((first >> LOW_BITS) as u32)
+        .wrapping_add(s.wrapping_mul(k))
+        .wrapping_add(d.wrapping_mul(k * k.saturating_sub(1) / 2))
+}
+
+// Sync: the phase in 0.32 of the last sample of segment p of voice v of a block from the phase `ph` (lane_at; not
+// inlined: a call of the loop of no warp under Sync alone)
+#[inline(never)]
+fn last_lane(osc: &Osc, points: &[i32], index: usize, p: usize, ph: f64) -> u32 {
+    let length = (points[p + 1] - points[p]) as f64;
+    let inc0 = osc.incs[index];
+    let d_inc = (osc.incs[index + 1] - inc0) / length;
+    lane_at(ph, inc0, d_inc, length as u32 - 1)
+}
+
 // Phases::end of a span from the phase `first` with the still step `by` (both in 2^-52 of a cycle)
 #[inline(always)]
 fn phase_end(first: u64, by: u64, inc: f64, d_inc: f64, length: usize) -> f64 {
@@ -1126,16 +1154,17 @@ fn render11_warped(
     }
 }
 
-// render11 of a table under a still map (`BEND`: a bend at a = `param`, else PWM at the slope `param`): the phases of
-// a group through the map and the frame read at them in one loop, the bits of warp_phases then render11_warped (the
-// lanes of warp.rs both run; two passes over the phases of a span cost a voice held on its table 10 to 20 % more);
-// the phase after the span
+// render11 of a table under a still map (`BEND`: a bend at a = `param`, else PWM at the slope `param` and its edge
+// `top`, Sync at its ratio `param` and no edge, an infinite top): the phases of a group through the map and the
+// frame read at them in one loop, the bits of warp_phases (warp::sync_phases) then render11_warped (the lanes of
+// warp.rs both run; two passes over the phases of a span cost a voice held on its table 10 to 20 % more); the phase
+// after the span
 #[inline(never)]
 fn render11_mapped<const BEND: bool>(
     t: &[f32],
     o: usize,
     len: f64,
-    param: f64,
+    (param, top): (f64, f32),
     ph: f64,
     inc: f64,
     d_inc: f64,
@@ -1149,15 +1178,16 @@ fn render11_mapped<const BEND: bool>(
     }
     if s1 > s0 + SPAN {
         let (mid, n) = (s0 + SPAN, SPAN as f64);
-        let ph = render11_mapped::<BEND>(t, o, len, param, ph, inc, d_inc, g, out, s0, mid);
-        return render11_mapped::<BEND>(t, o, len, param, ph, inc + d_inc * n, d_inc, g, out, mid, s1);
+        let map = (param, top);
+        let ph = render11_mapped::<BEND>(t, o, len, map, ph, inc, d_inc, g, out, s0, mid);
+        return render11_mapped::<BEND>(t, o, len, map, ph, inc + d_inc * n, d_inc, g, out, mid, s1);
     }
     let reader = Reader::new(t, o, len);
     let mut phases = Phases::new(ph, inc, d_inc);
     let gain = F32x4::splat(g as f32);
     let out = &mut out[..s1];
     let (h, g0, g1, half) = warp::bend_consts(param);
-    let (slope, top) = warp::pwm_consts(param);
+    let (slope, top) = (F32x4::splat(param as f32), F32x4::splat(top));
     let mut s = s0;
     while s < s1 {
         let mapped = if BEND {
@@ -1924,6 +1954,14 @@ pub(crate) struct Osc {
     warp_smooth: f64,
     warp_tau: f64,
     warp_pole: f64,
+    // Sync (warp::sync_phases): the drift of each voice (2^-24 of a cycle: what k moved since its last wrap times the
+    // phases it moved at; 0 while k holds a cycle), the phase (0.32) of the last sample of each voice before the block as
+    // its lanes played it (whether its first one wraps: lane_at; u32::MAX after a restart: as a wrap) and k at the last
+    // sample of the block before
+    // (NaN: none, a note or a mode into Sync starts with no step of k)
+    drifts: [f64; MAX_UNISON],
+    sync_lasts: [u32; MAX_UNISON],
+    sync_k: f64,
     // its pan (the base of its routes): a `knobs` event glides it in ROUTE_GLIDE (`pan_glide` samples), one value
     // (`pan_one`) while it doesn't
     pan: Glided,
@@ -1979,6 +2017,9 @@ impl Osc {
             warp_smooth: f64::NAN,
             warp_tau: warp::SMOOTHING * sample_rate,
             warp_pole: exp(-(SEGMENT as f64) / (warp::SMOOTHING * sample_rate)),
+            drifts: [0.0; MAX_UNISON],
+            sync_lasts: [u32::MAX; MAX_UNISON],
+            sync_k: f64::NAN,
             pan: Glided::new(pan_knob(config.pan)),
             pan_one: [pan_knob(config.pan) as f32],
             pan_glide: glide_length(sample_rate),
@@ -2003,6 +2044,12 @@ impl Osc {
     // a unison of 3 or more: centre voices and others (one of 1 or 2 is all centre)
     fn blends(&self) -> bool {
         self.voices > 2
+    }
+    // Sync: its slaves restarted, no drift and no ratio of a sample before (a step of k into the next block)
+    fn restart_sync(&mut self) {
+        self.drifts = [0.0; MAX_UNISON];
+        self.sync_lasts = [u32::MAX; MAX_UNISON];
+        self.sync_k = f64::NAN;
     }
 }
 
@@ -2145,6 +2192,7 @@ impl Source for Osc {
             self.voices = 1;
         }
         self.level = UNISON_LEVELS[self.voices - 1];
+        self.restart_sync();
         shape_unison(self);
         for v in 0..self.voices {
             let share = if v == 0 { cx.note_share } else { self.random[v] };
@@ -4147,8 +4195,14 @@ fn render_voices(
         }
         osc.frames_settled = still;
     }
+    let sync_keeps = mode == warp::SYNC && sync_keeps(osc, slot, store);
     if levels.harmonics[0] == 0 {
-        // a silent table: only the phases and the fades go on
+        // a silent table: only the phases and the fades go on (Sync: its slaves restarted as at a note, no step of its
+        // ratio into the next block: a version that sounds after it reads the map of its knob, not a ratio or a drift
+        // of before the silence)
+        if sync_keeps {
+            osc.restart_sync();
+        }
         for v in 0..voices {
             let mut phase = osc.phases[v] + osc.incs[v * points_length] * (b - a) as f64;
             phase -= floor(phase);
@@ -4160,7 +4214,12 @@ fn render_voices(
     // x = 1 + 3·log2(base · f / nyquist) = offset + 3·log2(f)
     let offset = 1.0 + 3.0 * (log2(level_base(levels.harmonics[0])) - ctx.log2_nyquist);
     layout.offset = offset;
-    layout.top = (silent - 1) as f64;
+    // (Sync: its levels those of k·f, past the top one that sounds into the silent one: no top)
+    layout.top = if mode == warp::SYNC {
+        f64::INFINITY
+    } else {
+        (silent - 1) as f64
+    };
     let layout = &layout;
     // the warp: the param of its map at each point and the levels it moves the pitch up by (warp::wrap_levels), of a
     // bend the most levels its slope moves a sample by (warp::local_most: once a point, not once a voice and
@@ -4186,6 +4245,11 @@ fn render_voices(
         }
         moves
     };
+    // Sync: the ratio of the sample before the block, the one of its last sample for the next block (a line between
+    // the points: k at the last sample of the last segment), and a map also at k = 1 while a slave drifts or k steps
+    // into the block (warp::SyncLine::drifts; first: its ratio kept whether the map moves or not)
+    let sync_before = osc.sync_k;
+    let warped = (mode == warp::SYNC && sync_block(osc, &shared.scratch, count, sync_keeps)) || warped;
     // (the levels of the warp at point p: none without one)
     let levels_at = |shared: &Shared, p: usize| {
         if warped {
@@ -4364,23 +4428,44 @@ fn render_voices(
     }
     if warped {
         let decided = (&targets, &held_back, &on_mix);
-        render_voices_warped(
-            ctx,
-            osc,
-            layout,
-            levels,
-            mode,
-            decided,
-            constant_position,
-            first,
-            count,
-            a,
-            b,
-            channels,
-            g,
-            counted,
-            shared,
-        );
+        let sync = (mode, sync_before, sync_keeps);
+        if mode == warp::SYNC {
+            render_voices_warped::<true>(
+                ctx,
+                osc,
+                layout,
+                levels,
+                sync,
+                decided,
+                constant_position,
+                first,
+                count,
+                a,
+                b,
+                channels,
+                g,
+                counted,
+                shared,
+            );
+        } else {
+            render_voices_warped::<false>(
+                ctx,
+                osc,
+                layout,
+                levels,
+                sync,
+                decided,
+                constant_position,
+                first,
+                count,
+                a,
+                b,
+                channels,
+                g,
+                counted,
+                shared,
+            );
+        }
         return;
     }
     let mut v = 0;
@@ -4393,9 +4478,12 @@ fn render_voices(
             shared.scratch.fading[a..b].fill(0.0);
         }
         let mut ph = osc.phases[v];
+        // (Sync: the phase the last segment starts from)
+        let mut last_start = ph;
         // the end of the glide of its levels (none in the version a crossfade goes to)
         let glide_end = if slot == 0 { osc.sources[v].end } else { 0.0 };
         for p in 0..count - 1 {
+            last_start = ph;
             let s0 = shared.scratch.points[p] as usize;
             let s1 = shared.scratch.points[p + 1] as usize;
             let index = v * points_length + p;
@@ -4471,6 +4559,11 @@ fn render_voices(
             }
         }
         osc.phases[v] = ph;
+        // (Sync at k = 1, no slave drifting: the phase of its last sample, for a step of k into the next block)
+        if sync_keeps {
+            let (index, p) = (v * points_length + count - 2, count - 2);
+            osc.sync_lasts[v] = last_lane(osc, &shared.scratch.points, index, p, last_start);
+        }
         if fade_left > 0 {
             osc.fades[v] = if g == 0.0 {
                 0.max(fade_left - (b - a) as i32)
@@ -4620,13 +4713,13 @@ fn render_levels_quantized(
     })
 }
 
-// render11_mapped of a segment of render_voices_warped by its mode (`param`: a of a bend, the edge of PWM). Not
-// inlined (NO_INLINE of scripts/wasm.mjs too): its two calls in the loop of the segments cost a voice moved by an
-// LFO, which never takes them, 2 to 3 %
+// render11_mapped of a segment of render_voices_warped by its mode (`param`: a of a bend, the edge of PWM, the ratio
+// of Sync). Not inlined (NO_INLINE of scripts/wasm.mjs too): its two calls in the loop of the segments cost a voice
+// moved by an LFO, which never takes them, 2 to 3 %
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn render_table_mapped(
-    bend: bool,
+    mode: u32,
     t: &[f32],
     o: usize,
     len: f64,
@@ -4639,11 +4732,16 @@ fn render_table_mapped(
     s0: usize,
     s1: usize,
 ) -> f64 {
-    if bend {
-        render11_mapped::<true>(t, o, len, param, ph, inc, d_inc, g, out, s0, s1)
-    } else {
-        render11_mapped::<false>(t, o, len, 1.0 / param, ph, inc, d_inc, g, out, s0, s1)
+    if warp::bends(mode) {
+        return render11_mapped::<true>(t, o, len, (param, 0.0), ph, inc, d_inc, g, out, s0, s1);
     }
+    // (the lanes of PWM: at its slope and its edge, Sync at its ratio with no edge)
+    let map = if mode == warp::SYNC {
+        (param, f32::INFINITY)
+    } else {
+        (1.0 / param, warp::TOP)
+    };
+    render11_mapped::<false>(t, o, len, map, ph, inc, d_inc, g, out, s0, s1)
 }
 
 // a segment of a voice of render_voices_warped whose levels jump (render_cuts_warped): its line, its fade at t0 and
@@ -4696,17 +4794,21 @@ fn render_jumps_warped(
 
 // the voices of render_voices whose warp moves a phase in the block (the param of its map at each point in
 // scratch.warp_params, the levels it moves the pitch up by in scratch.warp_levels): the phases of each segment
-// through the map, a bend of a < 0 by its levels sample by sample; `decided`: the frames of the voices at point 0,
-// whether a fade holds a change of one back, whether it plays a table over the block; `first`: the first block of
-// the oscillator, its first segment the onset of its voices (Quantize: none sounded before it) (not inlined: the loop
-// of the voices of no warp stays as it is without one, this one a call of the warped oscillators only)
+// through the map, a bend of a < 0 by its levels sample by sample; Sync with the drift of each slave, from the ratio
+// of the sample before the block (`sync_before`, NaN: none; its drift goes on in a segment that reads nothing too;
+// kept for the next block unless `sync_keeps` says no);
+// `decided`: the frames of the voices at point 0, whether a fade holds a change of one back, whether it plays a table
+// over the block; `first`: the first block of the oscillator, its first segment the onset of its voices (Quantize:
+// none sounded before it) (not inlined: the loop of the voices of no warp stays as it is without one, this one a call
+// of the warped oscillators only; `SYNC`: an instance of Sync, the other modes the one with none of its drifts, which
+// cost their segments 2 to 5 % in the loop of all)
 #[inline(never)]
-fn render_voices_warped(
+fn render_voices_warped<const SYNC: bool>(
     ctx: &Ctx,
     osc: &mut Osc,
     layout: &OscBlock,
     levels: &Levels,
-    mode: u32,
+    (mode, sync_before, sync_keeps): (u32, f64, bool),
     (targets, held_back, on_mix): (&[usize; MAX_UNISON], &[bool; MAX_UNISON], &[bool; MAX_UNISON]),
     constant_position: bool,
     first: bool,
@@ -4720,8 +4822,10 @@ fn render_voices_warped(
 ) {
     let (voices, slot) = (osc.voices, channels.version());
     let points_length = layout.points_length;
-    let bend = warp::bends(mode);
-    let quantize = mode == warp::QUANTIZE;
+    // (the instance of Sync has none of the paths of the bends and of Quantize, the other one none of Sync: the loop
+    // of the other modes as it was, the drifts of a slave no work of theirs)
+    let bend = !SYNC && warp::bends(mode);
+    let quantize = !SYNC && mode == warp::QUANTIZE;
     let mut v = 0;
     while v < voices {
         let fade_left = osc.fades[v];
@@ -4732,6 +4836,10 @@ fn render_voices_warped(
             shared.scratch.fading[a..b].fill(0.0);
         }
         let mut ph = osc.phases[v];
+        // (Sync: the drift of its slave, the ratio of the sample before each segment and the phase of the voice at that
+        // sample, the last of the block before, of the segment before: whether its first one wraps)
+        let (mut drift, mut k_before) = (osc.drifts[v], sync_before);
+        let mut before = if SYNC { osc.sync_lasts[v] } else { 0 };
         // the end of the glide of its levels (none in the version a crossfade goes to)
         let glide_end = if slot == 0 { osc.sources[v].end } else { 0.0 };
         for p in 0..count - 1 {
@@ -4751,7 +4859,21 @@ fn render_voices_warped(
             let length = (s1 - s0) as f64;
             let d_inc = (osc.incs[index + 1] - inc0) / length;
             let gliding = t0 < glide_end;
-            let span_warp = segment_warp(mode, &shared.scratch.warp_params, p, length);
+            // Sync: the line of its ratio, and the line while its slave drifts (`running`: a map also at k = 1, not
+            // the map of a still k alone; segment_warp has its param and step as they are)
+            let sync_line = SYNC.then(|| {
+                let params = &shared.scratch.warp_params;
+                let (k, dk) = (params[p], (params[p + 1] - params[p]) / length);
+                let step = if k_before.is_nan() { 0.0 } else { k - k_before };
+                k_before = k + dk * (length - 1.0);
+                let line = warp::SyncLine { k, dk, step, before };
+                before = lane_at(ph, inc0, d_inc, (s1 - s0 - 1) as u32);
+                line
+            });
+            let running = sync_line.filter(|line| line.drifts(drift));
+            let span_warp = running
+                .map(|line| (line.k, line.dk))
+                .or_else(|| segment_warp(mode, &shared.scratch.warp_params, p, length));
             // (Quantize: the first segment of a note, none sounded before it)
             let onset = first && p == 0;
             if on_mix[v] && !gliding {
@@ -4763,8 +4885,11 @@ fn render_voices_warped(
                     channel_of(&mut shared.scratch, channels, channel);
                 let out = if fade_left > 0 { fading } else { channel_out };
                 ph = match span_warp {
-                    // (a gain of 0: the phase warp_phases steps to)
-                    Some(_) if g == 0.0 => fixed_end(ph, inc0, d_inc, s0, s1),
+                    // (a gain of 0: the phase warp_phases steps to; a drift goes on)
+                    Some(_) if g == 0.0 => match running {
+                        Some(line) => sync_drift(line, &mut drift, ph, inc0, d_inc, phases, s0, s1),
+                        None => fixed_end(ph, inc0, d_inc, s0, s1),
+                    },
                     // (Quantize: its passes)
                     Some((p0, dp)) if quantize => {
                         let warp = (p0, dp, ph, inc0, d_inc);
@@ -4772,11 +4897,12 @@ fn render_voices_warped(
                         render_table_quantized(table, o, len, warp, onset, work, g, out, s0, s1)
                     }
                     // (a still map: one loop)
-                    Some((p0, dp)) if dp == 0.0 && fixed(len) => {
-                        render_table_mapped(bend, table, o, len, p0, ph, inc0, d_inc, g, out, s0, s1)
+                    Some((p0, dp)) if dp == 0.0 && running.is_none() && fixed(len) => {
+                        render_table_mapped(mode, table, o, len, p0, ph, inc0, d_inc, g, out, s0, s1)
                     }
                     Some((p0, dp)) => {
-                        let end = warp::warp_phases(bend, p0, dp, ph, inc0, d_inc, phases, s0, s1);
+                        let warp = (p0, dp, ph, inc0, d_inc);
+                        let end = segment_phases(bend, sync_line, &mut drift, warp, phases, s0, s1);
                         render11_warped(table, o, len, phases, g, out, s0, s1);
                         end
                     }
@@ -4799,7 +4925,11 @@ fn render_voices_warped(
                 pitch_x
             };
             let Some((level, w0, dw)) = layout.segment(x0, x1, length) else {
-                // above the fundamental's nyquist: silent, the phase goes on
+                // above the fundamental's nyquist: silent, the phase goes on (a drift of Sync too)
+                if let Some(line) = running {
+                    let phases = channel_of(&mut shared.scratch, channels, channel).2;
+                    sync_drift(line, &mut drift, ph, inc0, d_inc, phases, s0, s1);
+                }
                 ph = advance(ph, inc0, d_inc, length);
                 continue;
             };
@@ -4839,8 +4969,11 @@ fn render_voices_warped(
                 continue;
             }
             if span_warp.is_some() && g == 0.0 {
-                // (a gain of 0: the phase warp_phases steps to, nothing read)
-                ph = fixed_end(ph, inc0, d_inc, s0, s1);
+                // (a gain of 0: the phase warp_phases steps to, nothing read; a drift goes on)
+                ph = match running {
+                    Some(line) => sync_drift(line, &mut drift, ph, inc0, d_inc, phases, s0, s1),
+                    None => fixed_end(ph, inc0, d_inc, s0, s1),
+                };
                 continue;
             }
             if let Some((p0, dp)) = span_warp.filter(|_| quantize) {
@@ -4867,7 +5000,8 @@ fn render_voices_warped(
             }
             if let Some((p0, dp)) = span_warp {
                 // the phases of the segment through the map, once: the fade and the span read them
-                let end = warp::warp_phases(bend, p0, dp, ph, inc0, d_inc, phases, s0, s1);
+                let warp = (p0, dp, ph, inc0, d_inc);
+                let end = segment_phases(bend, sync_line, &mut drift, warp, phases, s0, s1);
                 let phases = &*phases;
                 // (the levels of the warp over more than one in the segment: cut where they leave a crossfade, the
                 // samples of a fade too, those of a glide of its levels at the x of the glide)
@@ -4944,6 +5078,10 @@ fn render_voices_warped(
             }
         }
         osc.phases[v] = ph;
+        if SYNC && sync_keeps {
+            osc.drifts[v] = drift;
+            osc.sync_lasts[v] = before;
+        }
         if fade_left > 0 {
             osc.fades[v] = if g == 0.0 {
                 0.max(fade_left - (b - a) as i32)
@@ -4953,6 +5091,72 @@ fn render_voices_warped(
         }
         v += 1;
     }
+}
+
+// whether the version `slot` of a block of an oscillator under Sync keeps the drifts of its slaves and its ratio for
+// the next block: of a crossfade of two versions under Sync (both from the same drifts: of both the same, a drift is
+// of the phases and the ratio alone) the second, unless its table is silent (its slaves restart: the first that
+// fades out keeps them running); else the one under Sync
+fn sync_keeps(osc: &Osc, slot: usize, store: &Store) -> bool {
+    match osc.next {
+        Some(next) if osc.warp_mode == warp::SYNC && osc.next_mode == warp::SYNC => {
+            (slot == 1) != (store.levels(next).harmonics[0] == 0)
+        }
+        _ => true,
+    }
+}
+
+// Sync over a block of render_voices (its ratio at the points in scratch.warp_params): k at its last sample for the
+// next block (a line between the points; `keeps`: sync_keeps), and whether a slave drifts or k steps into the block
+// (warp::SyncLine::drifts: a map at k = 1 too); not inlined: a call of the blocks of Sync only
+#[inline(never)]
+fn sync_block(osc: &mut Osc, scratch: &Scratch, count: usize, keeps: bool) -> bool {
+    let (params, points) = (&scratch.warp_params, &scratch.points);
+    let before = osc.sync_k;
+    if keeps {
+        let (from, to) = (params[count - 2], params[count - 1]);
+        let length = (points[count - 1] - points[count - 2]) as f64;
+        osc.sync_k = from + (to - from) / length * (length - 1.0);
+    }
+    (!before.is_nan() && params[0] != before) || osc.drifts[..osc.voices].iter().any(|drift| *drift != 0.0)
+}
+
+// the phases of a segment of render_voices_warped through the map (`warp`: its param p0, its step dp a sample, the
+// phase, its step and the step of that), into `phases`: warp_phases, of Sync sync_phases on its line with the drift of
+// its slave (on to the end of the segment); the phase after it
+#[inline(always)]
+fn segment_phases(
+    bend: bool,
+    sync: Option<warp::SyncLine>,
+    drift: &mut f64,
+    (p0, dp, ph, inc, d_inc): (f64, f64, f64, f64, f64),
+    phases: &mut [u32],
+    s0: usize,
+    s1: usize,
+) -> f64 {
+    match sync {
+        Some(line) => sync_drift(line, drift, ph, inc, d_inc, phases, s0, s1),
+        None => warp::warp_phases(bend, p0, dp, ph, inc, d_inc, phases, s0, s1),
+    }
+}
+
+// the phases of a segment through Sync on its line (warp::sync_phases, into `phases`), the drift of the slave on to its
+// end; the phase after it (not inlined: a call of the segments of Sync only)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn sync_drift(
+    line: warp::SyncLine,
+    drift: &mut f64,
+    ph: f64,
+    inc: f64,
+    d_inc: f64,
+    phases: &mut [u32],
+    s0: usize,
+    s1: usize,
+) -> f64 {
+    let (end, after) = warp::sync_phases(line, *drift, ph, inc, d_inc, phases, s0, s1);
+    *drift = after;
+    end
 }
 
 fn release_mixes(osc: &mut Osc, shared: &mut Shared) {
@@ -5005,6 +5209,10 @@ fn render_osc(
                 osc.next_mode = mode;
                 osc.crossfade = 0.0;
                 osc.frame_fades[1] = osc.frame_fades[0];
+                // (into Sync: no drift, no ratio of a sample before, whatever an earlier Sync of the note left)
+                if mode == warp::SYNC {
+                    osc.restart_sync();
+                }
             }
         }
     }
@@ -5041,8 +5249,11 @@ fn render_osc(
     }
     // the knob of the warp (its routes are worked out at the points alone: `sparse`) and the one-pole it goes through,
     // still over the block or not (the knob still, the one-pole there); none to read while neither the voices nor a
-    // crossfade play a warp (Off: nothing more than without one; its one-pole starts again from the knob)
+    // crossfade play a warp (Off: nothing more than without one; its one-pole starts again from the knob). Sync reads
+    // the knob as it is (warp::smoothed): its one-pole stays at the knob (a crossfade of modes reads it as the mode it
+    // leaves: into Sync through the one-pole, which is at a still knob; a step after it the slave runs over)
     let warping = osc.warp_mode != warp::OFF || (osc.next.is_some() && osc.next_mode != warp::OFF);
+    let smoothed = warp::smoothed(osc.warp_mode);
     let warp_base = osc.warp_one;
     let warp_knob: &[f32] = warping
         .then(|| modulation.moved(targets::target(WARP, osc.index, WARP_KNOB)))
@@ -5055,7 +5266,7 @@ fn render_osc(
         osc.warp_smooth = warp_at(a);
     }
     let warp_still = !warping || constant_at_points(warp_knob, a, b);
-    let constant_warp = !warping || (warp_still && osc.warp_smooth == warp_at(a));
+    let constant_warp = !warping || (warp_still && (!smoothed || osc.warp_smooth == warp_at(a)));
     let constant_spread = is_constant(spread);
     let constant_pitch = is_constant(frequency) && detune.constant(a, b) && constant_spread;
     // (a table of one frame is played at any position)
@@ -5102,7 +5313,9 @@ fn render_osc(
         let mut local = false;
         for p in 0..count {
             let x = warp_at((points[p] as usize).min(b - 1));
-            if p > 0 && !constant_warp {
+            if !smoothed {
+                y = x;
+            } else if p > 0 && !constant_warp {
                 let length = (points[p] - points[p - 1]) as f64;
                 let pole = (length == SEGMENT as f64).then_some(osc.warp_pole);
                 y = warp::smooth(y, x0, x, length, osc.warp_tau, pole);
@@ -5640,6 +5853,13 @@ impl Voice {
             .map_or(f64::NAN, |osc| osc.warp_smooth)
     }
 
+    /// the drift of the slave of voice v of oscillator `osc` under Sync at the end of its last block (NaN: none)
+    pub(crate) fn warp_drift(&self, osc: usize, v: usize) -> f64 {
+        self.slots.oscs[osc]
+            .as_ref()
+            .map_or(f64::NAN, |osc| osc.drifts[v])
+    }
+
     /// the key of the mix voice v of oscillator `osc` keeps (frame, level, w, the warp of a warped one: mode, a, x),
     /// None: none
     #[allow(clippy::type_complexity)]
@@ -6073,13 +6293,21 @@ mod tests {
 
     #[test]
     fn a_table_under_a_still_map_in_one_loop_is_the_bits_of_its_two_passes() {
-        // render11_mapped against warp_phases then render11_warped: a bend at a of either sign and PWM, a pitch still
-        // and one that moves, spans from any sample of a block, of lengths no group of 4 ends and longer than SPAN,
-        // over an output that has a sound already; the phase after them too
+        // render11_mapped against warp_phases (Sync: sync_phases of a still ratio, no drift) then render11_warped: a
+        // bend at a of either sign, PWM and Sync, a pitch still and one that moves, spans from any sample of a block,
+        // of lengths no group of 4 ends and longer than SPAN, over an output that has a sound already; the phase after
+        // them too
         let (data, offsets) = frames(&[(0, 2048), (1, 512)]);
-        let cases = [(true, 0.56), (true, -0.3), (false, 2.0), (false, 37.5)];
+        let cases = [
+            (warp::BEND_UP, 0.56),
+            (warp::BEND_BOTH, -0.3),
+            (warp::PWM, 2.0),
+            (warp::PWM, 37.5),
+            (warp::SYNC, 1.7),
+            (warp::SYNC, 16.0),
+        ];
         let spans = [(0, 128), (3, 61), (10, 11), (1, SPAN + 139)];
-        for (bend, param) in cases {
+        for (mode, param) in cases {
             for (frame, len) in [(0, 2048.0), (1, 512.0)] {
                 for d_inc in [0.0, 3e-7] {
                     for (s0, s1) in spans {
@@ -6087,46 +6315,34 @@ mod tests {
                         let mut two = vec![0.25f32; s1 + 4];
                         let mut one = two.clone();
                         let mut phases = vec![0u32; s1 + 4];
-                        // (the line of PWM is its edge: 1 / the slope)
-                        let line = if bend { param } else { 1.0 / param };
-                        let end = warp::warp_phases(bend, line, 0.0, ph, inc, d_inc, &mut phases, s0, s1);
-                        render11_warped(&data, offsets[frame], len, &phases, g, &mut two, s0, s1);
-                        let slope = 1.0 / line;
-                        let mapped = if bend {
-                            render11_mapped::<true>(
-                                &data,
-                                offsets[frame],
-                                len,
-                                param,
-                                ph,
-                                inc,
-                                d_inc,
-                                g,
-                                &mut one,
-                                s0,
-                                s1,
-                            )
+                        let end = if mode == warp::SYNC {
+                            let line = warp::SyncLine {
+                                k: param,
+                                dk: 0.0,
+                                step: 0.0,
+                                // (no drift: none read)
+                                before: 0,
+                            };
+                            warp::sync_phases(line, 0.0, ph, inc, d_inc, &mut phases, s0, s1).0
                         } else {
-                            render11_mapped::<false>(
-                                &data,
-                                offsets[frame],
-                                len,
-                                slope,
-                                ph,
-                                inc,
-                                d_inc,
-                                g,
-                                &mut one,
-                                s0,
-                                s1,
-                            )
+                            // (the line of PWM is its edge: 1 / the slope)
+                            let bend = warp::bends(mode);
+                            let line = if bend { param } else { 1.0 / param };
+                            warp::warp_phases(bend, line, 0.0, ph, inc, d_inc, &mut phases, s0, s1)
                         };
+                        render11_warped(&data, offsets[frame], len, &phases, g, &mut two, s0, s1);
+                        // (the param of a segment: of PWM its edge)
+                        let line = if mode == warp::PWM { 1.0 / param } else { param };
+                        let table = (&data[..], offsets[frame], len);
+                        let mapped = render_table_mapped(
+                            mode, table.0, table.1, table.2, line, ph, inc, d_inc, g, &mut one, s0, s1,
+                        );
                         let bits = |out: &[f32]| out.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-                        assert_eq!(bits(&one), bits(&two), "bend {bend} at {param}, {s0}..{s1}");
+                        assert_eq!(bits(&one), bits(&two), "mode {mode} at {param}, {s0}..{s1}");
                         assert_eq!(
                             mapped.to_bits(),
                             end.to_bits(),
-                            "bend {bend} at {param}, {s0}..{s1}"
+                            "mode {mode} at {param}, {s0}..{s1}"
                         );
                     }
                 }
@@ -6372,8 +6588,32 @@ mod tests {
                                 &t, o[0], o[1], l1, o[2], o[3], l2, m, dm, w, dw, ph, inc, d_inc, g, out, s0,
                                 s1,
                             ),
-                            render11_mapped::<true>(&t, o[0], l1, 0.56, ph, inc, d_inc, g, out, s0, s1),
-                            render11_mapped::<false>(&t, o[0], l1, 2.5, ph, inc, d_inc, g, out, s0, s1),
+                            render11_mapped::<true>(
+                                &t,
+                                o[0],
+                                l1,
+                                (0.56, 0.0),
+                                ph,
+                                inc,
+                                d_inc,
+                                g,
+                                out,
+                                s0,
+                                s1,
+                            ),
+                            render11_mapped::<false>(
+                                &t,
+                                o[0],
+                                l1,
+                                (2.5, warp::TOP),
+                                ph,
+                                inc,
+                                d_inc,
+                                g,
+                                out,
+                                s0,
+                                s1,
+                            ),
                         ]
                     };
                     // (render11_mapped reads tables in fixed point only)

@@ -40,6 +40,24 @@ describe('the glyphs of the Warp modes', () => {
     points.slice(0, edge).forEach(([x, y], i, ramp) => i > 0 && expect(y).toBeLessThan(ramp[i - 1][1]));
   });
 
+  it('draws Sync as ramps from the bottom to the top, straight down where its ratio crosses a cycle', () => {
+    const points = warpGlyphPoints(warp.WARP_SYNC, 0.5845);
+    expect(points[0]).toEqual([6, 18]);
+    // just under 4 times a cycle: three drops, each straight down from the top to the bottom, the last ramp near the
+    // top at the end
+    const drops = points.flatMap(([x, y], i) =>
+      y === 2 && points[i + 1]?.[0] === x && points[i + 1][1] === 18 ? [x] : []
+    );
+    expect(drops).toHaveLength(3);
+    drops.forEach((x, i) => expect(x).toBeCloseTo(6 + (16 * (i + 1)) / 3.9953, 1));
+    expect(points.at(-1)?.[1]).toBeLessThan(2.2);
+    // (a ramp between its drops rises)
+    points.slice(1).forEach(([x, y], i) => {
+      const [px, py] = points[i];
+      expect(y < py || x === px).toBe(true);
+    });
+  });
+
   it('draws Quantize as a staircase from corner to corner, its risers straight up', () => {
     const points = warpGlyphPoints(warp.WARP_QUANTIZE, 0.71);
     expect(points[0]).toEqual([6, 18]);

@@ -467,6 +467,35 @@ const OSC_SCENES = [
       ),
     ],
   }),
+  // Sync of the warp (warp.rs: frac(kφ), the drifts of a slave whose ratio moves summed in f32 lanes, a segmented
+  // scan): still at a low note and at a high one past its levels (silent), a unison on its mixes as LFO 2 moves its
+  // frames, LFO 1 on its knob (its slave running, carried from a block to the next); in every browser the bits of Node
+  oscScene('wavetable, Sync of the warp, LFO 1 on it', {
+    frames: OSC_RATE / 2,
+    warps: ['sync'],
+    tables: { a: [saw(2048, 200), saw(1024, 300, 0.7)] },
+    lfos: [lfo('sine'), lfo('triangle'), lfo('saw-up'), lfo('square')],
+    voices: [
+      note([{ table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 6, warp: 0.5 }, null], {
+        frequency: 110,
+      }),
+      note([{ table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 6, warp: 0.9 }, null], {
+        frequency: 3000,
+      }),
+      note(
+        [{ table: 'a', unison: 2, phase: 0.2, phaseRand: 0, warpMode: 6, warp: 0.4 }, null],
+        { frequency: 660, spread1: 10, position1: 0.2 },
+        [],
+        { routes: [{ source: 5, param: 'position1', amount: 1, min: 0, max: 1 }] }
+      ),
+      note(
+        [{ table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 6, warp: 0.5 }, null],
+        { frequency: 220 },
+        [],
+        { routes: [{ source: 4, param: 'warp1', amount: 0.4, min: 0, max: 1, bipolar: true }] }
+      ),
+    ],
+  }),
   // the pan of the oscillators (a balance of their channels: f32 lanes and their tails): still on a unison of 1, 3
   // and 8 (the centre voice into the sides, the gains of the side voices), with a width and a blend that moves (the
   // mixes of the channels), moved by LFO 1 (its gains a sample), by ENV 2 past the side (clamped); in every browser

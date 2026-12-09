@@ -542,7 +542,7 @@ pub extern "C" fn osc_model_design(
 
 /// the warp of `mode` at `knob` (warp.rs) on the `count` phases (0.32) of the command buffer, in place (a mode that
 /// maps none or a neutral knob: as they are), then its param, the levels it moves a pitch up by and the seconds of the
-/// one-pole of its knob (the perf build: the chart of the app holds its map to it bit for bit)
+/// one-pole of its knob (0: none, Sync) (the perf build: the chart of the app holds its map to it bit for bit)
 #[cfg(feature = "perf")]
 #[no_mangle]
 pub extern "C" fn osc_warp(mode: u32, knob: f64, count: usize) {
@@ -556,7 +556,11 @@ pub extern "C" fn osc_warp(mode: u32, knob: f64, count: usize) {
     }
     command[count] = param;
     command[count + 1] = warp::wrap_levels(mode, param);
-    command[count + 2] = warp::SMOOTHING;
+    command[count + 2] = if warp::smoothed(mode) {
+        warp::SMOOTHING
+    } else {
+        0.0
+    };
 }
 
 /// the voices of the scope and the events their timelines hold, into the command buffer

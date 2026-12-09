@@ -318,9 +318,11 @@ describe('Oscillator', () => {
         'Bend +/-',
         'PWM',
         'Quantize',
+        'Sync',
       ]);
       expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual([
         'true',
+        'false',
         'false',
         'false',
         'false',
@@ -334,6 +336,7 @@ describe('Oscillator', () => {
         'warp-mode-3',
         'warp-mode-4',
         'warp-mode-5',
+        'warp-mode-6',
       ]);
     });
 
@@ -350,6 +353,9 @@ describe('Oscillator', () => {
       choose('Quantize');
       expect(model.$warpMode.value).toBe(5);
       expect(plate().textContent).toBe('Quantize');
+      choose('Sync');
+      expect(model.$warpMode.value).toBe(6);
+      expect(plate().textContent).toBe('Sync');
       choose('Off');
       expect(model.$warpMode.value).toBe(0);
       expect(plate().classList.contains('lit')).toBe(false);
