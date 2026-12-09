@@ -3,7 +3,7 @@
 import '../../../../test-utils/js-math';
 import { chainState } from '../../../../test-utils/chain-render';
 import { pick, Random, RATES } from '../../../../test-utils/fuzz-signals';
-import { createBitsHash, createGoldens, FUZZ_SCALE } from '../../../../test-utils/parity';
+import { createBitsHash, createGoldens, FUZZ_SCALE, inFuzzShard } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
 import { oscScope, storeWith } from '../../../../test-utils/voice-dsp';
 import { ChainRoute, ChainState, chainTarget, FX_KINDS, FxKind, LFO_SOURCE } from '../chain/chain-params';
@@ -266,6 +266,8 @@ describe('the engine: random scenarios', () => {
     const random = seeded(35);
     for (let index = 0; index < 20 * FUZZ_SCALE; index++) {
       const scenario = randomScenario(random);
+      // drawn in every shard: the scenarios of a random stream are those of one run
+      if (!inFuzzShard(index)) continue;
       expect(() => run(`random ${index}`, scenario)).not.toThrow();
     }
   });

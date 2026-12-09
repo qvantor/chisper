@@ -11,6 +11,22 @@ import type { Signal } from './fuzz-signals';
 
 export const FUZZ_SCALE = Number(process.env['FUZZ_SCALE'] ?? 1);
 
+// FUZZ_SHARD=k/n (the nightly run: n jobs side by side) renders the scenarios of each fuzzer whose index is k - 1
+// modulo n: the shards together are the whole run, every scenario of the seed it has there (a seed of shard k
+// fails again with the same FUZZ_SCALE and FUZZ_SHARD)
+const fuzzShard = (value: string) => {
+  const [, k, n] = /^(\d+)\/(\d+)$/.exec(value) ?? [];
+  if (!k || Number(k) < 1 || Number(k) > Number(n)) throw new Error(`FUZZ_SHARD is k/n, 1 ≤ k ≤ n: ${value}`);
+  return { shard: Number(k) - 1, shards: Number(n) };
+};
+const { shard, shards } = fuzzShard(process.env['FUZZ_SHARD'] || '1/1');
+
+export const inFuzzShard = (index: number) => index % shards === shard;
+
+// the seeds 1..count of this shard
+export const fuzzSeeds = (count: number) =>
+  Array.from({ length: count }, (_, i) => i + 1).filter((seed) => inFuzzShard(seed));
+
 const bits = new DataView(new ArrayBuffer(4));
 export const f32Bits = (value: number) => {
   bits.setFloat32(0, value);

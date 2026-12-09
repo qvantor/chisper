@@ -18,6 +18,7 @@ import {
   expectFinite,
   expectSameBits,
   FUZZ_SCALE,
+  fuzzSeeds,
 } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
 import { wasmCore } from '../../../../test-utils/wasm';
@@ -2170,7 +2171,7 @@ describe('wavetable oscillator wasm core', () => {
 
   const traps = 50 * FUZZ_SCALE;
   it(`renders ${traps} random scopes whose voices trap: each ends alone, the others play on`, () => {
-    for (let seed = 1; seed <= traps; seed++) {
+    for (const seed of fuzzSeeds(traps)) {
       const name = `trap ${seed}`;
       const random = seeded(seed * 104729);
       const scenario = randomScenario(random, seed);
@@ -2184,7 +2185,7 @@ describe('wavetable oscillator wasm core', () => {
 
   const count = 150 * FUZZ_SCALE;
   it(`renders ${count} random scopes, finite, every voice ending, the same as the voices of one node`, () => {
-    for (let seed = 1; seed <= count; seed++) {
+    for (const seed of fuzzSeeds(count)) {
       const name = `seed ${seed}`;
       try {
         const scenario = randomScenario(seeded(seed * 7919), seed);

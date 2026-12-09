@@ -157,12 +157,12 @@ describe('SettingsButton', () => {
     const keys = screen.getByRole('radiogroup', { name: 'Master' }).children;
     expect(Array.from(keys, (key) => key.textContent)).toEqual(['Limiter', 'Soft clip']);
     expect(screen.getByRole('radio', { name: 'Limiter' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('Clean peaks, 2.3 ms later.')).toBeInTheDocument();
+    expect(screen.getByText('+2.3 ms latency, clean true-peak limiting.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: 'Soft clip' }));
     expect(mockSetMasterStage).toHaveBeenCalledWith('clipper');
     expect(screen.getByRole('radio', { name: 'Soft clip' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('2.3 ms sooner, loud peaks saturate.')).toBeInTheDocument();
+    expect(screen.getByText('Zero latency, soft saturation above −3 dBFS.')).toBeInTheDocument();
     // (at once: no reload)
     expect(reloadPage).not.toHaveBeenCalled();
   });

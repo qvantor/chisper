@@ -2,7 +2,7 @@
 // machine (Node's own Math differs in the last bits on arm64), so are the goldens
 import '../../../../test-utils/js-math';
 import { Random, randomBlocks, randomSignal, RATES, pick, Signal } from '../../../../test-utils/fuzz-signals';
-import { createGoldens, FUZZ_SCALE, runStereo } from '../../../../test-utils/parity';
+import { createGoldens, FUZZ_SCALE, fuzzSeeds, runStereo } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
 import { wasmCore } from '../../../../test-utils/wasm';
 import { CEILING, LOOKAHEAD, TRUE_PEAK_DELAY } from './limiter-params';
@@ -159,7 +159,7 @@ describe('limiter wasm core', () => {
 
   const count = 1000 * FUZZ_SCALE;
   it(`renders ${count} random scenarios, finite and under the ceiling`, () => {
-    for (let seed = 1; seed <= count; seed++) run(`seed ${seed}`, randomScenario(seeded(seed)));
+    for (const seed of fuzzSeeds(count)) run(`seed ${seed}`, randomScenario(seeded(seed)));
   });
 
   it('never outputs more than the ceiling (its clamp)', () => {

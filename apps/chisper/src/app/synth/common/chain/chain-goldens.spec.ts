@@ -3,7 +3,7 @@
 import '../../../../test-utils/js-math';
 import { chainState, makeChain } from '../../../../test-utils/chain-render';
 import { pick, Random, randomBlocks, randomSignal, RATES, Signal } from '../../../../test-utils/fuzz-signals';
-import { createGoldens, FUZZ_SCALE, runStereo, StereoCore } from '../../../../test-utils/parity';
+import { createGoldens, FUZZ_SCALE, fuzzSeeds, runStereo, StereoCore } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
 import {
   CHAIN_KEYS,
@@ -357,6 +357,6 @@ describe('chain wasm core', () => {
 
   const count = 200 * FUZZ_SCALE;
   it(`renders ${count} random scenarios, finite and under the ceiling of the limiter`, () => {
-    for (let seed = 1; seed <= count; seed++) run(`seed ${seed}`, randomScenario(seeded(seed)));
+    for (const seed of fuzzSeeds(count)) run(`seed ${seed}`, randomScenario(seeded(seed)));
   });
 });

@@ -97,8 +97,8 @@ const STAGE_OPTIONS: Choice<MasterStage>[] = [
   { value: 'clipper', label: 'Soft clip' },
 ];
 const STAGE_NOTES: Record<MasterStage, string> = {
-  limiter: 'Clean peaks, 2.3 ms later.',
-  clipper: '2.3 ms sooner, loud peaks saturate.',
+  limiter: '+2.3 ms latency, clean true-peak limiting.',
+  clipper: 'Zero latency, soft saturation above −3 dBFS.',
 };
 
 // Auto chosen shows the latency it picked under it: Auto (Low)
