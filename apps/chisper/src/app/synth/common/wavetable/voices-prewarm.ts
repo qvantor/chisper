@@ -1,7 +1,10 @@
 import { ENV, lfoTable, LfoShapeName, LfosState, RETRIG } from '../lfo/lfo-curve';
+import { NOTE_SOURCE } from '../chain/chain-params';
 import type {
   VoiceEvent,
   VoiceFilterOptions,
+  VoiceNote,
+  VoicesNoteCurve,
   VoiceOptions,
   VoiceOscOptions,
   VoiceOscPanKnobs,
@@ -52,7 +55,8 @@ export type WarmVoicesFactory = (store: TableStoreWasm, shared: VoiceSharedWasm)
 // and of two), then in the scope in the centre (its steady loop), Contiguous, its knobs changed (the level glides).
 // In the scope its oscillators warped (the bend, PWM on the sine), the knob of the bend moved by ENV 2 (a route),
 // then their knobs changed (both glide: the passes of a moving knob; PWM into Bend -: a new mode on a note
-// crossfades), the sine panned, then the pans of both changed (they glide).
+// crossfades), the sine panned, then the pans of both changed (they glide). NOTE on the gain of its sine
+// (`WARM_NOTE_CURVE`): a curve of the node, x gliding as a pitch would, then a note that takes it over (a line).
 // After it in the scope, voices of a sine whose filters take each path of a node (`WARM_FILTERS`), the cutoff of some
 // swept by a pluck (`WARM_SWEPT`), the resonance of others moved by ENV 2 (`WARM_BENT`)
 const WARM_ENVELOPE = { attack: 0.001, hold: 0, decay: 0.01, sustain: 0.5, release: 0.01 };
@@ -107,6 +111,23 @@ const WARP_OF = [
   { warpMode: PWM, warp: 0.5 },
 ];
 const WARM_WARP_KNOBS: VoiceWarpKnobs = { mode1: BEND_UP, warp1: 0.75, mode2: BEND_DOWN, warp2: 0.25 };
+// NOTE of the voice of the scope (note.rs, its functions out of line: compiled on the first note of a route of NOTE
+// otherwise): a curve of the node of curved segments (`osc_shared_note_curve`), x gliding over the first two blocks
+// (the curve at the points of the routes), then a note that takes it over inside block 2 (`osc_scope_note`: a line
+// of 10 ms from its frame), on the gain of its sine (the voice stays on its mix tables)
+const WARM_NOTE_CURVE: VoicesNoteCurve['points'] = [
+  [0, 0, 3],
+  [0.5, 1, -3],
+  [1, 0.5, 0],
+];
+const WARM_NOTE_ROUTE: VoiceRoute = { source: NOTE_SOURCE, param: 'gain2', amount: 0.25, min: 0, max: 1 };
+// (its level is not read: a glide ends on the curve at x)
+const warmNoteGlide = (seconds: number): VoiceNote => ({
+  x: 0.75,
+  level: 0.5,
+  glide: { from: 0.25, seconds },
+});
+const WARM_NOTE_TAKEN: VoiceNote = { x: 0.5, level: 1 };
 // the pans of the oscillators of the warm-up (in the scope): the sine panned, then both change (they glide)
 const WARM_PAN = 0.25;
 const WARM_PAN_KNOBS: VoiceOscPanKnobs = { pan1: -0.3, pan2: 0.4 };
@@ -295,6 +316,7 @@ export const prewarmVoices = (
     warmShared.setLfos(warmLfos(at(2), 0.5, 'triangle'));
     warmShared.setLfos(warmLfos(at(WARM_ENV.block), WARM_ENV.phase, null, false, WARM_ENV.loopback));
     const events: VoiceEvent[] = [
+      { kind: 'noteCurve', points: WARM_NOTE_CURVE },
       {
         kind: 'on',
         voice: 0,
@@ -306,7 +328,12 @@ export const prewarmVoices = (
           })),
           noise: { ...WARM_NOISE, sample: 'warm-mono', loop: false, keytrack: false, cents: -1200 },
           sub: { ...WARM_SUB, pan: 0, contiguous: true },
-          routes: [...WARM_VOICE.routes, { source: 1, param: 'warp1', amount: 0.25, min: 0, max: 1 }],
+          routes: [
+            ...WARM_VOICE.routes,
+            { source: 1, param: 'warp1', amount: 0.25, min: 0, max: 1 },
+            WARM_NOTE_ROUTE,
+          ],
+          note: warmNoteGlide(at(2)),
         },
         params: { spread1: 20, spread2: 10 },
       },
@@ -333,6 +360,8 @@ export const prewarmVoices = (
       { kind: 'target', voice: 0, param: 'position1', value: 0.5, time: at(1), constant: 0.0033 },
       { kind: 'set', voice: 0, param: 'position1', value: 0.5, time: at(3) },
       { kind: 'velocity', voices: [0], velocity: { level: 1, amp: 1 } },
+      // (from the middle of block 2: it waits for its frame)
+      { kind: 'note', voices: [0], note: WARM_NOTE_TAKEN, time: at(2.5) },
       { kind: 'bend', cents: 200 },
       { kind: 'set', voice: 0, param: 'gate', value: -1, time: at(4) },
     ];

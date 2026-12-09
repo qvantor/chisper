@@ -1,7 +1,8 @@
 import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { AdsrEnvelope, formatTime, VelocityCurve, VelocityDot } from '@chisper/ui-kit';
+import { AdsrEnvelope, formatTime, LONG_PRESS, VelocityCurve, VelocityDot } from '@chisper/ui-kit';
+import { sizedElements } from '@chisper/ui-kit/test-utils';
 import {
   divisionIndex,
   ENVELOPE_DIVISIONS,
@@ -57,9 +58,14 @@ const setup = () => {
   return { envelopes, modulation, props, velocityProps, transport };
 };
 
-// jsdom has no PointerEvent: a mouse event with the pointer type name and a pointerId works for React and the
-// document listeners of the drag
-const pointer = (type: string, target: EventTarget, [clientX, clientY]: [number, number]) => {
+// jsdom has no PointerEvent: a mouse event with the pointer type name, a pointerId and a pointerType (a mouse, or a
+// finger: 'touch') works for React and the document listeners of the drag
+const pointer = (
+  type: string,
+  target: EventTarget,
+  [clientX, clientY]: [number, number],
+  pointerType = 'mouse'
+) => {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -69,6 +75,7 @@ const pointer = (type: string, target: EventTarget, [clientX, clientY]: [number,
     buttons: 1,
   });
   Object.defineProperty(event, 'pointerId', { value: 1 });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
   act(() => {
     target.dispatchEvent(event);
   });
@@ -90,19 +97,20 @@ describe('EnvelopeSection and VelocitySection', () => {
     (VelocityDot as jest.Mock).mockClear();
   });
 
-  it('has the tabs ENV 1 | ENV 2 | ENV 3 in its header, VELO has a section of its own, ENV 1 selected', () => {
+  it('has the tabs ENV 1 | ENV 2 | ENV 3 in its header, VELO and NOTE a section of their own, ENV 1 selected', () => {
     setup();
     const tabs = (name: string) =>
       within(screen.getByRole('tablist', { name }))
         .getAllByRole('tab')
         .map((tab) => tab.textContent);
     expect(tabs('Envelopes')).toEqual(['ENV 1', 'ENV 2', 'ENV 3']);
-    expect(tabs('Velocity')).toEqual(['VELO']);
+    expect(tabs('Velocity and note')).toEqual(['VELO', 'NOTE']);
     expect(screen.getByRole('tab', { name: 'ENV 1' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'ENV 1' })).toHaveClass('selected');
-    // the tab of its section, which always shows it
+    // the tab its section shows: VELO first
     expect(screen.getByRole('tab', { name: 'VELO' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'VELO' })).not.toHaveClass('selected');
+    expect(screen.getByRole('tab', { name: 'NOTE' })).toHaveAttribute('aria-selected', 'false');
   });
 
   it('a tab selects the envelope the knobs show and edit', () => {
@@ -183,9 +191,30 @@ describe('EnvelopeSection and VelocitySection', () => {
     setup();
     const grips = () =>
       screen.getAllByRole('tab').map((tab) => within(tab).queryByTestId('env-grip') !== null);
-    expect(grips()).toEqual([true, false, false, false]);
+    expect(grips()).toEqual([true, false, false, false, false]);
     fireEvent.click(screen.getByRole('tab', { name: 'ENV 2' }));
-    expect(grips()).toEqual([false, true, false, false]);
+    expect(grips()).toEqual([false, true, false, false, false]);
+  });
+
+  it('the grip only where it fits right of the label (centered: as much room on each side)', () => {
+    // jsdom has no layout: every label 50 px wide, every tab `width`
+    let width = 70;
+    const sized = sizedElements(0, 0);
+    const labels = jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(50);
+    const tabs = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    try {
+      setup();
+      const grip = () => within(screen.getByRole('tab', { name: 'ENV 1' })).queryByTestId('env-grip');
+      // 10 px either side of the label: the dots of the grip would touch it
+      expect(grip()).toBeNull();
+      width = 90;
+      act(() => sized.resize(0, 0));
+      expect(grip()).not.toBeNull();
+    } finally {
+      sized.restore();
+      labels.mockRestore();
+      tabs.mockRestore();
+    }
   });
 
   it('VELO selected, the ENV section shows the last envelope: its tab a translucent key, the grip on VELO', () => {
@@ -238,6 +267,155 @@ describe('EnvelopeSection and VelocitySection', () => {
     dragTab('VELO', screen.getByTestId('knob'));
     expect(modulation[0].$routes.value).toEqual([{ source: 'velo', target: 'osc1.wave', amount: 0.5 }]);
     expect(screen.getByRole('tab', { name: 'VELO' })).toHaveClass('selected');
+  });
+
+  it('the NOTE tab shows the curve of NOTE (VELO a translucent key then), VELO shows the velocity again', async () => {
+    const { envelopes } = setup();
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    expect(screen.queryByTestId('note-chart')).toBeNull();
+    // (the click a drag of a test before swallows is let go after its task)
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    fireEvent.click(tab('NOTE'));
+    expect(envelopes[0].$selected.value).toBe('note');
+    expect(envelopes[0].$velocityTab.value).toBe('note');
+    expect(screen.getByTestId('note-chart')).toBeInTheDocument();
+    expect(tab('NOTE')).toHaveClass('selected');
+    expect(tab('NOTE')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('VELO')).toHaveAttribute('aria-selected', 'false');
+    // another source selected: the section keeps NOTE, a translucent key
+    fireEvent.click(tab('ENV 2'));
+    expect(screen.getByTestId('note-chart')).toBeInTheDocument();
+    expect(tab('NOTE')).toHaveClass('shown');
+    fireEvent.click(tab('VELO'));
+    expect(screen.queryByTestId('note-chart')).toBeNull();
+    expect(envelopes[0].$velocityTab.value).toBe('velo');
+  });
+
+  it('the NOTE tab dragged onto a knob assigns NOTE to it and selects it', () => {
+    const { envelopes, modulation } = setup();
+    dragTab('NOTE', screen.getByTestId('knob'));
+    expect(modulation[0].$routes.value).toEqual([{ source: 'note', target: 'osc1.wave', amount: 0.5 }]);
+    expect(envelopes[0].$selected.value).toBe('note');
+    expect(screen.getByRole('tab', { name: 'NOTE' })).toHaveClass('selected');
+  });
+
+  it('the menu of the NOTE tab (a right click): Legato (Portamento Time) switches it, Init Graph the diagonal', async () => {
+    const { envelopes } = setup();
+    const [{ $note }, { setNotePoints }] = envelopes;
+    act(() =>
+      setNotePoints([
+        [0, 0.2, 0],
+        [0.5, 1, 3],
+        [1, 0.4, 0],
+      ])
+    );
+    const open = async () => {
+      fireEvent.contextMenu(screen.getByRole('tab', { name: 'NOTE' }));
+      return within(await screen.findByRole('menu'));
+    };
+    let menu = await open();
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Legato (Portamento Time)',
+      'Init Graph',
+    ]);
+    fireEvent.click(menu.getByText('Legato (Portamento Time)'));
+    expect($note.value.legato).toBe(false);
+    menu = await open();
+    fireEvent.click(menu.getByText('Init Graph'));
+    // (the points alone: Legato stays off)
+    expect($note.value).toEqual({
+      points: [
+        [0, 0, 0],
+        [1, 1, 0],
+      ],
+      legato: false,
+    });
+    // VELO has no menu
+    expect(screen.getByRole('tab', { name: 'VELO' }).closest('.ant-dropdown-trigger')).toBeNull();
+  });
+
+  describe('the menu of the NOTE tab on a touch screen (a long press)', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(async () => {
+      // (the swallowed click of a drag is let go after its task, a menu ends its motion)
+      await act(async () => jest.runOnlyPendingTimers());
+      jest.useRealTimers();
+    });
+
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    const label = () => screen.queryByTestId('mod-drag-label');
+    // the menu shown, once its motion is over (a menu closed stays in the document, hidden)
+    const shownMenu = async () => {
+      await act(async () => jest.runOnlyPendingTimers());
+      return document.querySelector('.ant-dropdown:not(.ant-dropdown-hidden) [role="menu"]');
+    };
+
+    it('a finger held still on it opens the menu; the rest of the press does not close it, an item chosen does', async () => {
+      const { envelopes } = setup();
+      pointer('pointerdown', tab('NOTE'), [10, 5], 'touch');
+      // (within 3 px: still)
+      pointer('pointermove', document, [12, 6], 'touch');
+      act(() => jest.advanceTimersByTime(LONG_PRESS - 1));
+      expect(screen.queryByRole('menu')).toBeNull();
+      act(() => jest.advanceTimersByTime(1));
+      const menu = within(await screen.findByRole('menu'));
+      expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+        'Legato (Portamento Time)',
+        'Init Graph',
+      ]);
+      // (the menu of Android for the same press)
+      fireEvent.contextMenu(tab('NOTE'));
+      pointer('pointerup', document, [12, 6], 'touch');
+      // (what iOS may send as the finger is let go: the mousedown and the click of a tap)
+      fireEvent.mouseDown(tab('NOTE'));
+      fireEvent.click(tab('NOTE'));
+      expect(await shownMenu()).not.toBeNull();
+      expect(label()).toBeNull();
+      pointer('pointerdown', menu.getByText('Legato (Portamento Time)'), [10, 30], 'touch');
+      fireEvent.click(menu.getByText('Legato (Portamento Time)'));
+      expect(envelopes[0].$note.value.legato).toBe(false);
+      expect(await shownMenu()).toBeNull();
+    });
+
+    it('a finger that moves past 3 px opens no menu, past 4 px it drags the tab', async () => {
+      setup();
+      pointer('pointerdown', tab('NOTE'), [10, 5], 'touch');
+      pointer('pointermove', document, [13.5, 5], 'touch');
+      act(() => jest.advanceTimersByTime(LONG_PRESS));
+      expect(await shownMenu()).toBeNull();
+      expect(label()).toBeNull();
+      pointer('pointermove', document, [20, 5], 'touch');
+      expect(label()).not.toBeNull();
+      pointer('pointerup', document, [20, 5], 'touch');
+      expect(label()).toBeNull();
+      expect(await shownMenu()).toBeNull();
+    });
+
+    it('once the menu is open the finger drags the tab no more', async () => {
+      const { modulation } = setup();
+      Object.assign(document, { elementFromPoint: () => screen.getByTestId('knob') });
+      pointer('pointerdown', tab('NOTE'), [10, 5], 'touch');
+      act(() => jest.advanceTimersByTime(LONG_PRESS));
+      await screen.findByRole('menu');
+      pointer('pointermove', document, [60, 60], 'touch');
+      expect(label()).toBeNull();
+      pointer('pointerup', document, [60, 60], 'touch');
+      Reflect.deleteProperty(document, 'elementFromPoint');
+      expect(modulation[0].$routes.value).toEqual([]);
+      expect(await shownMenu()).not.toBeNull();
+    });
+
+    it('a mouse held still opens no menu, nor a finger held on VELO (it has none)', async () => {
+      setup();
+      pointer('pointerdown', tab('NOTE'), [10, 5]);
+      act(() => jest.advanceTimersByTime(LONG_PRESS));
+      pointer('pointerup', document, [10, 5]);
+      expect(await shownMenu()).toBeNull();
+      pointer('pointerdown', tab('VELO'), [10, 5], 'touch');
+      act(() => jest.advanceTimersByTime(LONG_PRESS));
+      pointer('pointerup', document, [10, 5], 'touch');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
   });
 
   it('a tab dragged onto a knob assigns its envelope to it at +50%, once, and selects it', () => {

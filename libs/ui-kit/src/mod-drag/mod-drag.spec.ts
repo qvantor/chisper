@@ -98,6 +98,34 @@ describe('startModDrag', () => {
     expect(document.body.classList.contains(MOD_DRAGGING_CLASS)).toBe(false);
   });
 
+  it('stop lets a press go before it is a drag (true); a drag, or a press over, goes on (false)', () => {
+    const { drag, byId, over, onDrop } = setup();
+    let stop = drag();
+    pointer('pointermove', [2, 2]);
+    expect(stop()).toBe(true);
+    over(byId('knob'));
+    pointer('pointermove', [20, 20]);
+    expect(label()).toBeNull();
+    pointer('pointerup', [20, 20]);
+    expect(onDrop).not.toHaveBeenCalled();
+    expect(stop()).toBe(false);
+
+    stop = drag();
+    pointer('pointermove', [20, 20]);
+    expect(stop()).toBe(false);
+    expect(label()).not.toBeNull();
+    pointer('pointerup', [20, 20]);
+    expect(onDrop).toHaveBeenCalledWith('osc1.gain');
+    expect(stop()).toBe(false);
+    // (not the main button: no press)
+    expect(
+      startModDrag(
+        { pointerId: 1, button: 2, clientX: 0, clientY: 0 },
+        { label: 'ENV 2', color: '#fff', onDrop }
+      )()
+    ).toBe(false);
+  });
+
   it('marks the knob under the pointer and drops onto it', () => {
     const { drag, byId, over, onDrop } = setup();
     drag();

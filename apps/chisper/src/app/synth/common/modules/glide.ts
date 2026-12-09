@@ -46,6 +46,21 @@ export const glideValue = (glide: Glide, t: number) => {
   return a * (point(glide, i + 1) / a) ** (x - i);
 };
 
+// the share of the interval (in pitch) a glide has passed at `t` (seconds of the context): linear between its points,
+// as its ramps are in pitch; 1 from its end
+export const glideShare = ({ start, seconds }: Glide, t: number) => {
+  if (seconds <= 0 || t >= start + seconds) return 1;
+  if (t <= start) return 0;
+  const x = ((t - start) / seconds) * GLIDE_SEGMENTS;
+  const i = Math.floor(x);
+  const a = shape(i / GLIDE_SEGMENTS);
+  return a + (shape((i + 1) / GLIDE_SEGMENTS) - a) * (x - i);
+};
+
+// a value that glides as the pitch does (x of the key of NOTE: linear in pitch) at `t`
+export const glideLinear = (glide: Glide, t: number) =>
+  glide.from + (glide.to - glide.from) * glideShare(glide, t);
+
 // a pitch that stays at `value` from `start`
 export const steady = (value: number, start: number): Glide => ({
   from: value,

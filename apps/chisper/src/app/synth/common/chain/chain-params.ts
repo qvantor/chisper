@@ -60,11 +60,12 @@ export const CHAIN_KEYS: Record<FxKind, readonly string[]> = {
 };
 // the most params a kind has in the core (units.rs)
 export const MAX_PARAMS = 16;
-// the values of a route, of a note (7, then 8 of each envelope) and of a state of an LFO as the core takes them,
-// the levels of a shape of an LFO (modulation.rs; chain-layout.spec holds all of these to the core)
+// the values of a route, of a note (7, then 8 of each envelope, then its NOTE) and of a state of an LFO as the core
+// takes them, the levels of a shape of an LFO (modulation.rs; chain-layout.spec holds all of these to the core)
 export const ROUTE = 7;
 export const ENVELOPES = 3;
-export const NOTE = 7 + ENVELOPES * 8;
+export const NOTE_LEVEL = 7 + ENVELOPES * 8;
+export const NOTE = NOTE_LEVEL + 1;
 export const LFO_STATE = 10;
 export const LFO_TABLE = 2049;
 
@@ -132,10 +133,11 @@ export const chainTarget = (kind: FxKind, key: string) =>
   FX_KINDS.indexOf(kind) * TARGET_KEYS + (key === 'mix' ? MIX_KEY : CHAIN_KEYS[kind].indexOf(key));
 export const LFO_KEYS = 8;
 export const LFO_KNOBS = ['rate', 'delay', 'rise', 'smooth', 'phase'] as const;
-// the sources: ENV 1–3, VELO, LFO 1–4, MACRO 1–4 (MOD_SOURCES)
+// the sources: ENV 1–3, VELO, LFO 1–4, MACRO 1–4, NOTE (MOD_SOURCES)
 export const LFO_SOURCE = 4;
 export const MACRO_SOURCE = 8;
 export const MACROS = 4;
+export const NOTE_SOURCE = MACRO_SOURCE + MACROS;
 // a source is an LFO (the macros come after them), a macro
 export const isLfoSource = (source: number) => source >= LFO_SOURCE && source < MACRO_SOURCE;
 export const isMacroSource = (source: number) => source >= MACRO_SOURCE && source < MACRO_SOURCE + MACROS;
@@ -172,13 +174,14 @@ export interface ChainRoute {
 }
 
 // the last note the knobs follow (FxNote of fx-modulation.ts): its envelopes, the seconds of the context they
-// started at and were released at (null: held), the levels they start their attacks from, its velocity
+// started at and were released at (null: held), the levels they start their attacks from, its velocity, its NOTE
 export interface ChainNote {
   envelopes: EnvelopeParams[];
   start: number;
   release: number | null;
   from?: number[];
   velo?: number;
+  note?: number;
 }
 
 // a slot as the chain has it: the params of its effect by the keys of the core, its mix, whether it plays (in the

@@ -26,6 +26,7 @@ import {
   LFO_KEYS,
   LFO_TARGET,
   MIX_KEY,
+  NOTE_SOURCE,
   TARGET_KEYS,
 } from '../../common/chain/chain-params';
 import { createFxSlot, FX_REGISTRY, FxSlot, FxStatus, isFxUsable } from '../effects';
@@ -121,17 +122,19 @@ export const chainRoutes = (
     : own;
 };
 
-// the note the chain follows, without its velocity unless a route reads VELO: a note of a legato phrase at another
-// velocity changes nothing for the others
+// the note the chain follows, without its velocity unless a route reads VELO, without its NOTE unless a route reads
+// NOTE: a note of a legato phrase at another velocity or key changes nothing for the others
 export const chainNote = (note: FxNote | null, routes: ChainRoute[]): ChainNote | null => {
   if (!note) return null;
-  const { envelopes, start, release, from, velo } = note;
+  const { envelopes, start, release, from, velo, note: level } = note;
+  const reads = (source: number) => routes.some((route) => route.source === source);
   return {
     envelopes,
     start,
     release,
     ...(from && { from }),
-    ...(routes.some(({ source }) => source === VELO) && velo !== undefined && { velo }),
+    ...(reads(VELO) && velo !== undefined && { velo }),
+    ...(reads(NOTE_SOURCE) && level !== undefined && { note: level }),
   };
 };
 

@@ -67,8 +67,12 @@
 // - lfo-env.json: LFO 1 in Envelope (one pass of its shape from the note) on the level of a sine of ours, its level
 //   every 5 ms: by its shape, Phase, Delay and Rise, Smooth, a note released, a new note of mono (legato or not), in
 //   BPM, a loopback point (and one in Trig), a Rise longer than the pass
+// - note.json: NOTE (the key of a note through its curve) on the level of a sine of ours: by the curve and its
+//   curvatures, under a bend, Transpose, Octave and Main Tuning (none move it but Transpose), and over time under a
+//   portamento of mono and poly (with Legato (Portamento Time) on and off, the curve of the glide, a glide
+//   interrupted), with the pitch of the render
 // Its knobs are 0..1: the times are 32 s · v⁵, the sustain v² (-12 dB at 0.5), the voices 1 + 15v.
-// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo,lfo-env`
+// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo,lfo-env,note`
 // renders some of them
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -5273,6 +5277,269 @@ if (runs('lfo-env')) {
       `{\n "about": ${JSON.stringify(about)},\n "rate": ${RATE},\n "window": ${W},\n "on": ${ON},\n "scenes": {\n${lines.join(',\n')}\n }\n}\n`
     );
     console.log('dsp/measurements: lfo-env', Object.keys(scenes).join(' '));
+  } finally {
+    removeTables();
+  }
+}
+
+// --- note ---
+// NOTE (mod source 17, its curve `scalars.note` of the state: points [x, level, c], c its curveVals, 0.5 a line, and
+// Legato (Portamento Time)) routed to A Level (a mod slot, 100 % from the knob at 0) of a sine of ours: its level is
+// the square root of the render over one at A Level 1 without the route (A Level is v²), checked by a calibration
+// (LFO 1 in Trig on a ramp over its first cycle, as lfo-env). `sequences`: notes of 0.2 s one after another, the level
+// of each (the median over its held part); `timed`: two notes (36, then 96 at 1 s) of mono or poly with portamento,
+// the level every `window` samples from `from` s and the pitch of the render without the route (its zero crossings).
+// Into note.json
+if (runs('note')) {
+  const name = 'note-sine';
+  const file = join(tables(), 'User', `chisper-test-${name}.wav`);
+  writeTable(file, [sine()], '00000000');
+  written.push(file);
+  const oscs = [{ path: `User/chisper-test-${name}.wav`, frames: 1 }];
+  const W = 240;
+  const FROM = 0.85;
+  const LEVEL = { source: 17, osc: 0, param: 1, name: 'kParamVolume', amount: 100 };
+  const NOTE_FLAT = { ...FLAT, 'Env 1 Release': 0 };
+  // a sequence of single notes: each on for ON s, off GAP s
+  const ON = 0.2;
+  const GAP = 0.06;
+  const sequence = (notes, start = 0.05) =>
+    notes.map((note, i) => ({ note, on: start + i * (ON + GAP), off: start + i * (ON + GAP) + ON }));
+  const ALL = Array.from({ length: 128 }, (_, i) => i);
+  const SEQ = (note, job = {}, notes = ALL) => ({
+    note,
+    notes: sequence(notes),
+    job,
+    seconds: 0.1 + notes.length * (ON + GAP),
+  });
+  const CURVED = [
+    [0, 0, 0.2],
+    [0.5, 1, 0.8],
+    [0.75, 0.3, 0.5],
+    [1, 0.6, 0.5],
+  ];
+  // the semitones of Transpose (its knob: 0.5 + n / 48)
+  const semis = (n) => 0.5 + n / 48;
+  const SEQUENCES = {
+    default: SEQ(null),
+    'explicit-diagonal': SEQ({
+      points: [
+        [0, 0, 0.5],
+        [1, 1, 0.5],
+      ],
+      legato: true,
+    }),
+    curved: SEQ({ points: CURVED, legato: true }),
+    ...Object.fromEntries(
+      [0.1, 0.3, 0.7, 0.9].map((c) => [
+        `curve-${c}`,
+        SEQ({
+          points: [
+            [0, 0, c],
+            [1, 1, 0.5],
+          ],
+        }),
+      ])
+    ),
+    'curve-0.3-down': SEQ({
+      points: [
+        [0, 1, 0.3],
+        [1, 0, 0.5],
+      ],
+    }),
+    'bend-up-2': SEQ(null, { 'Pitch Bend': 1 }, [0, 30, 60, 90, 120, 127]),
+    'bend-up-24': SEQ(null, { 'Pitch Bend': 1, 'Bend Up': 1 }, [0, 30, 60, 90, 120, 127]),
+    'transpose+12': SEQ(null, { Transpose: 0.75 }, [0, 30, 60, 90, 120, 127]),
+    'osc-octave+1': SEQ(null, { 'A Octave': 0.625 }, [0, 30, 60, 90, 120, 127]),
+    'main-tuning': SEQ(null, { 'Main Tuning': 1 }, [0, 30, 60, 90, 120, 127]),
+    'top-transpose-1': SEQ(null, { Transpose: semis(-1) }, [124, 125, 126, 127]),
+    'top-transpose+1': SEQ(null, { Transpose: semis(1) }, [124, 125, 126, 127]),
+    'top-transpose+2': SEQ(null, { Transpose: semis(2) }, [123, 124, 125, 126, 127]),
+    'low-transpose-12': SEQ(null, { Transpose: semis(-12) }, [0, 6, 11, 12, 13, 60]),
+  };
+  // Porta Time (its knob: 8 s · v⁵)
+  const porta = (seconds) => (seconds / 8) ** (1 / 5);
+  const LOW = 36;
+  const HIGH = 96;
+  const two = (secondOn = 1, firstOff = 2) => [
+    { note: LOW, on: 0.1, off: firstOff },
+    { note: HIGH, on: secondOn, off: 2.5 },
+  ];
+  const P = porta(0.5);
+  const MONO = { 'Mono Toggle': 1, 'Porta Time': P };
+  const TIMED = {
+    'bend-moving': {
+      notes: [{ note: 60, on: 0.1, off: 2 }],
+      job: { 'Bend Up': 1 },
+      automation: [
+        {
+          name: 'Pitch Bend',
+          points: [
+            [0.5, 0.5],
+            [1, 1],
+          ],
+        },
+      ],
+    },
+    'mono-porta': { job: MONO },
+    'mono-porta-legato': { job: { ...MONO, Legato: 1 } },
+    'mono-porta-flag-off': { note: { legato: false }, job: MONO },
+    'mono-porta-flag-on': { note: { legato: true }, job: MONO },
+    'mono-no-porta': { job: { 'Mono Toggle': 1 } },
+    'mono-porta-curve-': { job: { ...MONO, 'Porta Curve': 0 } },
+    'mono-porta-curve+': { job: { ...MONO, 'Porta Curve': 1 } },
+    'mono-porta-curve-50': { job: { ...MONO, 'Porta Curve': 0.25 } },
+    'mono-porta-scaled': { job: { ...MONO, 'Porta Scaled': 1 } },
+    'mono-porta-down': {
+      job: MONO,
+      notes: [
+        { note: HIGH, on: 0.1, off: 2 },
+        { note: LOW, on: 1, off: 2.5 },
+      ],
+    },
+    // poly: the first released 1 ms after the second starts (Env 1 Release 0): the second voice alone
+    'poly-porta': { job: { 'Porta Time': P }, notes: two(1, 1.001) },
+    'poly-porta-flag-off': { note: { legato: false }, job: { 'Porta Time': P }, notes: two(1, 1.001) },
+    // a gap between the notes: Porta Always
+    'poly-porta-always': { job: { 'Porta Time': P, 'Porta Always': 1 }, notes: two(1, 0.9) },
+    'mono-porta-always-gap': { job: { ...MONO, 'Porta Always': 1 }, notes: two(1, 0.9) },
+    'mono-porta-gap': { job: MONO, notes: two(1, 0.9) },
+    // a long glide a third note interrupts
+    'mono-porta-interrupted': {
+      job: { 'Mono Toggle': 1, 'Porta Time': porta(1) },
+      notes: [
+        { note: LOW, on: 0.1, off: 2.5 },
+        { note: HIGH, on: 1, off: 2.5 },
+        { note: 60, on: 1.4, off: 2.5 },
+      ],
+    },
+    'mono-porta-curve-100-long': { job: { 'Mono Toggle': 1, 'Porta Time': porta(1), 'Porta Curve': 0 } },
+    // the Legato switch of the synth with a release (at Release 0 the voice of a legato note went silent)
+    'mono-porta-legato-rel': { job: { ...MONO, Legato: 1, 'Env 1 Release': 0.215 } },
+    // a glide over a curve that goes up and down
+    'mono-porta-curved': { note: { points: CURVED, legato: true }, job: MONO },
+  };
+  const stateWith = (key, note, slots = [LEVEL], lfos = []) => {
+    const state = join(work, `state-note-${key}.bin`);
+    writeFileSync(state, editedState(init, oscs, { slots, lfos, note }));
+    return state;
+  };
+  const play = (key, state, level, scene) =>
+    untilAgree(
+      key,
+      (attempt) =>
+        hostRender(`note-${key}-${attempt}`, {
+          seconds: scene.seconds,
+          state,
+          params: { ...NOTE_FLAT, 'A Level': level, ...scene.job },
+          automation: scene.automation,
+          notes: scene.notes,
+        }),
+      ([a], [b]) => a.length === b.length && a.every((value, i) => Math.abs(value - b[i]) < 1e-3),
+      true
+    ).then(([left]) => left);
+  const r5 = (v) => Math.round(v * 1e5) / 1e5;
+  // the level of NOTE over `a`..`b` (samples): the square root of the median ratio where the reference is loud
+  const levelOver = (left, reference, a, b) => {
+    let loudest = 0;
+    for (let i = a; i < b; i++) loudest = Math.max(loudest, Math.abs(reference[i]));
+    return r5(Math.sqrt(Math.max(0, loudRatio(left, reference, a, b - a, 0.3 * loudest))));
+  };
+  try {
+    const plain = stateWith('plain', null, []);
+    const references = new Map();
+    const referenceOf = (scene) => {
+      const key = JSON.stringify([scene.notes, scene.job, scene.automation, scene.seconds]);
+      if (!references.has(key)) references.set(key, play(`ref-${references.size}`, plain, 1, scene));
+      return references.get(key);
+    };
+    const levelsOverTime = (left, reference, start, end) => {
+      const levels = [];
+      for (let a = Math.round(start * RATE); a + W <= Math.round(end * RATE); a += W)
+        levels.push(levelOver(left, reference, a, a + W));
+      return levels;
+    };
+    // the pitch of the reference (semitones of MIDI) between two rising zero crossings: [s, note], every 4th
+    const pitchTrack = (x, start, end) => {
+      const crossings = [];
+      for (let i = Math.round(start * RATE); i < Math.round(end * RATE); i++)
+        if (x[i] <= 0 && x[i + 1] > 0) crossings.push(i + x[i] / (x[i] - x[i + 1]));
+      const track = [];
+      for (let j = 1; j < crossings.length; j++) {
+        const f = RATE / (crossings[j] - crossings[j - 1]);
+        track.push([r5((crossings[j] + crossings[j - 1]) / 2 / RATE), r5(69 + 12 * Math.log2(f / 440))]);
+      }
+      return track.filter((_, j) => j % 4 === 0);
+    };
+    const tasks = [];
+    // the calibration: LFO 1 in Trig, a ramp over 1 s, on A Level (source 6): sqrt of the gain is the level
+    const calibration = { notes: [{ note: 60, on: 0.1, off: 2 }], seconds: 2, job: {} };
+    tasks.push(
+      Promise.all([
+        play(
+          'calibration',
+          stateWith(
+            'calibration',
+            null,
+            [{ ...LEVEL, source: 6 }],
+            [
+              {
+                index: 0,
+                params: { kParamBeatSync: 0, kParamRate: 1 },
+                points: [
+                  [0, 0, 0.5],
+                  [1, 1, 0.5],
+                ],
+              },
+            ]
+          ),
+          0,
+          calibration
+        ),
+        referenceOf(calibration),
+      ]).then(([left, reference]) =>
+        levelsOverTime(left, reference, 0.1, 1.05)
+          .map((level, k) => [r5(((k + 0.5) * W) / RATE), level])
+          .filter((_, k) => k % 10 === 0)
+      )
+    );
+    const sequences = Object.entries(SEQUENCES).map(async ([key, scene]) => {
+      const [left, reference] = await Promise.all([
+        play(key, stateWith(key, scene.note), 0, scene),
+        referenceOf(scene),
+      ]);
+      const levels = scene.notes.map(({ note, on, off }) => [
+        note,
+        levelOver(left, reference, Math.round((on + 0.03) * RATE), Math.round((off - 0.005) * RATE)),
+      ]);
+      return [key, { job: scene.job, note: scene.note, levels }];
+    });
+    const timed = Object.entries(TIMED).map(async ([key, entry]) => {
+      const scene = { notes: two(), seconds: 2.4, note: null, ...entry };
+      const [left, reference] = await Promise.all([
+        play(key, stateWith(key, scene.note), 0, scene),
+        referenceOf(scene),
+      ]);
+      return [
+        key,
+        {
+          job: scene.job,
+          note: scene.note,
+          notes: scene.notes,
+          levels: levelsOverTime(left, reference, FROM, 2.3),
+          pitch: pitchTrack(reference, FROM, 2.3),
+        },
+      ];
+    });
+    const [calibrated, ...scenes] = await Promise.all([...tasks, ...sequences, ...timed]);
+    const about =
+      'NOTE of the Audio Unit (mod source 17: x = the MIDI note / 128, 127 and over 1, through its curve) routed to A Level (100 % from 0) of a sine of ours, ENV 1 open: the level of NOTE is the square root of the render over one at A Level 1 without the route (A Level is v²) where that one is loud; `calibration` [s, level] LFO 1 in Trig on a ramp over 1 s on A Level the same way (the level is the share of the cycle). `scenes`: `note` the curve of the state (`scalars.note`: points [x, level, curveVals], 0.5 a line, and `legato`, Legato (Portamento Time); null: the diagonal of the init state), `job` the params of the job (Pitch Bend, Bend Up, Transpose (0.5 + semitones / 48), A Octave, Main Tuning, Mono Toggle, Porta Time (8 s · v⁵), Porta Curve, Porta Scaled, Porta Always, Legato); a sequence of notes of 0.2 s each 0.26 s apart: `levels` [note, level] (the median over each note); two or three notes over time (`notes`: each its note, on and off s): `levels` the level every `window` samples at `rate` from `from` s, `pitch` [s, MIDI note] the pitch of the render without the route (every 4th period); scripts/renders/run.mjs --only=note';
+    const lines = scenes.map(([key, scene]) => `  ${JSON.stringify(key)}: ${JSON.stringify(scene)}`);
+    writeFileSync(
+      join(out, 'note.json'),
+      `{\n "about": ${JSON.stringify(about)},\n "rate": ${RATE},\n "window": ${W},\n "from": ${FROM},\n "calibration": ${JSON.stringify(calibrated)},\n "scenes": {\n${lines.join(',\n')}\n }\n}\n`
+    );
+    console.log('dsp/measurements: note', scenes.map(([key]) => key).join(' '));
   } finally {
     removeTables();
   }

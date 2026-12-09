@@ -50,6 +50,10 @@ const turnEverythingOn = ({
   fx[1].setAdded('delay', true);
   fx[1].setOn('chorus', true);
   envelopes[1].setEnvelopeValue('env2', 'attack', 0.2);
+  envelopes[1].setNotePoints([
+    [0, 1, 0],
+    [1, 0, 0],
+  ]);
   lfos[1].setLfoValue('lfo3', 'rate', 2);
   modulation[1].addRoute('lfo1', 'osc1.wave');
   modulation[1].addRoute('macro2', 'filter.cutoff');
@@ -103,6 +107,7 @@ describe('feature_used', () => {
       'fx:delay',
       'fx:chorus',
       'env:env2',
+      'env:note',
       'lfo:lfo3',
       'route:lfo1',
       'route:macro2',
@@ -145,7 +150,21 @@ describe('feature_used', () => {
     expect(models.modulation[0].$routes.value).toHaveLength(2);
     expect(models.modulation[0].$macroNames.value).toEqual(['', 'Bright', '', '']);
     expect(models.synth[0].$maxVoices.value).toBe(1);
+    expect(models.envelopes[0].$note.value.points).toEqual([
+      [0, 1, 0],
+      [1, 0, 0],
+    ]);
     expect(features()).toEqual([]);
+  });
+
+  it('NOTE: its points or Legato (Portamento Time) off are a use; Init Graph and Legato on are not', async () => {
+    const { envelopes } = await setup();
+    const { features } = recordAnalytics();
+    envelopes[1].setNoteLegato(true);
+    envelopes[1].initNoteGraph();
+    expect(features()).toEqual([]);
+    envelopes[1].setNoteLegato(false);
+    expect(features()).toEqual(['env:note']);
   });
 
   it('an undo, a redo of the track and its clip restored from the tab (its lines too) are no use', async () => {

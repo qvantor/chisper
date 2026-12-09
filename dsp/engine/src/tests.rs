@@ -12,6 +12,7 @@ use chain::units::{CHORUS, COMPRESSOR, DELAY, DISTORTION, EQ, FXFILTER, MAX_PARA
 use dsp_core::biquad::FilterType;
 use wavetable_osc::envelope::EnvelopeParams;
 use wavetable_osc::filter::{FilterOptions, Kind};
+use wavetable_osc::note::VoiceNote;
 use wavetable_osc::shared::PARAMS;
 use wavetable_osc::store::FRAME_GUARD;
 use wavetable_osc::velocity::VoiceVelocity;
@@ -150,6 +151,7 @@ fn on(parts: &mut Parts, id: f64, frequency: f64) {
             variation: 0.0,
         }),
         velocity: VoiceVelocity::default(),
+        note: VoiceNote::default(),
     };
     let values = [frequency, 1.0, 0.0, 0.0, 0.3, 0.4, 0.5, 0.0, 0.0, 0.0, 1.0, 0.5];
     let Parts {

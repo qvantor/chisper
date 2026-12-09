@@ -15,6 +15,7 @@ import {
   MasterStage,
   MAX_PARAMS,
   NOTE,
+  NOTE_LEVEL,
   ROUTE,
   ROUTE_SCALES,
   STAGE_CODE,
@@ -176,6 +177,7 @@ export const createChainWasm = (
           7 + envelope * 8
         );
       }
+      buffer[NOTE_LEVEL] = note.note ?? 0;
       exports.chain_note(handle, 1);
     },
     // the levels of the macros from frame `at` on (0: the next block; null: that macro as it is), or with `until` a

@@ -63,12 +63,13 @@ const createLabel = ({ label, color }: ModDragOptions) => {
 };
 
 // a press on a source: a drag once it has moved THRESHOLD px, else nothing (the click of the source happens as
-// usual); the click that ends a drag is swallowed
+// usual); the click that ends a drag is swallowed. Returns `stop`, which lets the press go before it is a drag (a
+// long press took it for the menu of the source): true; once it drags or is over, nothing done: false
 export const startModDrag = (
   event: { pointerId: number; button: number; clientX: number; clientY: number },
   options: ModDragOptions
-) => {
-  if (event.button !== 0) return;
+): (() => boolean) => {
+  if (event.button !== 0) return () => false;
   const { pointerId } = event;
   const start = { x: event.clientX, y: event.clientY };
   let position = start;
@@ -161,11 +162,17 @@ export const startModDrag = (
     window.setTimeout(() => document.removeEventListener('click', swallow, { capture: true }));
   };
 
-  const end = (e: PointerEvent) => {
-    if (e.pointerId !== pointerId) return;
+  let pressed = true;
+  const release = () => {
+    pressed = false;
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', end);
     document.removeEventListener('pointercancel', end);
+  };
+
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId) return;
+    release();
     if (frame) window.cancelAnimationFrame(frame);
     setDwell(null);
     if (!label) return;
@@ -185,4 +192,9 @@ export const startModDrag = (
   document.addEventListener('pointermove', move);
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', end);
+  return () => {
+    if (!pressed || label) return false;
+    release();
+    return true;
+  };
 };

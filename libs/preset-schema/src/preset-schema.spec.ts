@@ -15,6 +15,10 @@ import {
   MACROS,
   MOD_SOURCES,
   nameKey,
+  NOTE_DEFAULTS,
+  noteKnobsOf,
+  noteSection,
+  NotePoint,
   presetDataSchema,
   presetIdSchema,
   presetOpenedRequestSchema,
@@ -1088,10 +1092,108 @@ describe('normalizePreset', () => {
   });
 });
 
+describe('NOTE', () => {
+  it('is the source after the macros (its index is the one of the cores), routed as note:<knob>', () => {
+    expect(MOD_SOURCES.indexOf('note')).toBe(12);
+    expect(MOD_SOURCES).toHaveLength(13);
+    expect(normalizePreset({ mod: { 'note:filter.cutoff': -0.5 } }).mod).toEqual({
+      'note:filter.cutoff': -0.5,
+    });
+  });
+
+  it('saves its points on the grid of the chart from x 0 to x 1 and legato off, its defaults left out', () => {
+    const note = {
+      points: [
+        [0, 0.123456, 3.4567],
+        [0.25, 1, -20],
+        [0.25, 0.5, 0],
+        [1, 0.6, 2],
+      ],
+      legato: false,
+    };
+    expect(presetDataSchema.safeParse({ env: { note } }).success).toBe(false);
+    note.points[1][2] = -11.999;
+    expect(normalizePreset({ env: { note } }).env.note).toEqual({
+      points: [
+        [0, 0.1235, 3.46],
+        [0.25, 1, -12],
+        [0.25, 0.5, 0],
+        [1, 0.6, 0],
+      ],
+      legato: false,
+    });
+    expect(normalizePreset({ env: { note: { legato: true } } }).env.note).toBeUndefined();
+    expect(normalizePreset({ env: { note: { legato: false } } }).env.note).toEqual({ legato: false });
+  });
+
+  it.each([
+    ['one point', [[0, 0, 0]]],
+    [
+      'a first point past 0',
+      [
+        [0.1, 0, 0],
+        [1, 1, 0],
+      ],
+    ],
+    [
+      'a last point before 1',
+      [
+        [0, 0, 0],
+        [0.9, 1, 0],
+      ],
+    ],
+    [
+      'points going back',
+      [
+        [0, 0, 0],
+        [0.6, 1, 0],
+        [0.5, 1, 0],
+        [1, 1, 0],
+      ],
+    ],
+    [
+      'a level over 1',
+      [
+        [0, 0, 0],
+        [1, 1.5, 0],
+      ],
+    ],
+    ['65 points', Array.from({ length: 65 }, (_, i) => [i / 64, 0, 0])],
+  ])('rejects %s', (_, points) => {
+    expect(presetDataSchema.safeParse({ env: { note: { points } } }).success).toBe(false);
+  });
+
+  it('takes its knobs of anything (a url snapshot), the defaults where it is no section', () => {
+    expect(noteKnobsOf(undefined)).toEqual(NOTE_DEFAULTS);
+    expect(noteKnobsOf(null)).toEqual(NOTE_DEFAULTS);
+    // (each knob alone: points that are none leave Legato off)
+    expect(noteKnobsOf({ points: 'abc', legato: false })).toEqual({ ...NOTE_DEFAULTS, legato: false });
+    expect(
+      noteKnobsOf({
+        points: [
+          [0, 0, 0],
+          [0.9, 1, 0],
+        ],
+        legato: false,
+      })
+    ).toEqual({ ...NOTE_DEFAULTS, legato: false });
+    expect(noteKnobsOf({ legato: 'x' })).toEqual(NOTE_DEFAULTS);
+    expect(noteKnobsOf([1, 2])).toEqual(NOTE_DEFAULTS);
+    expect(noteKnobsOf({ legato: false })).toEqual({ ...NOTE_DEFAULTS, legato: false });
+    const points: NotePoint[] = [
+      [0, 1, 2],
+      [1, 0, 0],
+    ];
+    expect(noteKnobsOf({ points })).toEqual({ points, legato: true });
+    expect(noteSection({ points, legato: true })).toEqual({ points });
+    expect(noteSection(NOTE_DEFAULTS)).toBeUndefined();
+  });
+});
+
 describe('the macros', () => {
   it('are sources after the LFOs (their index is the one of the cores), saved as m1–m4 within 0..1', () => {
     expect(MOD_SOURCES.indexOf('macro1')).toBe(8);
-    expect(MOD_SOURCES.slice(8)).toEqual([...MACROS]);
+    expect(MOD_SOURCES.slice(8, 12)).toEqual([...MACROS]);
     expect(Object.values(MACRO_KEYS)).toEqual(['m1', 'm2', 'm3', 'm4']);
     expect(
       normalizePreset({ mac: { m2: 0.123456, m4: 1 }, mod: { 'macro3:filter.cutoff': -0.5 } })

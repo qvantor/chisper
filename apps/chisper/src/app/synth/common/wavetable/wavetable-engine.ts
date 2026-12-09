@@ -23,6 +23,8 @@ import type {
   VoiceModuleKnobs,
   VoiceOptions,
   VoiceRoute,
+  VoiceNote,
+  VoicesNoteCurve,
   VoiceVelocity,
 } from './voice-options';
 import { VOICE_PARAMETERS, VoiceParam } from './wavetable-osc-params';
@@ -119,8 +121,10 @@ export const createWavetableEngine = (
   const handles = new Map<number, VoiceHandle>();
   let lastVoice = 0;
   let events: VoiceEvent[] = [];
-  // the pitch bend of the voices (cents): a node made again (Retry) takes it at once
+  // the pitch bend of the voices (cents): a node made again (Retry) takes it at once; so does the curve of NOTE (none:
+  // the diagonal the node has)
   let bend = 0;
+  let noteCurve: VoicesNoteCurve['points'] | null = null;
   // the LFOs (every state merged: a node made again takes them at once), sent on only while a voice reads one:
   // the voices whose routes read an LFO
   const lfoVoices = new Set<number>();
@@ -288,6 +292,7 @@ export const createWavetableEngine = (
     worker = created;
     live = true;
     if (bend !== 0) enqueue({ kind: 'bend', cents: bend, instantly: true });
+    if (noteCurve) enqueue({ kind: 'noteCurve', points: noteCurve });
   };
 
   engine.attach({
@@ -375,6 +380,16 @@ export const createWavetableEngine = (
     setVelocity: (ids: number[], velocity: VoiceVelocity, time?: number) => {
       if (ids.length > 0)
         enqueue({ kind: 'velocity', voices: ids, velocity, ...(time !== undefined && { time }) });
+    },
+    // a note took playing voices over: their NOTE goes to `note` from `time` (none: now), in 10 ms or gliding as
+    // their pitch
+    setNote: (ids: number[], note: VoiceNote, time?: number) => {
+      if (ids.length > 0) enqueue({ kind: 'note', voices: ids, note, ...(time !== undefined && { time }) });
+    },
+    // the curve of NOTE of the node (the glides of x read it); a node made later takes it
+    setNoteCurve: (points: VoicesNoteCurve['points']) => {
+      noteCurve = points;
+      enqueue({ kind: 'noteCurve', points });
     },
     // new knobs of a module of playing voices (those no param carries: the noise's)
     setKnobs: <M extends KnobsModule>(ids: number[], module: M, values: VoiceModuleKnobs[M]) => {

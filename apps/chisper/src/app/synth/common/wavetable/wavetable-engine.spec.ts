@@ -379,6 +379,36 @@ describe('wavetable engine', () => {
     expect(events()).toEqual([{ kind: 'bend', cents: -350, instantly: true }]);
   });
 
+  it('sends the curve of NOTE to the node and the NOTEs of voices a note took over; a node made again takes the curve', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { engine, node, events } = setup();
+    await flush();
+    const first = node();
+    const points: [number, number, number][] = [
+      [0, 0, 2],
+      [1, 0.5, 0],
+    ];
+    engine.setNoteCurve(points);
+    engine.setNote([3, 4], { x: 0.5, level: 0.4, glide: { from: 0.25, seconds: 0.1 } }, 1.5);
+    engine.setNote([], { x: 0.5, level: 0.4 });
+    await Promise.resolve();
+    expect(events(first)).toEqual([
+      { kind: 'noteCurve', points },
+      {
+        kind: 'note',
+        voices: [3, 4],
+        note: { x: 0.5, level: 0.4, glide: { from: 0.25, seconds: 0.1 } },
+        time: 1.5,
+      },
+    ]);
+
+    first?.onprocessorerror?.(new ErrorEvent('processorerror'));
+    engine.retry();
+    await flush();
+    expect(node()).not.toBe(first);
+    expect(events()).toEqual([{ kind: 'noteCurve', points }]);
+  });
+
   it('a node made at rest takes no bend', async () => {
     const { node, events } = setup();
     await flush();

@@ -53,6 +53,17 @@ describe('routedValue of the velocity', () => {
   });
 });
 
+describe('routedValue of NOTE', () => {
+  // NOTE: the source after the macros
+  const noted: FxRoute = { ...drive, source: 12 };
+
+  it('moves the knob by amount × NOTE of the last note, the same all along it; a note without one: none', () => {
+    const played: FxNote = { ...note(2), note: 0.25 };
+    [0.5, 1, 3, 10].forEach((t) => expect(routedValue(2, [noted], played, t)).toBe(2 + 0.25 * drive.amount));
+    expect(routedValue(2, [noted], note(), 1)).toBe(2);
+  });
+});
+
 describe('createFxModulator', () => {
   const frame = (seconds: number) => Math.round(seconds * RATE);
 

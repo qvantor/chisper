@@ -146,7 +146,7 @@ time).
   `TYPES` of `fxfilter.rs`), the kinds of the chain (`FX_TYPES`, `FX_KINDS`, `units.rs`: a new effect goes last; its
   place in a chain by default is `FX_ORDER`), the knob ids of `targets.rs` / `VOICE_MODULES` (a new module goes last;
   `voice-modules.spec` holds them), `WARP_MODES` (the modes of `warp.rs` by their index; `warp-model.spec` holds the
-  order), `MOD_SOURCES` (the index of a source in both cores: 0–2 ENV, 3 VELO, 4–7 LFO, 8–11 MACRO;
+  order), `MOD_SOURCES` (the index of a source in both cores: 0–2 ENV, 3 VELO, 4–7 LFO, 8–11 MACRO, 12 NOTE;
   `dsp-core/src/sources.rs` for both, `isLfoSource`/`isMacroSource` of `chain-params.ts`), `CHAIN_EVENT`
   (`SET_STAGE` 9 last; `CLIPPER` of `units.rs` is the kind after `LIMITER`, `UNIT.clipper`),
   the modes of an LFO (`LFO_MODES` of the schema: RETRIG 0, FREE 1, ENV 2 of `lfo.rs` and `lfo-curve.ts`).
@@ -396,7 +396,7 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 - Without AudioWorklet or wasm SIMD, or when the module of the engine fails, no effect and no sound; until `ready`
   nothing plays. One effect failing in the core leaves the others playing.
 - Knob modulation of the effects is in the core (`dsp/chain/src/modulation.rs`; the envelopes and the LFOs of the
-  last note, `dsp-core/src/{envelope,lfo}.rs` as the voices run them, worked out once for the chain and only while
+  last note, `dsp-core/src/{envelope,lfo}.rs` as the voices run them, its VELO and NOTE levels as they are, worked out once for the chain and only while
   a route moves a knob of an effect that plays): a knob of a unit one value a block, the knobs of the delay, the
   frequencies, resonances and gains of the EQ and the mix of a slot as lines, an offset a sample added to the knob as
   it glides (of a frequency of the EQ in octaves). The macros move knobs without a note too (and the knobs of its
@@ -532,7 +532,7 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   7 dB over it; it aliases no worse than it at 1×.
 - Behaviour checked against the reference AU measurements (`dsp/measurements/`: unison, blend, spread, phases,
   frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp, the Env of an LFO (`lfo-env`,
-  `lfo-env-measured.spec.ts`); `compressor`, `chorus`, `delay`, `eq` and `reverb` for the effects). Aliasing −70 dB,
+  `lfo-env-measured.spec.ts`), NOTE (`note`, `note-measured.spec.ts`: its curve, what moves it, its glide); `compressor`, `chorus`, `delay`, `eq` and `reverb` for the effects). Aliasing −70 dB,
   spurs −80 dB.
 - The filter of a voice (`filter.rs`): the types of a BiquadFilterNode (a TPT SVF, bit for bit as before) and the
   model types of the AU (`dsp-core/src/filter_model.rs`, measured: `filter-types.json`, `filter-types-measured.spec.ts`;
@@ -669,7 +669,20 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   Playing notes follow most knobs; unison, phases and envelopes apply to new notes.
 - `sound-switch.ts` — a preset switch fades the output, waits for voices to end, applies the preset, clears FX tails
   and the limiter, then unmutes; held keys restart on the new preset.
-- `envelopes.ts` (ENV 1–3, velocity curve; curves shared via `envelope/envelope-curve.ts`), `lfos.ts` (LFO 1–4,
+- `envelopes.ts` (ENV 1–3, velocity curve; curves shared via `envelope/envelope-curve.ts`; NOTE, `$note`: the key of
+  a note, x = its MIDI note / 128, 127 at 1, no bend nor octave, through a curve of points (`envelope/note-curve.ts`,
+  the same sums as `NoteCurve` of `wavetable-osc/src/note.rs`; its k within ±`NOTE_CURVE_MAX` = 12, the first point at
+  x 0, the last at 1; the chart `note-chart.tsx`, its edits `note-edit.ts`, the dots of the voices that sound on a
+  canvas), worked out on the main thread at the note on (`options.note`) and when a note takes a voice over (a
+  `note` event, sent only while its routes read NOTE: `readsNote`, else the voice keeps it, `staleNotes`, those of
+  notes sent ahead each from its time, and tells them once one does); with Legato (Portamento Time), on by default,
+  it glides as the pitch does (`glideLinear`: the segments of the pitch, at the shares of its interval; an
+  interrupted glide from where it is, a new voice from the last key held; in the core a glide that takes a voice
+  over starts at the level the voice is at, what it is off the glide gone in ROUTE_GLIDE, and ends on the curve at
+  its x, not on the level sent: a curve changed on its way leaves no step), else in 10 ms; the curve goes to the
+  node once it is not the diagonal (`noteCurve`). Snapshot `note` of `env` without its defaults (`points`,
+  `legato: false`); the tab beside VELO, `$velocityTab`, its menu (a right click, a long press on a touch screen:
+  `onLongPress` of `useSourceTab`) Legato and Init Graph), `lfos.ts` (LFO 1–4,
   shapes as 2048-point tables, `lfo/lfo-curve.ts` shared by main thread, worklets and specs, mirrored in `lfo.rs`;
   Env: one pass of the shape from Phase to the end of the cycle after its Delay, its wraps counted at the points (the
   cycles between two at the period of each anchor between them, `cycles`, less what its phase moved, a whole number:

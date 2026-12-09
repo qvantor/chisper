@@ -3,6 +3,7 @@
 use crate::envelope::EnvelopeParams;
 use crate::glided::Glided;
 use crate::macros::Macros;
+use crate::note::{NoteLevel, VoiceNote};
 use crate::scope::{bend_into, Scope, SET};
 use crate::shared::{Shared, PARAMS};
 use crate::store::{EntryRef, Store, FRAME_GUARD};
@@ -450,6 +451,7 @@ fn note() -> VoiceOptions {
         routes: Vec::new(),
         filter: None,
         velocity: VoiceVelocity::default(),
+        note: VoiceNote::default(),
     }
 }
 
@@ -1609,6 +1611,127 @@ fn macro_gain(frames: usize, mut tell: impl FnMut(usize, &mut Shared)) -> Vec<f3
     out
 }
 
+// the gain of a voice of a frame of 0.5 moved by NOTE (amount 0.5 up from a gain of 0.5, `routed`: else no route),
+// its NOTE `note`, rendered block by block; `tell` before each block
+fn note_gain(
+    frames: usize,
+    routed: bool,
+    level: VoiceNote,
+    mut tell: impl FnMut(usize, &mut Voice),
+) -> Vec<f32> {
+    use crate::modulation::VoiceRoute;
+    use crate::sources::NOTE_SOURCE;
+    use crate::targets::{target, GAIN, OSC};
+    let mut store = Store::default();
+    constant_frames(&mut store, 1.0, &[0.5]);
+    let mut shared = Shared::default();
+    let osc = OscOptions {
+        table: 1,
+        unison: 1.0,
+        phase: 0.0,
+        phase_rand: 0.0,
+        random: [0.0; 8],
+        shape: UnisonShape::default(),
+        warp_mode: 0,
+        warp: 0.0,
+        pan: 0.0,
+    };
+    let route = VoiceRoute {
+        source: NOTE_SOURCE as f64,
+        param: target(OSC, 0, GAIN),
+        amount: 0.5,
+        min: 0.0,
+        max: 1.0,
+        scale: 0,
+        bipolar: false,
+    };
+    let mut voice = Voice::new(
+        RATE,
+        VoiceOptions {
+            osc: [Some(osc), None],
+            routes: if routed { vec![route] } else { Vec::new() },
+            note: level,
+            ..note()
+        },
+        &mut shared,
+    );
+    voice.attach(&mut store, &mut shared);
+    let mut out = vec![0.0f32; frames];
+    let mut right = vec![0.0f32; frames];
+    for frame in (0..frames).step_by(128) {
+        tell(frame, &mut voice);
+        let params: [&[f32]; PARAMS] = [
+            &[100.0],
+            &[1.0],
+            &[0.0],
+            &[0.0],
+            &[0.0],
+            &[0.5],
+            &[0.5],
+            &[0.0],
+            &[0.0],
+            &[0.0],
+            &[1.0],
+            &[0.5],
+        ];
+        voice.process(
+            frame as f64,
+            &params,
+            &[0.0],
+            &mut out[frame..frame + 128],
+            &mut right[frame..frame + 128],
+            &mut store,
+            &mut shared,
+        );
+    }
+    voice.end(&mut store, &mut shared);
+    out
+}
+
+fn still_note(level: f64) -> VoiceNote {
+    VoiceNote {
+        x: level,
+        level,
+        ..VoiceNote::default()
+    }
+}
+
+#[test]
+fn a_new_note_moves_the_routes_of_its_voice_from_its_frame_in_10_ms() {
+    // NOTE 0.5, then 1 from frame 1000 on (sent at frame 512: it waits)
+    let out = note_gain(4096, true, still_note(0.5), |frame, voice| {
+        if frame == 512 {
+            voice.set_note(still_note(1.0), 1000.0 / RATE);
+        }
+    });
+    // a gain of 0.5 + 0.5 × 0.5 up to the last point of the routes before its frame (992), then a line to 0.5 + 0.5
+    // over 10 ms from frame 1000, the routes worked out at their points
+    let glide = (RATE * 0.01) as usize;
+    assert!(out[..993].iter().all(|value| *value == 0.375));
+    assert!(out[1000 + glide + 32..].iter().all(|value| *value == 0.5));
+    let at = |frame: usize| 0.375 + 0.125 * ((frame as f64 - 1000.0) / glide as f64).clamp(0.0, 1.0);
+    for p in [1023, 1055, 1151, 1471] {
+        assert!((out[p] as f64 - at(p)).abs() < 1e-6, "{p}: {}", out[p]);
+    }
+}
+
+#[test]
+fn a_note_no_route_reads_plays_as_a_voice_without_one() {
+    let plain = note_gain(2048, false, VoiceNote::default(), |_, _| {});
+    let gliding = VoiceNote {
+        x: 0.75,
+        level: 0.75,
+        from: 0.25,
+        seconds: 0.02,
+    };
+    let noted = note_gain(2048, false, gliding, |frame, voice| {
+        if frame == 512 {
+            voice.set_note(still_note(0.1), 0.0);
+        }
+    });
+    assert_eq!(plain, noted);
+}
+
 #[test]
 fn a_level_of_a_macro_wakes_the_routes_of_a_voice_from_the_first_block_at_its_frame_and_glides_there() {
     let nan = f64::NAN;
@@ -1805,6 +1928,7 @@ fn the_routes_on_the_pitch_add_their_offsets_to_the_detune_within_their_bounds()
                 velocity: &velocity,
                 lfos: &[],
                 macros: &Macros::default(),
+                note: &NoteLevel::new(48000.0, VoiceNote::default(), 0.0),
             };
             modulation.apply(&bases, &sources, frame, 0.0, 128.0, 128, None);
             [PITCH1, FINE1].map(|param| modulation.moved(param).expect("moved").to_vec())

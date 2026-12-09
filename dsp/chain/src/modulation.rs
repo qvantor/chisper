@@ -25,9 +25,9 @@ use dsp_core::lfo::{
     moved_phase, LfoBlock, LfoGlobal, LfoState, ENV, KNOBS, LFOS, PHASE, RATE, STATE, TABLE,
 };
 use dsp_core::macros::{levels_of, Macros};
-// the sources: ENV 1–3, VELO, LFO 1–4, MACRO 1–4 (those of the voices: MOD_SOURCES of the app)
+// the sources: ENV 1–3, VELO, LFO 1–4, MACRO 1–4, NOTE (those of the voices: MOD_SOURCES of the app)
 use dsp_core::sources::{is_lfo, is_macro, SOURCES};
-pub use dsp_core::sources::{ENVELOPES, LFO_SOURCE, MACRO_SOURCE};
+pub use dsp_core::sources::{ENVELOPES, LFO_SOURCE, MACRO_SOURCE, NOTE_SOURCE};
 use jsmath::{exp, log2, max, min, pow, sqrt};
 
 use crate::chain::gains;
@@ -47,8 +47,10 @@ pub const LFO_KEYS: usize = 8;
 /// the values of a route: target, source, amount, min, max, scale (0 linear, 1 log, 2 pow), bipolar
 pub const ROUTE: usize = 7;
 /// the values of a note: start, release (seconds of the context; NaN: held), velo, whether it starts its
-/// envelopes from levels, those levels, then attack, hold, decay, sustain, release and three curves of each
-pub const NOTE: usize = 7 + ENVELOPES * 8;
+/// envelopes from levels, those levels, then attack, hold, decay, sustain, release and three curves of each, then
+/// its NOTE (the level of its key through the curve of NOTE)
+pub const NOTE: usize = NOTE_LEVEL + 1;
+const NOTE_LEVEL: usize = 7 + ENVELOPES * 8;
 /// the values of a state of an LFO (`lfo::STATE`)
 pub const LFO_STATE: usize = STATE;
 
@@ -134,6 +136,7 @@ struct Note {
     restarted: bool,
     from: [f64; ENVELOPES],
     velo: f64,
+    note: f64,
 }
 
 // the routes of one knob: `count` of them from `start` on
@@ -288,6 +291,8 @@ fn level_of(note: &Note, source: usize, t: f64) -> f64 {
         envelope_value(&note.envelopes[source], t, note.released, note.from[source])
     } else if source < LFO_SOURCE {
         note.velo
+    } else if source == NOTE_SOURCE {
+        note.note
     } else {
         0.0
     }
@@ -506,6 +511,7 @@ impl Modulation {
                 }
             }),
             velo: finite(values[2]),
+            note: finite(values[NOTE_LEVEL]),
         }));
     }
 
@@ -546,7 +552,7 @@ impl Modulation {
         self.macros.render(frame, frames, self.glide);
     }
 
-    // the level of `source` at `t` (seconds): an envelope or VELO of the note (none: 0), a macro; not an LFO
+    // the level of `source` at `t` (seconds): an envelope, VELO or NOTE of the note (none: 0), a macro; not an LFO
     fn level_at(&self, source: usize, t: f64) -> f64 {
         if is_macro(source) {
             return self.macros.level_at(source - MACRO_SOURCE, t * self.rate);

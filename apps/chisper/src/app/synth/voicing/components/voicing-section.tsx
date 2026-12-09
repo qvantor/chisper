@@ -13,9 +13,18 @@ const Root = styled.div`
   gap: 5px;
 `;
 
+// px of the section on the desktop: its controls one under another (Poly, the voices that sound, Legato), the knob
+// of the portamento under them
+export const VOICING_WIDTH = 96;
+
+// as wide as the section, in a wide one (a phone) at most CONTROLS_MAX px at its right
+const CONTROLS_MAX = 120;
 const ControlsContainer = styled.div`
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  align-self: flex-end;
+  width: 100%;
+  max-width: ${CONTROLS_MAX}px;
+  display: flex;
+  flex-direction: column;
   gap: 5px;
 `;
 
@@ -50,7 +59,6 @@ export const VoicingSection = () => {
     <Section name='Voicing'>
       <Root>
         <ControlsContainer>
-          <div />
           <DraggableNumber
             value={maxVoices}
             range={[1, VOICES_MAX]}
@@ -60,10 +68,10 @@ export const VoicingSection = () => {
             onChange={setMaxVoices}
             midiTarget='voicing.poly'
           />
-          <Checkbox checked={legato} onChange={setLegato} label='Legato' midiTarget='voicing.legato' />
           <Voices>
             <span>{voicesCount} /</span> {maxVoices}
           </Voices>
+          <Checkbox checked={legato} onChange={setLegato} label='Legato' midiTarget='voicing.legato' />
         </ControlsContainer>
         <HandleContainer>
           <RxHandle

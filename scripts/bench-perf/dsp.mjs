@@ -412,7 +412,8 @@ const createCases = (dsp) => {
   // onto their mix tables under the budget: the direct path, the builds, the note on (the peak of a block is
   // there); one shared a core, its pool of mix tables as in a scope
   const ATTACK = 40;
-  const chord = [48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 71, 72].map((note) =>
+  const CHORD_NOTES = [48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 71, 72];
+  const chord = CHORD_NOTES.map((note) =>
     constant({ ...BASE, frequency: 440 * 2 ** ((note - 69) / 12), spread1: 25, spread2: 35 })
   );
   const chordOf = (core) => () => {
@@ -506,6 +507,35 @@ const createCases = (dsp) => {
   // the LFOs of a shared or a node: sines of `period` seconds, retrig, at once with their tables (a tree before
   // them: none)
   const lfoState = (period, change) => lfoStateOf(dsp, period, change);
+  // `voice u8 glide` with NOTE on its Level (the gain per sample, the voice on its mix tables) gliding as the pitch of
+  // a mono voice does: a note every second, each a glide of a second there from where it is; against a tree without
+  // NOTE (a route of a source it hasn't, no setNote) its shift is the cost of NOTE
+  const glideNoteVoice = () => {
+    const flat = { attack: 0, hold: 0, decay: 0, sustain: 1, release: 0 };
+    const keys = [0.25, 0.5];
+    const voiceDsp = createVoice.wasm({
+      osc: [{ table: 'a', unison: 8, phase: 0, phaseRand: 1 }, null],
+      start: 0,
+      envelopes: [flat, flat, flat],
+      envStart: 0,
+      phrase: 0,
+      routes: [{ source: 12, param: 'gain1', amount: 0.5, min: 0, max: 1 }],
+      filter: null,
+      note: { x: keys[1], level: keys[1], glide: { from: keys[0], seconds: 1 } },
+    });
+    let frameAt = 0;
+    return () => {
+      if (frameAt > 0 && frameAt % RATE === 0) {
+        const to = keys[(frameAt / RATE + 1) % 2];
+        voiceDsp.setNote?.(
+          { x: to, level: to, glide: { from: keys[(frameAt / RATE) % 2], seconds: 1 } },
+          frameAt / RATE
+        );
+      }
+      voiceDsp.process(frameAt, gliding(frameAt), outL, outR);
+      frameAt += BLOCK;
+    };
+  };
   // a u8 voice LFO 1 moves a param of (a sine of 0.5 s on its position: the direct path, a frame at a time; on its
   // gain: the gain per sample, the voice on its mix tables; a vibrato of 5 Hz on its Fine: the pitch moves all
   // along, at 220 Hz over the flat of a level, `crossfade` over the middle of a crossfade)
@@ -582,6 +612,44 @@ const createCases = (dsp) => {
         block++;
       };
     };
+  // `scope chord filter` with NOTE on the cutoff of each voice and on the Warp of both oscillators (Bend + at 0.6, as
+  // `scope chord warp bend`; the diagonal: x of its key), a level of its own still all along; against a tree without
+  // NOTE (a route of a source it hasn't: none) its shift is the cost of NOTE
+  const scopeChordNote = () => {
+    const shared = createShared.wasm();
+    const filter = { type: 'lowpass', cutoff: 1200, resonance: 3, gain: 0 };
+    const routes = [
+      { source: 12, param: 'cutoff', amount: 2, min: 20, max: 20000, scale: 'log' },
+      ...(dsp.warp
+        ? [1, 2].map((osc) => ({ source: 12, param: `warp${osc}`, amount: 0.3, min: 0, max: 1 }))
+        : []),
+    ];
+    const osc = dsp.warp
+      ? scopeOptions.osc.map((options) => ({ ...options, warpMode: 1, warp: 0.6 }))
+      : scopeOptions.osc;
+    let voices = null;
+    let block = 0;
+    return () => {
+      if (block % ATTACK === 0) {
+        voices?.free();
+        voices = dsp.createVoiceScopeWasm(oscScope, RATE, wasmStore, shared);
+        voices.apply(
+          chord.map((params, voice) => {
+            const x = CHORD_NOTES[voice] / 128;
+            return {
+              kind: 'on',
+              voice,
+              options: { ...scopeOptions, osc, filter, routes, note: { x, level: x } },
+              params: Object.fromEntries(Object.entries(params).map(([k, [v]]) => [k, v])),
+            };
+          })
+        );
+      }
+      voices.process(block * BLOCK, outL, outR);
+      voices.reports();
+      block++;
+    };
+  };
   const scopeChordLfoOf =
     (
       filtered,
@@ -1013,6 +1081,7 @@ const createCases = (dsp) => {
     ...withTs({ 'voice u8 + sub': [[8, null], held] }, subbed && subVoiceOf(null), null),
     ...withTs({ 'voice u8 + sub saw': [[8, null], held] }, subbed && subVoiceOf('sub:saw'), null),
     ...withTs({ 'voice u8 glide': [[8, null], gliding] }, subbed && voiceOf('wasm'), null),
+    ...(oscScope && { 'voice u8 glide note': glideNoteVoice }),
     ...withTs({ 'voice u8 + sub glide': [[8, null], gliding] }, subbed && subVoiceOf('sub:saw'), null),
     // blend, width (the channels of the oscillator and their pan), a stack and a position spread (a frame per
     // voice); its cost over `voice u8 held` (the blend a param of the oscillator, of a tree before it in the shape)
@@ -1042,6 +1111,7 @@ const createCases = (dsp) => {
       store && (() => chordOf('ts'))
     ),
     ...(dsp.createVoiceScopeWasm && { 'scope chord attack': scopeChordOf() }),
+    ...(dsp.createVoiceScopeWasm && { 'scope chord note': scopeChordNote }),
     // the warp of the oscillators (warp.rs: a pass of the phases of a span through its map, the loops read them; a
     // tree before it: none): Bend + at 0.6 (no levels up), PWM at 0.5 (its slope 2: three levels up), Bend - at 0.8
     // and Bend +/- at 0.9 (their levels by the slope of each sample; still: a warped mix of each voice), Bend + and PWM

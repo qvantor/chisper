@@ -250,6 +250,33 @@ const PRESETS: Record<string, unknown> = {
   'oscillators in the centre': { osc1: { pn: 0 }, osc2: { pn: -0 } },
   // panned oscillators, a route on a pan
   'panned oscillators': { osc1: { pn: -0.5 }, osc2: { pn: 1 }, mod: { 'lfo1:osc2.pan': -0.5 } },
+  // NOTE at its defaults: the diagonal, legato (the hash of the preset without it)
+  'NOTE at its defaults': {
+    env: {
+      note: {
+        points: [
+          [0, 0, 0],
+          [1, 1, 0],
+        ],
+        legato: true,
+      },
+    },
+  },
+  // a curve of NOTE (a curve on its last point: none), legato off, a route of it
+  'a curve of NOTE': {
+    env: {
+      note: {
+        points: [
+          [0, 0, 11.034],
+          [0.5, 1, -6.82],
+          [0.75, 0.3, 0],
+          [1, 0.6, 3],
+        ],
+        legato: false,
+      },
+    },
+    mod: { 'note:filter.cutoff': 0.5 },
+  },
 };
 
 const PRESET_HASHES: Record<string, string> = {
@@ -269,6 +296,8 @@ const PRESET_HASHES: Record<string, string> = {
   'macro names': '446bab0c0b9e68f70dcefb6ec3d02d83a04d02c77d986e5e5181a7d782266a3e',
   'oscillators in the centre': '5f67da7da31e155c0fd485b0c34929b9dfc6720ef7b69b49f688766eb1ecbc6c',
   'panned oscillators': '714b925803084b8a88d248040d51f43766cf0c580d011ae5189a23c06c8188f8',
+  'NOTE at its defaults': '5f67da7da31e155c0fd485b0c34929b9dfc6720ef7b69b49f688766eb1ecbc6c',
+  'a curve of NOTE': 'ee8293d7638b5a6e26e62d15ab53c7d3b9d14155ca649d63dd71c874c5293d32',
 };
 
 // not presets: the schema rejects them
@@ -323,6 +352,37 @@ const INVALID: Record<string, unknown> = {
   'an EQ type that is none': { fx: { eq: { t1: 3 } } },
   'a filter type that is none': { fx: { fxfilter: { type: 18 } } },
   'a fractional filter type': { fx: { fxfilter: { type: 2.5 } } },
+  'NOTE points that end before 1': {
+    env: {
+      note: {
+        points: [
+          [0, 0, 0],
+          [0.9, 1, 0],
+        ],
+      },
+    },
+  },
+  'NOTE points that start past 0': {
+    env: {
+      note: {
+        points: [
+          [0.1, 0, 0],
+          [1, 1, 0],
+        ],
+      },
+    },
+  },
+  'a curve of NOTE past its range': {
+    env: {
+      note: {
+        points: [
+          [0, 0, 12.5],
+          [1, 1, 0],
+        ],
+      },
+    },
+  },
+  'a sixth source': { mod: { 'notes:osc1.wave': 0.5 } },
 };
 
 // the url snapshot of the fx: never fails, invalid values fall back to the defaults
@@ -385,6 +445,20 @@ describe('the hashes of presets', () => {
     expect(PRESET_HASHES['oscillators in the centre']).toBe(PRESET_HASHES['empty']);
     expect(normalizePreset({ osc1: { pn: 0 } }).osc1).not.toHaveProperty('pn');
     expect(normalizePreset(PRESETS['panned oscillators']).osc1.pn).toBe(-0.5);
+  });
+
+  it('NOTE at its defaults leaves out its section: the presets of before keep their hashes', () => {
+    expect(PRESET_HASHES['NOTE at its defaults']).toBe(PRESET_HASHES['empty']);
+    expect(normalizePreset(PRESETS['NOTE at its defaults']).env.note).toBeUndefined();
+    expect(normalizePreset(PRESETS['a curve of NOTE']).env.note).toEqual({
+      points: [
+        [0, 0, 11.03],
+        [0.5, 1, -6.82],
+        [0.75, 0.3, 0],
+        [1, 0.6, 0],
+      ],
+      legato: false,
+    });
   });
 
   it('a filter type of a newer client is the default one', () => {
