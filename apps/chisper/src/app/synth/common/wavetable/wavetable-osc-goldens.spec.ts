@@ -1820,6 +1820,7 @@ const WARPS: [number, string][] = [
   [3, 'Bend +/-'],
   [4, 'PWM'],
   [5, 'Quantize'],
+  [6, 'Sync'],
 ];
 const WARP_GOLDEN: [string, Scenario][] = [
   ...WARPS.map(([mode, label]): [string, Scenario] => [
@@ -1925,6 +1926,30 @@ const WARP_GOLDEN: [string, Scenario][] = [
         warps,
       })),
       seed: 5,
+    },
+  ],
+  [
+    'warp: Sync at still knobs, a high note past its levels, its knob jumped on a note, into it and back to 0 on a note',
+    {
+      rate: RATE,
+      blocks: quanta(0.1),
+      tables: { a: [SAW] },
+      voices: [
+        // (16 times a cycle and 2.9; 11.9 at C7: silent; its slave running from a jump of the knob to the next wrap
+        // of the note, at 0 too; from PWM into it, a crossfade)
+        { mode: 6, warp: 1, frequency: 110, warps: {} },
+        { mode: 6, warp: 0.5, frequency: 330, warps: {} },
+        { mode: 6, warp: 0.9, frequency: 2093, warps: {} },
+        { mode: 6, warp: 0.2, frequency: 262, warps: { 12: { mode1: 6, warp1: 0.7, mode2: 0, warp2: 0 } } },
+        { mode: 4, warp: 0.5, frequency: 196, warps: { 12: { mode1: 6, warp1: 0.5, mode2: 0, warp2: 0 } } },
+        { mode: 6, warp: 0.6, frequency: 147, warps: { 12: { mode1: 6, warp1: 0, mode2: 0, warp2: 0 } } },
+      ].map(({ mode, warp, frequency, warps }) => ({
+        at: 0,
+        options: note({ osc: [osc({ unison: 2, warpMode: mode, warp }), null] }),
+        params: { frequency: constant(frequency), spread1: constant(10) },
+        warps,
+      })),
+      seed: 6,
     },
   ],
 ];

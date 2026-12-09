@@ -555,12 +555,18 @@ describe('oscillator', () => {
       });
     });
 
-    it('round-trips Quantize, the last mode of the Warp', () => {
+    it('round-trips Quantize and Sync, the last mode of the Warp, its knob at 0 too', () => {
       const [model] = createOscillator();
       applySnapshot({ osc1: { wm: 5, wa: 0.7 } });
       expect(model.$warpMode.value).toBe(5);
       expect(model.$warp.value).toBe(0.7);
       expect(getSnapshot()['osc1']).toMatchObject({ wm: 5, wa: 0.7 });
+      applySnapshot({ osc1: { wm: 6, wa: 0.45 } });
+      expect(model.$warpMode.value).toBe(6);
+      expect(getSnapshot()['osc1']).toMatchObject({ wm: 6, wa: 0.45 });
+      applySnapshot({ osc1: { wm: 6, wa: 0 } });
+      expect(model.$warp.value).toBe(0);
+      expect(getSnapshot()['osc1']).toMatchObject({ wm: 6, wa: 0 });
     });
 
     it('leaves out a pan in the centre (the presets of before keep their hashes), reads none as the centre', () => {

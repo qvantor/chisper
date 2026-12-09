@@ -111,13 +111,14 @@ export const Chart = ({
   const $drawn = React.useMemo(() => new BehaviorSubject<DrawnWave | null>(null), []);
   const knobs = [
     { value: position, min: 0, max: Math.max(0, frames - 1), modulations },
-    // (Off: no routes, it draws the frame as it is; the routes through the one-pole the voices read them through)
+    // (Off: no routes, it draws the frame as it is; the routes through the one-pole the voices read them through,
+    // none of Sync)
     {
       value: warp,
       min: 0,
       max: 1,
       modulations: mode === 0 ? undefined : warpModulations,
-      smoothing: warpMap.WARP_SMOOTHING,
+      smoothing: warpMap.warpSmoothing(mode),
     },
   ];
   return (

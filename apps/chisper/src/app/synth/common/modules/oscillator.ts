@@ -168,7 +168,7 @@ export const oscillator = ({
     // playing notes follow it (it glides 10 ms)
     const $pan = new PrimitiveBS<number>(0);
     // the Warp: its mode (an index of WARP_MODES, 0 Off) and its knob (0..1); playing notes follow both (a new mode
-    // crossfades in 10 ms, the knob glides through a one-pole of 11.3 ms: `SMOOTHING` of warp.rs)
+    // crossfades in 10 ms, the knob glides through a one-pole of 11.3 ms: `SMOOTHING` of warp.rs; of Sync as it is)
     const $warpMode = new PrimitiveBS<number>(OSC_DEFAULTS.wm);
     const $warp = new PrimitiveBS<number>(OSC_DEFAULTS.wa);
     // its table loading, how far (load-share.ts), where it is in the wavetable oscillator (refused or failed:

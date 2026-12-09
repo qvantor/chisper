@@ -19,6 +19,7 @@ const WARP_BENCH_MODES = [
   ['bend+/-', 3],
   ['pwm', 4],
   ['quantize', 5],
+  ['sync', 6],
 ];
 const warpCases = (dsp) => WARP_BENCH_MODES.filter(([, warpMode]) => warpMode < dsp.warpModes.length);
 const WARP_BENCH_KNOBS = [0.2, 0.5, 0.9];
@@ -1065,7 +1066,7 @@ const createCases = (dsp) => {
         ),
         // every mode at a low, a middle and a high knob (PWM reads its levels up by the slope, a bend of a < 0 by each
         // sample, Quantize its phases in steps, a span where one jumps smoothed: at 0.2 many steps a span, at 0.9 two
-        // a cycle)
+        // a cycle; Sync its map at a still ratio, 1.1, 2.9 and 11.9 times a cycle, its mixes)
         ...Object.fromEntries(
           warpCases(dsp).flatMap(([label, warpMode]) =>
             WARP_BENCH_KNOBS.map((warp) => [
@@ -1079,6 +1080,13 @@ const createCases = (dsp) => {
           'voice u8 warp quantize k0.1 C6': voiceOf('wasm', undefined, undefined, { warpMode: 5, warp: 0.1 })(
             [8, null],
             constant({ ...BASE, frequency: 1046.5 })
+          ),
+        }),
+        // (Sync at 0.9 on C7: 11.9 times a cycle past the nyquist, silent, its phases alone)
+        ...(dsp.warpModes.includes('sync') && {
+          'voice u8 warp sync k0.9 C7': voiceOf('wasm', undefined, undefined, { warpMode: 6, warp: 0.9 })(
+            [8, null],
+            constant({ ...BASE, frequency: 2093 })
           ),
         }),
         ...(dsp.createVoiceScopeWasm && {
@@ -1120,7 +1128,8 @@ const createCases = (dsp) => {
             warpMode: 4,
             warp: 0.5,
           }),
-          // every mode under the LFO at four speeds, the knob 0.1 … 0.9 (a sine of 1 / Hz seconds)
+          // every mode under the LFO at four speeds, the knob 0.1 … 0.9 (a sine of 1 / Hz seconds; Sync: its slave
+          // running, the drifts of each span summed in the lanes)
           ...Object.fromEntries(
             warpCases(dsp).flatMap(([label, warpMode]) =>
               WARP_BENCH_HZ.map((hz) => [
@@ -1153,6 +1162,17 @@ const createCases = (dsp) => {
             0.2,
             crossfade
           ),
+          // (Sync at 0.6 under the vibrato: its ratio still, its map of each span, the levels of k·f moving)
+          ...(dsp.warpModes.includes('sync') && {
+            'voice u8 warp sync vibrato': lfoVoiceOf(
+              'fine1',
+              100,
+              { min: -100, max: 100, bipolar: true },
+              0.2,
+              held,
+              { warpMode: 6, warp: 0.6 }
+            ),
+          }),
         }),
         'scope chord lfo cutoff': scopeChordLfoOf(true, true),
         ...(oscScope.exports.osc_shared_macros_until && {

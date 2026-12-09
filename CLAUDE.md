@@ -111,7 +111,9 @@ time).
   bands of the EQ (state variable filters, both channels in lanes of doubles), the phase a voice keeps between spans
   (a whole number of 2^-52 of a cycle). A pass that reorders
   a loop (the chunks of the reverb, the voices filtered in pairs, the segments of the delay, the blocks a silent
-  chain skips) gives the bits of the plain order: its cargo test holds it to them. A state in f32 that decays is flushed to 0 when written (`F32x4::flush`: wasm has no
+  chain skips) gives the bits of the plain order: its cargo test holds it to them (not the scan of the drifts of Sync,
+  `sync_pass`: a segment cut elsewhere sums them in other groups of 4, within the f32 of the lanes).
+  A state in f32 that decays is flushed to 0 when written (`F32x4::flush`: wasm has no
   flush-to-zero); a state in doubles that a channel silent alone leaves to decay while the other plays (the bands of
   the EQ, the bandpass of the delay) under `TINY_F64` at the end of a segment or every 32 samples (`F64x2::flush`); a sample in doubles
   that goes out as f32 under `TINY` (`F64x2::flush_under`: the out of the EQ). Nothing is worked out of a denormal: the audio thread of Chromium and Firefox takes them as 0, Node
@@ -431,8 +433,8 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   `render21_same` of `voice.rs`, kept out of `Voice::process`: `NO_INLINE` of `scripts/wasm.mjs`). Its shapes are
   tables of one frame `sub:<shape>` (`sub-shapes.ts`: measured spectra), the Sine is the sine of the store.
 - The Warp of an oscillator (`warp.rs`, measured: `dsp/measurements/warp.json`, `warp-measured.spec.ts`): a map of
-  the phase each sample reads its frame at, by the mode (`WARP_MODES`: Off, Bend +, Bend -, Bend +/-, PWM, Quantize)
-  and the knob. The bends a Möbius map of each half (a = 0.8k, -0.8k, 0.8(1 - 2k)), PWM φ / (1 - k) then phase 0 (its
+  the phase each sample reads its frame at, by the mode (`WARP_MODES`: Off, Bend +, Bend -, Bend +/-, PWM, Quantize,
+  Sync) and the knob. The bends a Möbius map of each half (a = 0.8k, -0.8k, 0.8(1 - 2k)), PWM φ / (1 - k) then phase 0 (its
   first sample held, an offset at 1 as the reference keeps: the mean of a cosine, `dc` of the spectra), Quantize
   round(φN)/N, N = 2 + 1022 (1 - k)⁵ steps a cycle (`quantizeSteps`, `steps` of warp.json; off at 0, its param 1/N),
   each step read at its middle, the last one past N wraps, on the levels of its pitch. A jump of its steps between
@@ -450,13 +452,37 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   level held within 0..1, the frame of a fade before it begins alone; the first segment of a note, `onset`: the
   samples before it hold its first one,
   stepped back from phase 0 they were in the last step, a wrap smoothed into its first sample: a click): a sample with
-  no jump within two of it the bits of the plain read; the chart draws the steps unsmoothed). The phase a
+  no jump within two of it the bits of the plain read; the chart draws the steps unsmoothed). Sync frac(kφ), k = 1 +
+  15x³ (`syncRatio` of warp.json, its param k), restarted at the wrap of the voice (the reference at 1×: its reset a
+  jump, as ours; its default quality oversamples and rings there), a running slave as the reference's: its knob and
+  routes as they are, no one-pole (`warp::smoothed`, `syncMoving`: a slave running at the ratio of each sample fits
+  its renders, a map of the knob through a one-pole of any time 4 orders worse; the fit doesn't tell the k of a sample
+  from the k of the one before), a slave whose k moves steps by the k of the sample before (w = kφ - D, D of each
+  voice, `Osc.drifts`, summing φ·Δk until the voice wraps, then 0; whether the first sample of a segment wraps by the
+  phase of the last one before it as its lanes played it, `Osc.sync_lasts`, `lane_at`, not by the step of its segment
+  (a pitch that steps at the edge of a block) nor from the phase of the doubles the segment starts at (a moving pitch
+  a few hundred 2^-32 off its lanes: a wrap between two segments missed); the ratio of the last sample, `sync_k`, for
+  the next
+  block: `sync_block`; the drifts of a span in f32 lanes, a segmented scan, `sync_pass`, its own wrapper,
+  `sync_phases`, and its own instance of the loop of warped voices, `render_voices_warped::<true>`: the other modes pay
+  nothing of it; a cargo test holds it to the
+  recurrence in doubles sample by sample, another to the same bits in blocks of 128, 64 and 32 under a knob stepped
+  by events; a segment cut elsewhere sums its drifts in other groups of 4: within the f32 of the lanes). A silent
+  table restarts its slaves as a note does (no drift, no step of the ratio: a version that sounds after it plays the
+  map of its knob), a version that fades out into a silent one keeps them running (`sync_keeps`). A still k and no drift
+  is the lanes of PWM at k with no edge (`pwm_pass` with top ∞, `render11_mapped` too); its levels those of k·f
+  (3·log2 k up, `wrap_levels`), no top: past the top level that sounds into the silent one (a note past the nyquist at
+  its ratio is silent); it plays the mixes of those levels through its map (no warped mix: a mix of the cycle would
+  smooth its reset over a sample of the table; the mixes within -137 dB of the read directly), while a slave drifts
+  too (a mix is of the levels of k·f alone, read through the phases of its drift; not in one loop with its map,
+  `render11_mapped`: `SyncLine::drifts`, a map at k = 1 too). A mode into Sync starts with no drift; a crossfade from
+  Sync reads the knob as the mode it leaves. The phase a
   voice keeps is never warped: `warp_phases` steps the phases of a segment as `Phases` does and writes them through
   the map into `scratch.phases` (u32, 0.32; a division a sample in f32 lanes, its param a line over the segment, a
   kernel of a still param and one of a moving one; the line of PWM is of its edge 1 - k, each phase over it:
   `line_param`, its slope is not linear in the knob), the read loops `render*_warped` take them from there, one loop a
   shape (not a mode). A table (a mix, a level alone) under a still map is read in one loop, the map and the read
-  (`render11_mapped`: the bits of the two passes, the lanes of `warp.rs` both run). A neutral knob (Off, the bends at a = 0, PWM and Quantize at 0) takes the loops of no warp: the same bits,
+  (`render11_mapped`: the bits of the two passes, the lanes of `warp.rs` both run). A neutral knob (Off, the bends at a = 0, PWM, Quantize and Sync at 0, Sync with no drift) takes the loops of no warp: the same bits,
   and no work while the mode is Off. The pitch of PWM reads the levels of its slope at the wrap of the frame
   (`wrap_levels`), never past the top level that sounds; levels that jump over more than one in a segment (a knob
   moving fast near the top of PWM) are cut at its samples where they leave a crossfade (`level_cut`), a frame that
@@ -485,11 +511,12 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   until it is built again. Mix tables play under a warp whose levels stay. A new mode on a note crossfades as a new version does (`next` of the same entry,
   `next_mode`; one waits for the other), its mixes kept. The knob a `knobs` event of `warp` (both oscillators, at
   once), its routes `warp1`/`warp2` read at the points (`sparse`), sent only while its mode is on (`voiceRoutes`);
-  the maps read the knob with its routes through a one-pole of 11.3 ms (`warp::SMOOTHING`, as the reference follows
-  an LFO on it: `smooth`, exact over the line of the knob between two points; a note, or a mode after Off, starts at
-  its knob), still again once within 1e-7 of a still knob (one segment, the mixes). `libs/math/src/oscillator/warp.ts`
-  is the same map in f32 for the chart (`warp-model.spec`: bit for bit through `osc_warp` of the perf build, its
-  `WARP_SMOOTHING` too: the chart draws the routes through that one-pole, `smoothing` of `useLiveDraw`).
+  the maps of every mode but Sync read the knob with its routes through a one-pole of 11.3 ms (`warp::SMOOTHING`, as
+  the reference follows an LFO on it: `smooth`, exact over the line of the knob between two points; a note, or a mode
+  after Off, starts at its knob), still again once within 1e-7 of a still knob (one segment, the mixes).
+  `libs/math/src/oscillator/warp.ts` is the same map in f32 for the chart (`warp-model.spec`: bit for bit through
+  `osc_warp` of the perf build, its `warpSmoothing` too: the chart draws the routes through that one-pole, `smoothing`
+  of `useLiveDraw`, none of Sync).
   Deliberate: Bend + at C6/C7 aliases up to 30 dB over the reference (it renders the warp oversampled; at C7 none
   reaches −70 dB: the kinks of the maps alias whatever level is read), and of a frame that jumps at its wrap Bend +
   (Bend +/- under 0.5) is duller than it over 4.6 kHz at D2 (up to 24 dB a third of an octave: the stretched wrap
@@ -498,7 +525,10 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   reference under an automation fit one of 13.8 ms, `quantizeMoving`), a third of an octave within 5 dB of it to
   16 kHz, at D2 at 0.3 the one at 6 kHz up to 7 dB under it (its steps fold the top harmonics of the levels of the
   pitch into the middle, and those roll off the top third of an octave), its smoothing up to 1.2 dB more off 15 kHz
-  than the naive steps.
+  than the naive steps; Sync: the reference at 1× silences a note whose k·f is over 8 to 15 kHz, ours plays it up to
+  the nyquist; it resets half a sample before the wrap of the note (at a whole ratio a floor of the harmonics of the
+  note at -53 dB and under, ours none); a third of an octave within 1 dB of it to 10 kHz, at 0.5 the top third 5 to
+  7 dB over it; it aliases no worse than it at 1×.
 - Behaviour checked against the reference AU measurements (`dsp/measurements/`: unison, blend, spread, phases,
   frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp, the Env of an LFO (`lfo-env`,
   `lfo-env-measured.spec.ts`); `compressor`, `chorus`, `delay`, `eq` and `reverb` for the effects). Aliasing −70 dB,

@@ -71,6 +71,8 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | to squeeze (a part of a frame)          | comprimir                                                    | stauchen                                                     | es: apretar; de: quetschen, komprimieren                                                                 |
 | to stretch (a part of a frame)          | estirar                                                      | dehnen                                                       | es: alargar; de: strecken                                                                                |
 | pulse width                             | el ancho de pulso                                            | die Pulsbreite                                               | es: anchura de pulso; de: Pulsweite                                                                      |
+| sync; synced (to another oscillator)    | la sincronización; sincronizado                              | der Sync; synchronisiert                                     | es: sincronía, el sync; de: Synchronisierung                                                             |
+| to start over (a frame, a cycle)        | volver a empezar                                             | neu beginnen                                                 | es: reiniciar; de: neu starten                                                                           |
 
 ## Effects
 

@@ -145,7 +145,8 @@ export interface VoiceOptions {
 }
 
 // the Warp of both oscillators of a note, the mode and the knob of each (an oscillator off for the note takes none):
-// a new mode crossfades in 10 ms, the knob glides through a one-pole of 11.3 ms (`SMOOTHING` of warp.rs)
+// a new mode crossfades in 10 ms, the knob glides through a one-pole of 11.3 ms (`SMOOTHING` of warp.rs; none of
+// Sync: its knob as it is, `smoothed`)
 export interface VoiceWarpKnobs {
   mode1: number;
   warp1: number;

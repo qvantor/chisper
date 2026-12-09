@@ -3,6 +3,7 @@ import { join } from 'path';
 import FFT from 'fft.js';
 import { warp } from '@chisper/math';
 import { WARP_MODES, type WarpMode } from '@chisper/preset-schema';
+import { turns } from '../../../test-utils/measures';
 import { oscScope, seeded, storeWith, VOICE_DEFAULTS } from '../../../test-utils/voice-dsp';
 import { createVoiceSharedWasm, createVoiceWasm } from '../common/wavetable/wavetable-osc-wasm';
 import type { VoiceParam } from '../common/wavetable/wavetable-osc-params';
@@ -13,7 +14,9 @@ import type { EnvelopeParams } from '../common/envelope/envelope-curve';
 // and the mean of a cycle of a saw, a sine and a cosine at C0 the core plays (the cosine starts at 1: what PWM holds
 // over the rest of the cycle, its first sample, tells itself in its mean), its aliasing at C6 and C7 by the measure
 // of the oscillator benchmark (scripts/bench-osc/sound.mjs: a Kaiser window, ±14 bins a harmonic), how bright Bend -,
-// Bend +/- and Quantize play a saw and a ramp at D2 and D4 (the harmonics to 16 kHz), the steps of Quantize a cycle
+// Bend +/-, Quantize and Sync play a saw and a ramp at D2 and D4 (the harmonics to 16 kHz), the steps of Quantize a
+// cycle, the ratio of Sync by its knob, its level at a reset, its slave under a knob that moves. Sync is rendered at
+// the quality 1× of the reference (its reset a jump, as ours): its rows of the other quality are left out
 
 type Mode = Exclude<WarpMode, 'off'>;
 type Table = 'saw' | 'sine' | 'cos';
@@ -24,14 +27,34 @@ interface Note {
   warp: number;
   harmonics: (number | null)[];
 }
-const MEASURED: {
+const RENDERED: {
   curves: { mode: Mode; warp: number; points: [number, number][] }[];
   spectra: { table: Table; mode: Mode; warp: number; harmonics: (number | null)[]; dc: number }[];
-  aliasing: { note: number; mode: Mode | 'off'; warp: number; aliasing: number | null }[];
+  aliasing: {
+    note: number;
+    mode: Mode | 'off';
+    warp: number;
+    aliasing: number | null;
+    quality?: number;
+    level?: number;
+  }[];
   steps: { warp: number; count: number }[];
   moving: { tau: number };
   notes: Note[];
+  syncRatio: { warp: number; k: number; c: number; worst: number }[];
+  syncReset: { warp: number; quality: number; near: number; far: number }[];
+  syncMoving: { tau: number; error: number; running: { tau: number; error: number } };
 } = JSON.parse(readFileSync(join(__dirname, '../../../../../../dsp/measurements/warp.json'), 'utf8'));
+// the rows of the modes the core has (the renders measure modes before it has them)
+const had = <T extends { mode: string; quality?: number }>(rows: T[]) =>
+  rows.filter(({ mode, quality }) => (WARP_MODES as readonly string[]).includes(mode) && !quality);
+const MEASURED = {
+  ...RENDERED,
+  curves: had(RENDERED.curves),
+  spectra: had(RENDERED.spectra),
+  aliasing: had(RENDERED.aliasing),
+  notes: had(RENDERED.notes),
+};
 
 const modeOf = (mode: Mode | 'off') => WARP_MODES.indexOf(mode);
 const RATE = 48000;
@@ -51,8 +74,16 @@ const TABLES: Record<Table, number[]> = { saw: SAW, sine: SINE, cos: COS };
 // the saw from 0 up, its jump in the middle (frame 0 of Default Shapes of the Audio Unit)
 const RAMP = SAW.map((_, i) => -SAW[(i + 1024) % 2048]);
 
-// `frames` of one voice of osc 1 at `frequency` (its phase 0, one voice) on `table`, its warp: its left channel
-const play = (table: number[], frequency: number, mode: number, knob: number, frames: number) => {
+// `frames` of one voice of osc 1 at `frequency` (its phase 0, one voice) on `table`, its warp (its knob at each block
+// `knobAt` of its first frame, a `knobs` event, where given): its left channel
+const play = (
+  table: number[],
+  frequency: number,
+  mode: number,
+  knob: number,
+  frames: number,
+  knobAt?: (frame: number) => number
+) => {
   const scope = oscScope();
   const { store } = storeWith({ t: [table] }, scope);
   const shared = createVoiceSharedWasm(scope);
@@ -81,6 +112,7 @@ const play = (table: number[], frequency: number, mode: number, knob: number, fr
   const out = new Float32Array(frames);
   const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
   for (let frame = 0; frame < frames; frame += BLOCK) {
+    if (knobAt) voice.setKnobs('warp', { mode1: mode, warp1: knobAt(frame), mode2: 0, warp2: 0 });
     voice.process(frame, params, left, right);
     out.set(left.subarray(0, Math.min(BLOCK, frames - frame)), frame);
   }
@@ -160,9 +192,20 @@ describe('the warp of an oscillator as the renders', () => {
         const y = phi * steps;
         return (Math.min(Math.abs(y - Math.floor(y) - 0.5), steps - y, y) / steps) * period < 4;
       };
+      // (Sync: a sample within 2 of a reset of its slave or of the wrap of the note reads one side or the other: the
+      // render a sample late, its slave reset half a sample before the wrap)
+      const ratio = mode === 'sync' ? warp.syncRatio(knob) : 0;
+      const nearAReset = (phi: number) => {
+        const y = phi * ratio;
+        return (
+          circular(phi, 0) < 2 / period ||
+          (Math.min(y - Math.floor(y), Math.ceil(y) - y) / ratio) * period < 2
+        );
+      };
       const edge = (phi: number) =>
         (mode === 'pwm' && (circular(phi, 1 - knob) < 2 / period || circular(phi, 0) < 2 / period)) ||
-        (steps > 0 && nearAStep(phi));
+        (steps > 0 && nearAStep(phi)) ||
+        (ratio > 0 && nearAReset(phi));
       // within 8e-4 of a cycle × the slope of the map there: two renders differ by ~0.15 samples of C0 where it is
       // steepest, the slope of PWM runs up to 0.7 % under 1 / (1 - k) at 0.9, 1.7 % at 0.95 (the render filters its
       // kink); PWM at 1 reads phase 0 all the cycle, the render within 3e-3 of it (a transient after the wrap)
@@ -189,6 +232,68 @@ describe('the warp of an oscillator as the renders', () => {
       expect(1 / warp.warpParam(warp.WARP_QUANTIZE, knob)).toBeCloseTo(warp.quantizeSteps(knob), 3);
     }
     expect(warp.warpNeutral(warp.WARP_QUANTIZE, warp.warpParam(warp.WARP_QUANTIZE, 0))).toBe(true);
+  });
+
+  // the ratio of Sync by its knob (the slope of the map of the renders over each cycle from its reset): 1 + 15 x³, the
+  // map a line of it from the reset (its offset and its furthest sample over k: the render a sample late at C0,
+  // 3.4e-4 of a cycle, its samples within 1.1e-4 of a cycle of the slave)
+  it('plays Sync at the ratio of the Audio Unit', () => {
+    expect(MEASURED.syncRatio.length).toBeGreaterThan(10);
+    for (const { warp: knob, k, c, worst } of MEASURED.syncRatio) {
+      expect(Math.abs(warp.syncRatio(knob) / k - 1)).toBeLessThan(2e-5);
+      expect(warp.warpParam(warp.WARP_SYNC, knob)).toBe(warp.syncRatio(knob));
+      expect(Math.abs(c / k)).toBeLessThan(3.5e-4);
+      expect(worst / k).toBeLessThan(1.1e-4);
+    }
+    expect(warp.warpNeutral(warp.WARP_SYNC, warp.warpParam(warp.WARP_SYNC, 0))).toBe(true);
+  });
+
+  // Sync at 1× keeps the level of a sine at its reset (a jump of its phase, hypot(sin, cos) of the renders within
+  // 1.3e-4 of the one unwarped near a reset and away from it): so do ours, the frame read at the levels of k·f
+  it('keeps the level of a sine whole at a reset of Sync, as the Audio Unit at 1×', () => {
+    const frames = 24000;
+    expect(
+      Math.max(...MEASURED.syncReset.filter(({ quality }) => !quality).map(({ near }) => near))
+    ).toBeLessThan(2e-4);
+    const level = (mode: number, knob: number) => {
+      const [sin, cos] = [SINE, COS].map((table) => play(table, C0, mode, knob, frames));
+      return Float64Array.from({ length: frames - 6000 }, (_, i) => Math.hypot(sin[6000 + i], cos[6000 + i]));
+    };
+    const unwarped = level(0, 0);
+    for (const knob of [0.3, 0.6, 1]) {
+      const ours = level(warp.WARP_SYNC, knob);
+      const worst = ours.reduce((most, value, i) => Math.max(most, Math.abs(value / unwarped[i] - 1)), 0);
+      expect(worst).toBeLessThan(1e-3);
+    }
+  });
+
+  // a knob of Sync that moves: the reference runs its slave at the ratio of each sample from its reset, no one-pole
+  // (`syncMoving`: a running slave fits its renders by squares 4 orders of magnitude better than a map of the knob
+  // through a one-pole of its best time); so does ours: the knob set at each block (`moving`: 0 at 0.1 s to 1 at
+  // 0.4 s), the phase read off a sine and a cosine steps by the ratio of the sample before it (w a sum: no jump where
+  // the knob changes), away from its resets
+  it('runs the slave of Sync at the ratio of each sample, as the Audio Unit', () => {
+    expect(MEASURED.syncMoving.running.tau).toBe(0);
+    expect(MEASURED.syncMoving.running.error * 1000).toBeLessThan(MEASURED.syncMoving.error);
+    const frames = Math.round(0.45 * RATE);
+    const knobAt = (frame: number) => Math.min(1, Math.max(0, (frame / RATE - 0.1) / 0.3));
+    const [sin, cos] = [SINE, COS].map((table) => play(table, C0, warp.WARP_SYNC, 0, frames, knobAt));
+    const inc = C0 / RATE;
+    const ratioAt = (n: number) => warp.syncRatio(Math.fround(knobAt(n - (n % BLOCK))));
+    let [worst, checked] = [0, 0];
+    for (let n = 1; n < frames; n++) {
+      // (the wrap of the note between n - 1 and n, or a reset of the slave within a sample of it: no step to read)
+      const [phi0, phi1] = [((n - 1) * inc) % 1, (n * inc) % 1];
+      const k = ratioAt(n - 1);
+      const w = (i: number) => Math.atan2(sin[i], cos[i]) / (2 * Math.PI);
+      const step = turns(w(n) - w(n - 1));
+      if (phi1 < phi0 || step > 0.5 || k * inc > 0.5) continue;
+      worst = Math.max(worst, Math.abs(step / (k * inc) - 1));
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(frames * 0.9);
+    // (the f32 of the lanes: a step of 4e-6 of a cycle within 1e-4 of it)
+    expect(worst).toBeLessThan(1e-3);
   });
 
   it.each(['saw', 'sine', 'cos'] as const)('plays the harmonics of a cycle of a %s at C0 as it', (table) => {
@@ -289,16 +394,14 @@ describe('the warp of an oscillator as the renders', () => {
   // levels the pitch reads into the middle (a frame band-limited by its pitch, as every read: the levels roll off
   // the top third of an octave), at D2 at 0.3 the third of an octave at 6 kHz (its harmonics around -46 dB) up to 7 dB
   // under it; the smoothing of the jumps takes up to 2 dB more off 15 kHz than the reference
-  it.each(
-    MEASURED.notes
-      .filter(({ mode }) => mode === 'quantize')
-      .map((row) => [row.warp, row.table, row.note, row] as const)
-  )('plays Quantize at %f as bright as the Audio Unit (a %s at note %i)', (knob, table, note, row) => {
-    const f = 440 * 2 ** ((note - 69) / 12);
+  // the power of each third of an octave of the harmonics of `row` to 16 kHz (of those the reference plays over
+  // `floor`, -60 dB of the fundamental unwarped by default) against the reference's (dB), from the lowest
+  const thirds = (row: Note, floor = -60) => {
+    const f = 440 * 2 ** ((row.note - 69) / 12);
     const frames = 6000 + 14400;
-    const source = table === 'saw' ? SAW : RAMP;
+    const source = row.table === 'saw' ? SAW : RAMP;
     const [unwarped] = harmonics(play(source, f, 0, 0, frames), f, 1);
-    const ours = harmonics(play(source, f, modeOf('quantize'), knob, frames), f, row.harmonics.length);
+    const ours = harmonics(play(source, f, modeOf(row.mode), row.warp, frames), f, row.harmonics.length);
     const bands: { lo: number; d: number }[] = [];
     for (let lo = f; lo < 16000; lo *= 2 ** (1 / 3)) {
       let [theirs, power] = [0, 0];
@@ -308,19 +411,47 @@ describe('the warp of an oscillator as the renders', () => {
         theirs += 10 ** (level / 10);
         power += (ours[j] / unwarped) ** 2;
       });
-      if (theirs > 1e-6) bands.push({ lo, d: 10 * Math.log10(power / theirs) });
+      if (theirs > 10 ** (floor / 10)) bands.push({ lo, d: 10 * Math.log10(power / theirs) });
     }
-    const worst = bands.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a));
-    expect(Math.abs(worst.d)).toBeLessThan(note === 38 && knob === 0.3 ? 7 : 5);
+    return bands;
+  };
+  const worstOf = (bands: { lo: number; d: number }[]) =>
+    bands.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a));
+  it.each(
+    MEASURED.notes
+      .filter(({ mode }) => mode === 'quantize')
+      .map((row) => [row.warp, row.table, row.note, row] as const)
+  )('plays Quantize at %f as bright as the Audio Unit (a %s at note %i)', (knob, _, note, row) => {
+    expect(Math.abs(worstOf(thirds(row)).d)).toBeLessThan(note === 38 && knob === 0.3 ? 7 : 5);
+  });
+
+  // Sync at D2 and D4, Warp 0.25 to 1, a saw and a ramp (at 1×): the power of each third of an octave to 10 kHz
+  // within 1 dB of the reference's, over it to 16 kHz within 7.5 (at 0.5, 2.875 times a cycle, the third at 15 kHz 5 to
+  // 7 dB over it, at the other knobs within 1.3: the jump of a reset at 1×, ours a whole sample). Of the bands over
+  // -40 dB: the reference resets its slave half a sample before the wrap of the note, at a whole ratio (16 at 1) a
+  // floor of the harmonics of the note at -53 dB and under, ours none
+  it.each(
+    MEASURED.notes
+      .filter(({ mode }) => mode === 'sync')
+      .map((row) => [row.warp, row.table, row.note, row] as const)
+  )('plays Sync at %f as bright as the Audio Unit (a %s at note %i)', (_, __, ___, row) => {
+    const bands = thirds(row, -40);
+    // (at D4 at 16 times a cycle: its harmonics 16, 32, 48)
+    expect(bands.length).toBeGreaterThanOrEqual(3);
+    for (const { lo, d } of bands) expect(Math.abs(d)).toBeLessThan(lo < 10000 ? 1 : 7.5);
   });
 
   const BEND_UP_BOUNDS: Record<number, Record<number, number>> = {
     84: { 0.5: -38, 1: -38 },
     96: { 0.5: -32.5, 1: -32.5 },
   };
+  // (Sync: of its rows at 1× those the reference plays; it silences a fundamental k·f from 8 to 15 kHz on at 1×, ours
+  // plays it up to the nyquist: deliberate, the one past it silent as the reference)
+  const silencedBySync = ({ mode, level }: (typeof MEASURED.aliasing)[number]) =>
+    mode === 'sync' && level !== undefined && level < -100;
   it.each(
     MEASURED.aliasing
-      .filter((row) => row.aliasing !== null && row.mode !== 'off')
+      .filter((row) => row.aliasing !== null && row.mode !== 'off' && !silencedBySync(row))
       .map((row) => [row.mode, row.warp, row.note, row] as const)
   )('aliases %s at %f on note %i no worse than the Audio Unit', (mode, knob, note, { aliasing }) => {
     const frequency = 440 * 2 ** ((note - 69) / 12);
@@ -329,5 +460,16 @@ describe('the warp of an oscillator as the renders', () => {
     // steps smoothed, 0.3 dB over it at C7 at 0.5)
     const squeezesTheMiddle = warp.warpBends(modeOf(mode)) && warp.warpParam(modeOf(mode), knob) > 0;
     expect(ours).toBeLessThan(squeezesTheMiddle ? BEND_UP_BOUNDS[note][knob] : (aliasing as number) + 1);
+  });
+
+  it('silences Sync once its ratio takes the note past the nyquist, as the Audio Unit at 1×', () => {
+    const silenced = MEASURED.aliasing.filter(silencedBySync);
+    expect(silenced.length).toBeGreaterThan(0);
+    for (const { note, warp: knob } of silenced) {
+      const frequency = 440 * 2 ** ((note - 69) / 12);
+      const ours = play(SAW, frequency, warp.WARP_SYNC, knob, 12000);
+      const peak = ours.subarray(6000).reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+      expect(peak > 0).toBe(warp.syncRatio(knob) * frequency < RATE / 2);
+    }
   });
 });

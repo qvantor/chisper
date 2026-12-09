@@ -13,17 +13,26 @@
 //!   the pitch (a step reads none of its slope). Its param is the share of a step, 1/N (0 at 0: no steps). A voice
 //!   smooths the jump of each step between two of its samples (`quantize_phases`, `smooth_steps`; voice.rs
 //!   `render_quantized`)
+//! - Sync: a slave that reads the frame k times as fast as the voice, restarted at every cycle of the voice:
+//!   w = frac(kφ) while the knob holds, k = 1 + 15x³ at the knob x (1..16, measured `syncRatio`); its levels those of
+//!   k·f (`wrap_levels`: up 3·log2 k, past the top level that sounds into the silent one, as the reference goes silent
+//!   once k·f leaves its levels). It runs at the ratio of each sample, no one-pole (the reference under an automation
+//!   and its LFO, `syncMoving`, `syncLfo`: their fit doesn't tell the k of a sample from the k of the one before), so a
+//!   knob that moves bends its phase, never jumps it: each sample steps it by k of the sample before times the step of
+//!   the voice, w = frac(kφ - drift), the drift of a voice what k moved since the reset times the phase of each sample
+//!   it moved at (`sync_phases`: a sum over the lanes since a wrap of the voice)
 //!
 //! The knob the maps read is the knob with its routes through a one-pole of SMOOTHING (as the Audio Unit follows its
-//! knob and its modulation: `smooth`), worked out at the points of a block, a line between them.
+//! knob and its modulation: `smooth`), worked out at the points of a block, a line between them; of Sync the knob
+//! and its routes as they are (`smoothed`).
 //!
 //! In lanes of f32: a division a sample (no pow or log), the same operations in the same order in the native variant
 //! (`warp_sample` is a lane: the specs and the chart of the app, libs/math/src/oscillator/warp.ts, hold it bit for bit).
 //! Over a segment the param of a map is a line between its points (`line_param`): a of a bend (linear in the knob),
 //! the edge 1 - k of PWM (its slope 1/(1 - k) is not: a line of it went off the map by -27 dB of the sound at an LFO
-//! of 62.5 Hz), each sample φ / its edge
+//! of 62.5 Hz), each sample φ / its edge; the ratio of Sync (k of each sample, its drift summed in the lanes)
 
-use crate::voice::{level_x, Phases, LEVEL_BAND, SPAN};
+use crate::voice::{lane_at, level_x, Phases, LEVEL_BAND, SPAN};
 use dsp_core::simd::{F32x4, U32x4};
 use jsmath::{ceil, floor, log2, max, min};
 
@@ -34,6 +43,7 @@ pub const BEND_DOWN: u32 = 2;
 pub const BEND_BOTH: u32 = 3;
 pub const PWM: u32 = 4;
 pub const QUANTIZE: u32 = 5;
+pub const SYNC: u32 = 6;
 
 /// the largest slope of PWM (its knob at 1 - 2^-24 and over: every sample reads phase 0)
 const PWM_MAX: f64 = 16777216.0;
@@ -41,14 +51,26 @@ const HALF: u32 = 0x8000_0000;
 // 2^-30: 2a / 2^31 of a bend
 const BEND_SCALE: f32 = 1.0 / 1073741824.0;
 // 2^24: the phase of a lane of PWM and Quantize in 2^-24 of a cycle (its top 24 bits)
-const TOP: f32 = 16777216.0;
+pub(crate) const TOP: f32 = 16777216.0;
 // the least share of a step of Quantize a line of it reads (2^24 steps: the phase as it is to the 24 bits of a lane;
 // a line from or to off, a share of 0, goes through finer and finer steps)
 const QUANTIZE_LEAST: f32 = 1.0 / 16777216.0;
 
 /// seconds of the one-pole the knob of the warp goes through (its routes too; an LFO on it against the Audio Unit:
-/// 11.3 ms, its knob automated: 10.5, dsp/measurements/warp.json)
+/// 11.3 ms, its knob automated: 10.5, dsp/measurements/warp.json); none of Sync (`smoothed`)
 pub const SMOOTHING: f64 = 0.0113;
+
+/// whether the knob of `mode` goes through the one-pole of SMOOTHING: all but Sync (the reference follows its knob,
+/// its automation and its LFO at once, `syncMoving`, `syncLfo`: a moving k bends the phase of its slave, which runs)
+pub fn smoothed(mode: u32) -> bool {
+    mode != SYNC
+}
+
+/// the ratio of Sync at its knob x (within 0..1): 1 + 15x³, 1 at 0 (the frame as it is) to 16 (dsp/measurements/
+/// warp.json `syncRatio`)
+pub fn sync_ratio(x: f64) -> f64 {
+    1.0 + 15.0 * (x * x * x)
+}
 
 /// the knob as the maps take it: within 0..1 (one that isn't a number: 0)
 pub fn knob_of(knob: f64) -> f64 {
@@ -75,7 +97,7 @@ pub fn quantize_steps(k: f64) -> f64 {
 }
 
 /// the param of the map of `mode` at the knob: a of a bend (-0.8..0.8), the slope of PWM (1..PWM_MAX), the share of
-/// a step of Quantize (1/1024..1/2; 0 at 0, off), 0 of Off (a knob that isn't a number: 0)
+/// a step of Quantize (1/1024..1/2; 0 at 0, off), the ratio of Sync (1..16), 0 of Off (a knob that isn't a number: 0)
 pub fn param(mode: u32, knob: f64) -> f64 {
     let k = knob_of(knob);
     match mode {
@@ -90,12 +112,13 @@ pub fn param(mode: u32, knob: f64) -> f64 {
             }
         }
         QUANTIZE if k > 0.0 => 1.0 / quantize_steps(k),
+        SYNC => sync_ratio(k),
         _ => 0.0,
     }
 }
 
 /// the param of the map of `mode` at the knob as a segment moves it in a line: a of a bend, the edge of PWM (1 - k,
-/// 1/PWM_MAX at least: its slope 1/edge is `param`), the share of a step of Quantize
+/// 1/PWM_MAX at least: its slope 1/edge is `param`), the share of a step of Quantize, the ratio of Sync
 pub fn line_param(mode: u32, knob: f64) -> f64 {
     if mode == PWM {
         let edge = 1.0 - knob_of(knob);
@@ -119,7 +142,7 @@ pub fn line_levels(mode: u32, line: f64) -> f64 {
 pub fn neutral(mode: u32, param: f64) -> bool {
     match mode {
         BEND_UP | BEND_DOWN | BEND_BOTH => param == 0.0,
-        PWM => param == 1.0,
+        PWM | SYNC => param == 1.0,
         QUANTIZE => param == 0.0,
         _ => true,
     }
@@ -129,12 +152,13 @@ pub fn neutral(mode: u32, param: f64) -> bool {
 /// wrap of the frame (φ = 0), where frames mostly change the fastest (a saw jumps there). A bend of a < 0 and PWM
 /// squeeze it (their steepest, (1 - a)/(1 + a) and the slope), a bend of a > 0 stretches it: none (its steepest is
 /// the middle; read a level up for it a saw at C0 would lose its harmonics over 18, the renders keep them all), nor
-/// Quantize (a step holds a phase: no slope). A voice reads them so of PWM; of a bend of a < 0 sample by sample
-/// (`local`)
+/// Quantize (a step holds a phase: no slope); Sync reads its frame k times as fast at every sample: those of k·f (a
+/// saw of the reference at k·f over 12 kHz goes silent, a slave of its levels at the pitch of the note would play).
+/// A voice reads them so of PWM and Sync; of a bend of a < 0 sample by sample (`local`)
 pub fn wrap_levels(mode: u32, param: f64) -> f64 {
     let slope = match mode {
         BEND_UP | BEND_DOWN | BEND_BOTH if param < 0.0 => (1.0 - param) / (1.0 + param),
-        PWM => param,
+        PWM | SYNC => param,
         _ => 1.0,
     };
     if slope > 1.0 {
@@ -144,8 +168,8 @@ pub fn wrap_levels(mode: u32, param: f64) -> f64 {
     }
 }
 
-/// one phase (0.32) through the map of `mode`: a bend at a, PWM at its slope, Quantize at the share of a step (as f32:
-/// the operations of a lane; Off, a neutral param: none of a voice)
+/// one phase (0.32) through the map of `mode`: a bend at a, PWM at its slope, Quantize at the share of a step, Sync at
+/// its ratio while it holds (as f32: the operations of a lane; Off, a neutral param: none of a voice)
 pub fn warp_sample(mode: u32, param: f32, phase: u32) -> u32 {
     match mode {
         BEND_UP | BEND_DOWN | BEND_BOTH => {
@@ -164,6 +188,8 @@ pub fn warp_sample(mode: u32, param: f32, phase: u32) -> u32 {
             let k = floor((y + 0.5) as f64) as f32;
             ((k * r) as i32 as u32) << 8
         }
+        // the phase in 2^-24 of a cycle × the ratio, its whole cycles dropped (frac: the shift out of 32 bits)
+        SYNC => (((phase >> 8) as f32 * param) as i32 as u32) << 8,
         _ => {
             // the phase in 2^-24 of a cycle × the slope, phase 0 from 1 on
             let y = (phase >> 8) as f32 * param;
@@ -474,6 +500,7 @@ fn log2_coarse(x: F32x4) -> F32x4 {
 /// sample, into buf[s0..] (whole groups of 4: up to 3 past s1); the phase after them, as a read loop returns it (not
 /// inlined: once a span of a warped voice, out of render_voices)
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn warp_phases(
     bend: bool,
     p0: f64,
@@ -495,7 +522,7 @@ pub(crate) fn warp_phases(
         (true, true) => bend_pass::<false>(&mut phases, p0, dp, buf, s0, s1),
         (true, false) => bend_pass::<true>(&mut phases, p0, dp, buf, s0, s1),
         // (a still edge: its slope, the bits of warp_sample)
-        (false, true) => pwm_pass(&mut phases, 1.0 / p0, buf, s0, s1),
+        (false, true) => pwm_pass(&mut phases, 1.0 / p0, TOP, buf, s0, s1),
         (false, false) => pwm_line_pass(&mut phases, p0, dp, buf, s0, s1),
     }
     phases.end(inc, d_inc, s1.saturating_sub(s0))
@@ -531,17 +558,13 @@ pub(crate) fn pwm_lanes(phases: U32x4, slope: F32x4, top: F32x4) -> U32x4 {
     y.to_int().shifted_left(8).and(top.over(y))
 }
 
-// what bend_lanes and pwm_lanes take of a still param (a of a bend, the slope of PWM): h, g0, g1 and HALF, or the
-// slope and 2^24
+// what bend_lanes takes of a still a: h, g0, g1 and HALF (pwm_lanes the slope and its top: 2^24 of PWM; Sync at a
+// still ratio k with no drift the lanes of PWM at k with no edge, every y under the infinity: none cut to 0, the bits
+// of warp_sample)
 #[inline(always)]
 pub(crate) fn bend_consts(a: f64) -> (F32x4, F32x4, F32x4, U32x4) {
     let (a, one) = (F32x4::splat(a as f32), F32x4::splat(1.0));
     (one + a, one - a, a * F32x4::splat(BEND_SCALE), U32x4::splat(HALF))
-}
-
-#[inline(always)]
-pub(crate) fn pwm_consts(slope: f64) -> (F32x4, F32x4) {
-    (F32x4::splat(slope as f32), F32x4::splat(16777216.0))
 }
 
 // (loops of their own, not inlined: called once a span of a warped voice)
@@ -569,9 +592,10 @@ fn bend_pass<const MOVING: bool>(
     }
 }
 
+// (`top`: 2^24 of PWM, the infinity of Sync: no edge)
 #[inline(never)]
-fn pwm_pass(phases: &mut Phases, slope: f64, buf: &mut [u32], s0: usize, s1: usize) {
-    let (slope, top) = (F32x4::splat(slope as f32), F32x4::splat(16777216.0));
+fn pwm_pass(phases: &mut Phases, slope: f64, top: f32, buf: &mut [u32], s0: usize, s1: usize) {
+    let (slope, top) = (F32x4::splat(slope as f32), F32x4::splat(top));
     let mut s = s0;
     while s < s1 {
         pwm_lanes(phases.group(), slope, top).store(&mut buf[s..s + 4]);
@@ -597,6 +621,130 @@ fn pwm_line_pass(phases: &mut Phases, e0: f64, de: f64, buf: &mut [u32], s0: usi
         phases.next();
         s += 4;
     }
+}
+
+/// the line of the ratio of Sync over a segment: k at its first sample, its step a sample, the step of k into its first
+/// sample from the sample before it (the last of the segment before, of the block before; 0 at a note), and the phase
+/// (0.32) of the voice at that sample as its lanes played it (`before`, voice::lane_at: whether the first sample wraps,
+/// its phase under that one. Stepped back by the step of its own segment it was wrong where the pitch steps at the
+/// edge of a block; from the phase of the doubles the segment starts at, off the lanes of a moving pitch by a few
+/// hundred 2^-32: a wrap just there missed, the drift on for a cycle)
+#[derive(Clone, Copy)]
+pub(crate) struct SyncLine {
+    pub(crate) k: f64,
+    pub(crate) dk: f64,
+    pub(crate) step: f64,
+    pub(crate) before: u32,
+}
+
+impl SyncLine {
+    /// whether it moves the drift of a voice at `drift`: k moves, or a drift goes on to the next wrap (else the
+    /// phases are the map of k as it holds: w = frac(kφ), a warped mix of it plays)
+    pub(crate) fn drifts(&self, drift: f64) -> bool {
+        drift != 0.0 || self.dk != 0.0 || self.step != 0.0
+    }
+}
+
+/// the phases of the samples s0..s1 of a voice (its phase ph, its step inc moving by d_inc a sample, as the read loops
+/// step them) through Sync as it runs: w = frac(kφ - drift) of each sample, k on its `line`, the drift (2^-24 of a
+/// cycle) the one of the sample before plus the step of k into it times its phase, 0 at a wrap of the voice (its phase
+/// under the one before: the slave restarts at kφ there), `drift` the one of the sample before s0; so each sample
+/// steps the slave by the k of the one before times its step (the reference runs at the ratio of each sample; its
+/// renders don't tell which of the two). Into buf[s0..] (whole groups of
+/// 4: up to 3 past s1); the phase after them and the drift at s1 - 1. A drift of 0 and a still k: the map of k, the
+/// bits of warp_sample (not inlined: once a span of a voice of Sync, apart from warp_phases, which the other modes
+/// call as they did)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_phases(
+    line: SyncLine,
+    drift: f64,
+    ph: f64,
+    inc: f64,
+    d_inc: f64,
+    buf: &mut [u32],
+    s0: usize,
+    s1: usize,
+) -> (f64, f64) {
+    if s1 > s0 + SPAN {
+        let (mid, n) = (s0 + SPAN, SPAN as f64);
+        let (ph, drift) = sync_phases(line, drift, ph, inc, d_inc, buf, s0, mid);
+        let rest = SyncLine {
+            k: line.k + line.dk * n,
+            dk: line.dk,
+            step: line.dk,
+            before: lane_at(ph, inc, d_inc, SPAN as u32 - 1),
+        };
+        return sync_phases(rest, drift, ph, inc + d_inc * n, d_inc, buf, mid, s1);
+    }
+    let mut phases = Phases::new(ph, inc, d_inc);
+    let drift = if line.drifts(drift) {
+        sync_pass(&mut phases, line.before, line, drift, buf, s0, s1)
+    } else {
+        // (a still ratio and no drift: the lanes of PWM at k with no edge, the bits of warp_sample)
+        pwm_pass(&mut phases, line.k, f32::INFINITY, buf, s0, s1);
+        0.0
+    };
+    (phases.end(inc, d_inc, s1.saturating_sub(s0)), drift)
+}
+
+// the lanes of x where those of `kept` are set, else +0
+#[inline(always)]
+fn kept_lanes(x: F32x4, kept: U32x4) -> F32x4 {
+    F32x4::from_bits(x.bits().and(kept))
+}
+
+// Sync with a drift: per group of 4 the drift of each sample, d = kept · (d before + step of k · φ) (kept: no wrap into
+// it), as a sum over the lanes (two steps of the pairs (x, kept): x + kept · x of the lane 1 then 2 before, the
+// masks anded alike) plus the drift of the group before where no lane since wrapped; then w = φk - d. The drift of
+// the last group goes on in all four lanes (the next sum adds it where it is kept). k of each sample k0 + dk·i (not
+// stepped a group at a time: the f32 of its steps added up would bend the slave against the drift, which steps by dk
+// exactly, a few millionths of a cycle a segment, a stair of its edges)
+#[inline(never)]
+fn sync_pass(
+    phases: &mut Phases,
+    before: u32,
+    line: SyncLine,
+    drift: f64,
+    buf: &mut [u32],
+    s0: usize,
+    s1: usize,
+) -> f64 {
+    if s1 <= s0 {
+        return drift;
+    }
+    let (k0, dk) = (F32x4::splat(line.k as f32), F32x4::splat(line.dk as f32));
+    let (mut index, four) = (F32x4::new(0.0, 1.0, 2.0, 3.0), F32x4::splat(4.0));
+    let (zero, all) = (F32x4::splat(0.0), U32x4::splat(u32::MAX));
+    // the step of k into each sample: into s0 from the sample before it, then the step of the line
+    let mut steps = F32x4::new(line.step as f32, line.dk as f32, line.dk as f32, line.dk as f32);
+    let mut carry = F32x4::splat(drift as f32);
+    let mut last = U32x4::splat(before);
+    let mut drifts = carry;
+    let mut s = s0;
+    while s < s1 {
+        let now = phases.group();
+        let kept = last.pick::<3, 4, 5, 6>(now).not_above(now);
+        let at = now.shifted(8).to_f32();
+        let x = kept_lanes(steps * at, kept);
+        let x = x + kept_lanes(zero.pick::<0, 4, 5, 6>(x), kept);
+        let kept = kept.and(all.pick::<0, 4, 5, 6>(kept));
+        let x = x + kept_lanes(zero.pick::<0, 1, 4, 5>(x), kept);
+        let kept = kept.and(all.pick::<0, 1, 4, 5>(kept));
+        drifts = x + kept_lanes(carry, kept);
+        (at * (k0 + dk * index) - drifts)
+            .to_int()
+            .shifted_left(8)
+            .store(&mut buf[s..s + 4]);
+        carry = drifts.pick::<3, 3, 3, 3>(drifts);
+        last = now;
+        index = index + four;
+        steps = dk;
+        phases.next();
+        s += 4;
+    }
+    // (the drift of s1 - 1: a lane of the last group, which starts at s - 4)
+    drifts.lanes()[s1 + 3 - s] as f64
 }
 
 // Quantize between two samples. A step that jumps between two samples of a voice jumps there at once in the read of
@@ -988,7 +1136,7 @@ pub(crate) fn smooth_windows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jsmath::exp;
+    use jsmath::{exp, round};
 
     const MODES: [u32; 4] = [BEND_UP, BEND_DOWN, BEND_BOTH, PWM];
     const CYCLE: f64 = 4294967296.0;
@@ -1334,6 +1482,311 @@ mod tests {
                 assert!(
                     (a.wrapping_sub(b) as i32).unsigned_abs() < 1 << 12,
                     "sample {s}: {a} {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sync_is_the_ratio_of_the_renders() {
+        // k = 1 + 15x³ (dsp/measurements/warp.json `syncRatio`), the frame read k times a cycle from each restart:
+        // w = frac(kφ), within the f32 of a lane; its levels those of k·f, 1 at 0 neutral, the knob as it is
+        for (x, k) in [
+            (0.0, 1.0),
+            (0.25, 1.234375),
+            (0.5, 2.875),
+            (0.75, 7.328125),
+            (1.0, 16.0),
+        ] {
+            assert_eq!(param(SYNC, x), k);
+            assert_eq!(line_param(SYNC, x), k);
+            assert!((wrap_levels(SYNC, k) - 3.0 * log2(k)).abs() < 1e-12);
+            assert_eq!(line_levels(SYNC, k), wrap_levels(SYNC, k));
+            assert_eq!(neutral(SYNC, k), x == 0.0);
+            for j in 0..4096u32 {
+                let phase = j.wrapping_mul(1048573).wrapping_add(12345);
+                let phi = phase as f64 / CYCLE;
+                let w = warp_sample(SYNC, k as f32, phase) as f64 / CYCLE;
+                let exact = k * phi - floor(k * phi);
+                let error = min((w - exact).abs(), 1.0 - (w - exact).abs());
+                assert!(error < 1e-6, "knob {x} φ {phi}: {w}, not {exact}");
+            }
+        }
+        assert!(!super::smoothed(SYNC) && super::smoothed(PWM) && super::smoothed(QUANTIZE));
+        assert!(super::smoothed(BEND_UP));
+        assert_eq!(param(SYNC, f64::NAN), 1.0);
+        assert_eq!(param(SYNC, 2.0), 16.0);
+    }
+
+    // the phase of the sample before a span from ph (the voice stepped into the span as in it)
+    fn lane_before(ph: f64, inc: f64, d_inc: f64) -> u32 {
+        Phases::before(ph, inc, d_inc, 1).group().lanes()[0]
+    }
+
+    // the passes of Sync over s0..s1 of a buffer from phase 0.3 (`drift` before s0; the voice stepped into s0 as in
+    // the span), and the phase and drift after them
+    fn sync_pass_of(
+        line: SyncLine,
+        drift: f64,
+        inc: f64,
+        d_inc: f64,
+        s0: usize,
+        s1: usize,
+    ) -> (Vec<u32>, f64, f64) {
+        let mut buf = vec![0; s1 + 8];
+        let line = SyncLine {
+            before: lane_before(0.3, inc, d_inc),
+            ..line
+        };
+        let (end, drift) = sync_phases(line, drift, 0.3, inc, d_inc, &mut buf, s0, s1);
+        (buf[s0..s1].to_vec(), end, drift)
+    }
+
+    // the line of Sync from k, its step dk a sample, the step of k into its first sample (the phase of the voice
+    // before it: sync_pass_of's)
+    fn sync_line(k: f64, dk: f64, step: f64) -> SyncLine {
+        SyncLine {
+            k,
+            dk,
+            step,
+            before: 0,
+        }
+    }
+
+    #[test]
+    fn a_still_ratio_with_no_drift_is_the_lanes_of_its_map() {
+        for k in [1.0, 2.875, 16.0] {
+            for d_inc in [0.0, 3e-6] {
+                let (buf, end, drift) = sync_pass_of(sync_line(k, 0.0, 0.0), 0.0, 0.0137, d_inc, 3, 120);
+                for (s, (w, phase)) in buf.iter().zip(unwarped(0.3, 0.0137, d_inc, 117)).enumerate() {
+                    assert_eq!(*w, warp_sample(SYNC, k as f32, phase), "sample {s}");
+                }
+                assert_eq!(end, Phases::new(0.3, 0.0137, d_inc).end(0.0137, d_inc, 117));
+                assert_eq!(drift, 0.0);
+            }
+        }
+    }
+
+    // Sync sample by sample in doubles (a slave running as the reference's, stepped by k of the sample before times the
+    // step of the voice, at kφ where the voice wraps): the phases of the slave over n samples from the voice at
+    // `phases`, its ratio at each sample `ks`, the slave before the first sample at `w`
+    fn running(phases: &[u32], ks: &[f64], before: (u32, f64, f64)) -> Vec<f64> {
+        let (mut last, mut k_last, mut w) = before;
+        let mut out = Vec::new();
+        for (phase, k) in phases.iter().zip(ks) {
+            let phi = *phase as f64 / CYCLE;
+            w = if *phase < last {
+                k * phi
+            } else {
+                w + k_last * (phase.wrapping_sub(last) as f64 / CYCLE)
+            };
+            w -= floor(w);
+            out.push(w);
+            (last, k_last) = (*phase, *k);
+        }
+        out
+    }
+
+    #[test]
+    fn a_moving_ratio_runs_its_slave_as_the_reference_does() {
+        // a knob that moves over a few cycles of the voice (an LFO, a jump into the span, a pitch that moves; a span
+        // longer than SPAN): each sample the slave of the recurrence in doubles, within the f32 of the lanes (kφ of
+        // up to 16 · 2^24, a sum over a cycle of up to 1/inc samples: 1e-5 of a cycle over one of 900)
+        let cases = [
+            (sync_line(1.0, 0.01, 0.0), 0.0137, 0.0, 300, 3e-6),
+            (sync_line(16.0, -0.02, 0.3), 0.0071, 2e-7, 600, 3e-6),
+            (sync_line(4.0, 0.0, -2.5), 0.021, 0.0, 200, 3e-6),
+            (sync_line(3.0, 1e-4, 0.0), 0.0011, 0.0, SPAN + 900, 1e-5),
+        ];
+        for (line, inc, d_inc, n, within) in cases {
+            let s0 = 5;
+            let (buf, _, _) = sync_pass_of(line, 0.0, inc, d_inc, s0, s0 + n);
+            let phases = unwarped(0.3, inc, d_inc, n);
+            let ks: Vec<f64> = (0..n).map(|i| line.k + line.dk * i as f64).collect();
+            // the sample before the span: its phase as the loops step it, k less the step into the span, the slave at
+            // its map (no drift)
+            let last = lane_before(0.3, inc, d_inc);
+            let k_last = line.k - line.step;
+            let w = k_last * last as f64 / CYCLE;
+            let expected = running(&phases, &ks, (last, k_last, w - floor(w)));
+            for (s, (w, exact)) in buf.iter().zip(&expected).enumerate() {
+                let w = *w as f64 / CYCLE;
+                let error = min((w - exact).abs(), 1.0 - (w - exact).abs());
+                assert!(error < within, "{s}: {w}, not {exact}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drift_ends_at_the_wrap_of_the_voice() {
+        // a knob that moved and holds: its drift goes on to the next wrap of the voice, then the map of k, its bits
+        let line = sync_line(5.0, 0.0, 0.0);
+        assert!(line.drifts(1234.0) && !line.drifts(0.0) && !line.drifts(-0.0));
+        let (inc, n) = (0.0137, 117);
+        let (buf, _, drift) = sync_pass_of(line, 1.0e6, inc, 0.0, 3, 3 + n);
+        assert_eq!(drift, 0.0);
+        let phases = unwarped(0.3, inc, 0.0, n);
+        // (0.3 + 0.0137 s wraps at s = 52)
+        let wrap = phases.windows(2).position(|pair| pair[1] < pair[0]).unwrap() + 1;
+        assert_eq!(wrap, 52);
+        for (s, (w, phase)) in buf.iter().zip(&phases).enumerate() {
+            let map = warp_sample(SYNC, 5.0, *phase);
+            assert_eq!(*w == map, s >= wrap, "sample {s}");
+        }
+    }
+
+    #[test]
+    fn a_running_span_cut_elsewhere_goes_on_as_one() {
+        // the same line and drift cut at 32 (the segments of a block) and at 61 (a group out of step): within the
+        // f32 of the lanes of the whole (the phases of the voice from another start, its d_inc rounded, times k: a
+        // few millionths of a cycle), its drift at the end as near
+        let line = sync_line(2.0, 0.004, 0.1);
+        let (inc, d_inc, n) = (0.0093, 1e-7, 150);
+        let (whole, end, drift) = sync_pass_of(line, 0.0, inc, d_inc, 0, n);
+        for cut in [32, 61] {
+            let mut buf = vec![0; n + 8];
+            let first = SyncLine {
+                before: lane_before(0.3, inc, d_inc),
+                ..line
+            };
+            let (mid, d) = sync_phases(first, 0.0, 0.3, inc, d_inc, &mut buf, 0, cut);
+            let rest = SyncLine {
+                before: lane_at(0.3, inc, d_inc, cut as u32 - 1),
+                ..sync_line(line.k + line.dk * cut as f64, line.dk, line.dk)
+            };
+            let (end2, drift2) = sync_phases(rest, d, mid, inc + d_inc * cut as f64, d_inc, &mut buf, cut, n);
+            assert!((end2 - end).abs() < 1e-12, "{end2} {end}");
+            // (16 of 2^-24 of a cycle: as near as the phases)
+            assert!((drift2 - drift).abs() < 16.0, "{drift2} {drift}");
+            for s in 0..n {
+                let (a, b) = (whole[s], buf[s]);
+                assert!(
+                    (a.wrapping_sub(b) as i32).unsigned_abs() < 1 << 14,
+                    "cut {cut}, sample {s}: {a} {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_phase_of_a_sample_is_the_lane_that_plays_it() {
+        // lane_at (the sample before a segment of Sync) against the lanes of Phases over SPAN samples: a still pitch, a
+        // moving one whose steps round off their doubles by most (half of 2^-32 a sample a sample), up and down
+        let cases = [
+            (0.3, 0.0137, 0.0),
+            (0.6, 1e-5, 0.0),
+            (0.999, 0.0093, 1000.49 / CYCLE),
+            (0.1, 0.25, -3e-7),
+        ];
+        for (ph, inc, d_inc) in cases {
+            for (k, lane) in unwarped(ph, inc, d_inc, SPAN).iter().enumerate() {
+                assert_eq!(
+                    lane_at(ph, inc, d_inc, k as u32),
+                    *lane,
+                    "{ph} {inc} {d_inc}: sample {k}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrap_at_the_edge_of_a_segment_of_a_moving_pitch_ends_the_drift() {
+        // a pitch that moves (a vibrato): the lanes of a segment add up its steps rounded to 2^-32, the next segment
+        // starts at the phase of the doubles, here 224 of 2^-32 past them. A voice whose last lane is under the wrap
+        // and the first one of the next segment over it wraps there: the drift of the slave ends, the map of k from
+        // there (stepped back from that first sample by its step, the sample before was past the wrap too: no wrap,
+        // the drift on for a cycle of the voice)
+        let (inc, d_inc, n) = (0.0093, 1000.49 / CYCLE, 32);
+        let inc2 = inc + d_inc * n as f64;
+        let into = round((inc + d_inc * (n - 1) as f64) * CYCLE) as u32;
+        let reach = inc * (n - 1) as f64 + d_inc * ((n - 1) * (n - 2) / 2) as f64;
+        // (a phase whose lanes wrap between the segments, the step into the second under its first lane)
+        let ph = (0..1024)
+            .map(|j| 1.0 - reach + j as f64 / CYCLE)
+            .find(|ph| {
+                let lanes = unwarped(*ph, inc, d_inc, n);
+                let mid = Phases::new(*ph, inc, d_inc).end(inc, d_inc, n);
+                let next = unwarped(mid, inc2, d_inc, 1)[0];
+                lanes[n - 2] < lanes[n - 1] && next < lanes[n - 1] && next >= into
+            })
+            .unwrap();
+        let mut buf = vec![0; 2 * n + 8];
+        let first = SyncLine {
+            before: lane_before(ph, inc, d_inc),
+            ..sync_line(3.0, 1e-3, 0.0)
+        };
+        let (mid, drift) = sync_phases(first, 0.0, ph, inc, d_inc, &mut buf, 0, n);
+        assert!(drift != 0.0);
+        let k = first.k + first.dk * (n - 1) as f64;
+        let second = SyncLine {
+            before: lane_at(ph, inc, d_inc, n as u32 - 1),
+            ..sync_line(k, 0.0, 0.0)
+        };
+        let (_, drift) = sync_phases(second, drift, mid, inc2, d_inc, &mut buf, n, 2 * n);
+        assert_eq!(drift, 0.0);
+        for (s, phase) in unwarped(mid, inc2, d_inc, n).iter().enumerate() {
+            assert_eq!(buf[n + s], warp_sample(SYNC, k as f32, *phase), "sample {s}");
+        }
+    }
+
+    #[test]
+    fn a_step_of_the_pitch_into_a_segment_runs_its_slave_as_the_reference_does() {
+        // the voice an octave up or down from the first sample of a segment (a pitch that steps at the start of a
+        // block) under a drift: whether that sample wraps is of the step into it from the last sample of the segment
+        // before, not of the step of its own segment. Up: the voice wrapped at that last sample, k moving and stepping
+        // into the segment (by the step of its own segment its first sample wrapped again: the drift lost); down: it
+        // wraps there, the drift of a step of k before it (by the step of its own segment it didn't: the drift on)
+        let (inc, n) = (0.0079, 32);
+        // (the phase of the first segment, its line, the step of the voice in the second, its dk and step of k)
+        let up = (
+            1.0 - 30.5 * inc,
+            sync_line(3.0, 1e-3, 0.0),
+            2.0 * inc,
+            (1e-3, 2.0),
+        );
+        let down = (1.0 - 31.25 * inc, sync_line(3.0, 0.0, 2.0), 0.5 * inc, (0.0, 0.0));
+        for (ph, first, inc2, (dk, step)) in [up, down] {
+            let mut buf = vec![0; 2 * n + 8];
+            let first = SyncLine {
+                before: lane_before(ph, inc, 0.0),
+                ..first
+            };
+            let (mid, drift) = sync_phases(first, 0.0, ph, inc, 0.0, &mut buf, 0, n);
+            let k = first.k + first.dk * (n - 1) as f64 + step;
+            let second = SyncLine {
+                before: lane_at(ph, inc, 0.0, n as u32 - 1),
+                ..sync_line(k, dk, step)
+            };
+            sync_phases(second, drift, mid, inc2, 0.0, &mut buf, n, 2 * n);
+            let phases = [unwarped(ph, inc, 0.0, n), unwarped(mid, inc2, 0.0, n)].concat();
+            // (up: a wrap at the last sample of the first segment, none into the second; down: one into it, its phase
+            // over the step of its segment)
+            let wraps = |s: usize| phases[s] < phases[s - 1];
+            if inc2 > inc {
+                assert!(wraps(n - 1) && !wraps(n));
+            } else {
+                assert!(wraps(n) && phases[n] as f64 > inc2 * CYCLE);
+            }
+            let ks: Vec<f64> = (0..2 * n)
+                .map(|i| {
+                    if i < n {
+                        first.k + first.dk * i as f64
+                    } else {
+                        k + dk * (i - n) as f64
+                    }
+                })
+                .collect();
+            let last = lane_before(ph, inc, 0.0);
+            let k_last = first.k - first.step;
+            let w = k_last * last as f64 / CYCLE;
+            let expected = running(&phases, &ks, (last, k_last, w - floor(w)));
+            for (s, (w, exact)) in buf.iter().zip(&expected).enumerate() {
+                let w = *w as f64 / CYCLE;
+                let error = min((w - exact).abs(), 1.0 - (w - exact).abs());
+                assert!(
+                    error < 3e-6,
+                    "pitch × {}, sample {s}: {w}, not {exact}",
+                    inc2 / inc
                 );
             }
         }

@@ -23,6 +23,7 @@ const MODES = [
   warp.WARP_BEND_BOTH,
   warp.WARP_PWM,
   warp.WARP_QUANTIZE,
+  warp.WARP_SYNC,
 ];
 
 // the phases through the map of the core, its param, levels and the seconds of the one-pole of its knob after them
@@ -38,12 +39,12 @@ const chartWarp = (mode: number, knob: number, phases: number[]) => {
   const mapped = warp.warpNeutral(mode, param)
     ? phases
     : phases.map((phase) => warp.warpSample(mode, param, phase));
-  return [...mapped, param, warp.warpLevels(mode, param), warp.WARP_SMOOTHING];
+  return [...mapped, param, warp.warpLevels(mode, param), warp.warpSmoothing(mode)];
 };
 
 describe('the warp of the chart', () => {
   it('has the modes of the presets in their order, Off first', () => {
-    expect(WARP_MODES).toEqual(['off', 'bend+', 'bend-', 'bend+-', 'pwm', 'quantize']);
+    expect(WARP_MODES).toEqual(['off', 'bend+', 'bend-', 'bend+-', 'pwm', 'quantize', 'sync']);
     expect([warp.WARP_OFF, ...MODES]).toEqual(WARP_MODES.map((_, index) => index));
   });
 
@@ -63,6 +64,11 @@ describe('the warp of the chart', () => {
     for (const knob of [0, 0.001, 0.1, 0.25, 0.5, 0.5001, 0.75, 0.9, 0.999, 1, random(), random()]) {
       expect(chartWarp(mode, knob, phases)).toEqual(coreWarp(mode, knob, phases));
     }
+  });
+
+  it('reads the knob of Sync as it is, the others through the one-pole', () => {
+    expect(warp.warpSmoothing(warp.WARP_SYNC)).toBe(0);
+    expect(MODES.filter((mode) => warp.warpSmoothing(mode) === warp.WARP_SMOOTHING)).toHaveLength(5);
   });
 
   it('leaves the phases of Off as they are, whatever the knob', () => {

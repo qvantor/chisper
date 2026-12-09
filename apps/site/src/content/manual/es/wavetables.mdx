@@ -42,10 +42,11 @@ Cómo una tabla se convierte en sonido, y cómo recorrerla, se cuenta en
 
 ## Warp: doblar, comprimir o escalonar el frame
 
-**Warp** cambia la forma del frame mientras suena: el oscilador recorre algunas partes del ciclo más deprisa y otras
-más despacio, o lo recorre a escalones, así que la misma tabla da un timbre nuevo. Elige el modo en el botón a la
-derecha de la perilla **Warp**, junto a **Wave** (un clic abre el menú de los modos, cada uno con su curva), y cuánto
-con la perilla. Funciona con cualquier tabla, y la onda del centro del oscilador muestra el frame tal como lo oyes.
+**Warp** cambia la forma del frame mientras suena: el oscilador recorre algunas partes del ciclo más deprisa y
+otras más despacio, lo recorre a escalones o lo vuelve a empezar, así que la misma tabla da un timbre nuevo. Elige
+el modo en el botón a la derecha de la perilla **Warp**, junto a **Wave** (un clic abre el menú de los modos, cada
+uno con su curva), y cuánto con la perilla. Funciona con cualquier tabla, y la onda del centro del oscilador
+muestra el frame tal como lo oyes.
 
 - **Off**: el frame tal cual. La perilla **Warp** queda gris.
 - **Bend +** comprime el centro del frame y estira su principio y su final.
@@ -61,6 +62,12 @@ con la perilla. Funciona con cualquier tabla, y la onda del centro del oscilador
   más arriba los escalones son menos y más gruesos, hasta dos por ciclo al 100 %: los valores del frame en su
   principio y en su centro, medio ciclo cada uno (una senoidal ahí se queda en silencio). Los escalones siguen a la
   nota, así que suenan igual en todas las teclas.
+- **Sync** toca el frame más deprisa que la nota y lo vuelve a empezar en cada ciclo de la nota, como un oscilador
+  sincronizado con otro: al 0 % el frame suena tal cual; con la perilla subida lo toca cada vez más veces por ciclo,
+  hasta 16 al 100 %, y la última se corta donde acaba el ciclo de la nota. La altura sigue siendo la de la nota, y
+  el corte da los armónicos duros y brillantes del sonido clásico de la sincronización; una envolvente o un LFO en
+  la perilla da el barrido típico de la sincronización. Las notas muy agudas con la perilla muy subida se quedan en
+  silencio: el frame sonaría por encima de lo que se oye.
 
 La perilla acepta envolventes y LFO como cualquier otra: un LFO en **Warp** da un barrido vivo, casi vocal. Si
 cambias el modo mientras suena una nota, esta pasa al nuevo con un fundido cruzado, sin saltos.

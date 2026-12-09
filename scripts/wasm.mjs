@@ -84,8 +84,15 @@ const CORES = [
   // them: render_table_quantized, render_levels_quantized; a still knob of few edges smoothed in windows around them:
   // smooth_windows, the passes of smooth_steps inlined into it, a call of them cost a moving knob 5 %; the samples
   // either side of a segment read as the segments there play them: the share of the next level held within 0..1, the
-  // frame of a fade before it begins alone)
-  { crate: 'engine', name: 'engine', budget: 270100 },
+  // frame of a fade before it begins alone); 273.7 KB with Sync of the warp (its slave running: the drifts of a span
+  // summed in the lanes, sync_pass, and its own wrapper, sync_phases: in one function with the passes of the other
+  // maps, 0.1 KB less, their LFO cases paid 3 to 6 %; the drifts of the voices carried from a block to the next,
+  // sync_block, sync_drift; the loop of warped voices an instance of its own for Sync, render_voices_warped::<true>,
+  // 1.8 KB: the drifts in the loop of the other modes cost their LFO cases 2 to 5 %; a silent table restarts its
+  // slaves, the version that fades out into one keeps them: sync_keeps); 274.3 KB with the phase of the sample before a
+  // segment of Sync as its lanes played it, not rebuilt from the phase of the doubles (lane_at: a moving pitch whose
+  // wrap falls between two segments, the drift of the slave on for a cycle)
+  { crate: 'engine', name: 'engine', budget: 274600 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];
@@ -158,6 +165,7 @@ const NO_INLINE = {
     '*filter18curve_pair_samples*',
     '*filter19curve_group_samples*',
     '*warp11warp_phases*',
+    '*warp11sync_phases*',
     '*voice12segment_warp*',
     '*voice18render_span_warped*',
     '*voice18render_fade_warped*',
