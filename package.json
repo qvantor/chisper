@@ -5,7 +5,7 @@
   "scripts": {
     "start": "concurrently -k -p \"[{name}]\" -n \"api,client\" -c  \"yellow.bold,green.bold\" \"netlify dev --filter chisper\" \"npm run client:start\"",
     "client:start": "npm run wasm -- --only=prod && npm run worklets && concurrently -k -n wasm,worklets,serve \"npm run wasm -- --only=prod --watch\" \"npm run worklets -- --watch=forever\" \"nx serve\"",
-    "build": "npm run wasm -- --only=prod && npm run worklets -- --minify && nx build && node scripts/analytics/sourcemaps.mjs && nx build site && node scripts/site/merge.mjs && node scripts/site/lastmod.mjs",
+    "build": "npm run wasm -- --only=prod && npm run worklets -- --minify && export NX_PUBLIC_RELEASE=\"$(node scripts/release/resolve.mjs)\" && nx build && node scripts/analytics/sourcemaps.mjs && nx build site && node scripts/site/merge.mjs && node scripts/site/lastmod.mjs",
     "build:perf": "npm run wasm -- --only=perf && npm run worklets -- --minify --define:__PERF__=true --alias:@chisper/wasm=./tmp/wasm-perf --outdir=tmp/worklets-perf && nx build chisper --configuration=perf --skip-nx-cache",
     "wasm": "node scripts/wasm.mjs",
     "dsp:check": "cd dsp && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --quiet && cd .. && node scripts/wasm.mjs --check-sizes",
@@ -19,7 +19,9 @@
     "typecheck": "tsc -p apps/chisper/tsconfig.app.json --noEmit && tsc -p apps/chisper/tsconfig.spec.json --noEmit && tsc -p libs/math/tsconfig.lib.json --noEmit && tsc -p libs/math/tsconfig.spec.json --noEmit && tsc -p libs/preset-schema/tsconfig.lib.json --noEmit && tsc -p libs/preset-schema/tsconfig.spec.json --noEmit && tsc -p libs/rxjs-react/tsconfig.lib.json --noEmit && tsc -p libs/rxjs-react/tsconfig.spec.json --noEmit && tsc -p libs/ui-kit/tsconfig.lib.json --noEmit && tsc -p libs/ui-kit/tsconfig.spec.json --noEmit && tsc -p netlify/tsconfig.json --noEmit && tsc -p netlify/tsconfig.spec.json --noEmit && astro sync --root apps/site && tsc -p apps/site/tsconfig.spec.json --noEmit && astro check --root apps/site",
     "knip": "knip",
     "certs": "node scripts/certs.mjs",
-    "precheck": "npm run prettier:check && npm run typecheck && npm run lint && npm run knip && npm run dsp:check && npm run test:all && npm run test:scripts && nx run site:verify"
+    "commitlint": "commitlint --from origin/main --to HEAD --verbose",
+    "prepare": "node scripts/git-hooks/install.mjs",
+    "precheck": "npm run commitlint && npm run prettier:check && npm run typecheck && npm run lint && npm run knip && npm run dsp:check && npm run test:all && npm run test:scripts && nx run site:verify"
   },
   "private": true,
   "dependencies": {
@@ -60,6 +62,8 @@
     "@babel/core": "^7.14.5",
     "@babel/plugin-transform-exponentiation-operator": "^7.29.7",
     "@babel/plugin-transform-modules-commonjs": "^7.29.7",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@netlify/functions": "^6.0.3",
     "@nx/eslint": "24.0.3",
     "@nx/eslint-plugin": "24.0.3",
@@ -69,6 +73,8 @@
     "@nx/webpack": "24.0.3",
     "@nx/workspace": "24.0.3",
     "@pmmmwh/react-refresh-webpack-plugin": "^0.6.3",
+    "@semantic-release/commit-analyzer": "^13.0.1",
+    "@semantic-release/release-notes-generator": "^14.1.1",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
@@ -86,6 +92,7 @@
     "babel-plugin-styled-components": "^2.4.0",
     "binaryen": "132.0.0",
     "concurrently": "^10.0.6",
+    "conventional-changelog-conventionalcommits": "^9.3.1",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.8",
@@ -105,6 +112,7 @@
     "prettier": "^3.9.10",
     "prettier-plugin-astro": "^1.1.2",
     "react-refresh": "^0.19.0",
+    "semantic-release": "^25.0.9",
     "standardized-audio-context-mock": "^10.0.1",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",

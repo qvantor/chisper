@@ -28,6 +28,13 @@ Deployed to Netlify at chisper.qvantor.org (`waveform.qvantor.org` is an old ali
 - styled-components 6 (`import { styled }`): style props must be transient (`$size`), others reach the DOM.
 - antd 6, react-query 5, zod 4: an object default is `.prefault`, not `.default` (that would change preset hashes;
   `preset-hash-goldens.spec.ts` holds them).
+- Commits: Conventional Commits, `type(scope): Subject` (`commitlint.config.mjs`: the types of config-conventional,
+  `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert`; a scope optional, in
+  lower case: `warp`, `fx`, `presets`, `track`…; a capital allowed; the header ≤ 100). A hook checks it (a commit-msg in
+  `.git/hooks`, the hooks of every worktree, beside those of Git LFS: `scripts/git-hooks/install.mjs`, run by `prepare`
+  at an `npm ci`; no `core.hooksPath`: the worktrees share the config, a branch without its folder ran no hook, Git LFS
+  neither; a worktree without `commitlint.config.mjs` or its `npm ci` commits unchecked), the job `commits` of CI on a
+  pull request (the required check of main). The version of a release is worked out of them (below, Releases).
 - Not upgraded on purpose: TypeScript 7 (no JS API for typescript-eslint/ts-jest/Nx), ESLint 10, Babel 8,
   `@types/node` 26 (Node 24 of `.nvmrc`), webpack-dev-server 6.
 
@@ -38,7 +45,8 @@ Dev and build:
 - `npm start` — `netlify dev --filter chisper` (functions, :8888) + Nx dev server (:4200, proxies `/.netlify/*`,
   `/api/*` and `/files/*`). Needs `npm run certs` once (mkcert into `.certs/`; `mkcert -install` trusts the CA).
 - `npm run client:start` — frontend only (lists of tables/noises and presets fail).
-- `npm run build` — production build into `dist/apps/chisper` (wasm, minified worklets, the source maps of the
+- `npm run build` — production build into `dist/apps/chisper` (wasm, minified worklets, the release of the build:
+  in Netlify's production the version of the tag of its commit, `scripts/release/resolve.mjs`; the source maps of the
   bundles to PostHog in Netlify's production and removed everywhere: `scripts/analytics/sourcemaps.mjs`, then the
   site merged in and the lastmods of the sitemap dated against the live site: needs the network).
 - `npm run build:perf` — build with the test hook `window.__chisperPerf` into `dist/apps/chisper-perf`.
@@ -58,7 +66,8 @@ Checks:
 - `UPDATE_GOLDENS=1 npx nx test chisper <module>-goldens.spec.ts` — re-record golden hashes
   (`dsp/goldens/<module>.json`). A change of sound is always an explicit golden update.
 - `npx nx lint <project>`, `npm run typecheck`, `npm run prettier:check` / `prettier:fix`, `npm run knip`,
-  `npm run test:scripts` (`node --test` over `scripts/**/*.test.mjs`).
+  `npm run test:scripts` (`node --test` over `scripts/**/*.test.mjs`), `npm run commitlint` (the commits of the
+  branch from `origin/main`).
 - `npm run dsp:check` — `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test`, size budgets.
 - `npm run precheck` — everything CI (`.github/workflows/ci.yml`) runs. `nightly.yml` runs fuzzers × 250
   (`FUZZ_SCALE`) in 8 jobs, each the seeds of its shard (`FUZZ_SHARD=k/n`, `fuzzSeeds` of `test-utils/parity.ts`:
@@ -92,8 +101,8 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   `tmp/noises/`. `upload.mjs` writes to the production bucket: dry run unless `--apply`, only when the user asks.
 
 Env vars: `.env.example` (R2 buckets of tables and noises, `DATABASE_URL`, Turnstile, score thresholds, the
-analytics: `NX_PUBLIC_ANALYTICS_KEY`, `NX_PUBLIC_RELEASE` from `COMMIT_REF` by `webpack.config.js`, the secrets of the
-source maps `POSTHOG_CLI_API_KEY`/`POSTHOG_CLI_PROJECT_ID`). The client gets only `NX_PUBLIC_*` vars (inlined at build
+analytics: `NX_PUBLIC_ANALYTICS_KEY`, `NX_PUBLIC_RELEASE`: in production the version of the tag of the commit, else
+from `COMMIT_REF` by `webpack.config.js`, the secrets of the source maps `POSTHOG_CLI_API_KEY`/`POSTHOG_CLI_PROJECT_ID`). The client gets only `NX_PUBLIC_*` vars (inlined at build
 time).
 
 ## Rules that are easy to break
@@ -161,6 +170,18 @@ time).
   the referrer its domain). Main thread only: a worklet module or a worker never imports it (a node tells what
   failed in its report: `EngineFaultReport`). Off without its key, in the perf build and the specs, out of
   production, on `*.netlify.app` and localhost.
+- **Releases** (`release.config.mjs`, `.github/workflows/release.yml`): every push to main runs semantic-release:
+  the version out of the commits since the last tag `v*` (a `feat` a minor, any other type a patch; in 0.x a breaking
+  change, `!` or `BREAKING CHANGE`, a minor too: 1.0.0 only on purpose; a merge with no commit of the format none),
+  the tag `v<version>` on the commit pushed (the merge commit) and its GitHub Release with the notes (a section of
+  every type). No commit of a bot: `version` of `package.json` stays 0.0.0. CI is not waited for: the production
+  build of Netlify finds the tag of its commit (`scripts/release/resolve.mjs`: `git ls-remote` of GitHub, its clone
+  has no new tag, every 10 s up to 3 min, then the sha and a warning) and exports it as `NX_PUBLIC_RELEASE`: the
+  version in Settings (`common/services/release.ts`, its link to the release; a sha to its commit, `dev` locally) and
+  the release of PostHog (its events, its source maps). A tag is never moved nor deleted by hand: a release counts
+  from the last one, a build finds its own by its commit. A pull request merges with a merge commit only: rebase
+  merges are off (one tag for the N commits), squash merges too (the commit takes the title of the pull request,
+  which commitlint does not check).
 - **Netlify**: function specs live in `netlify/tests/`, never in `netlify/functions/` (every file there is
   deployed). Functions import `libs/preset-schema` by relative path (esbuild doesn't know the tsconfig aliases).
   Netlify doesn't typecheck functions: `npm run typecheck` does. `GET /api/presets/:id` is kept a day (and a minute

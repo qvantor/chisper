@@ -5,6 +5,7 @@ import { styled } from 'styled-components';
 import { PanelButton, text10, text12, textBold12, theme } from '@chisper/ui-kit';
 import toast from 'react-hot-toast';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
+import { RELEASE, releaseLink } from '../../common/services/release';
 import {
   Choice,
   ChoiceKeys,
@@ -79,6 +80,43 @@ const CountValue = styled.span`
     color: ${colors.red};
   }
 `;
+
+// the version of the synth under the link to the manual: on the right that of its GitHub Release (what changed in
+// it), in a preview the sha of its commit, dev in a local build
+const Version = styled.div`
+  ${text12};
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: ${colors.primaryHighContrast};
+`;
+
+const VersionValue = styled.a`
+  margin-left: auto;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+
+  &[href]:hover {
+    color: ${colors.secondAccent};
+  }
+`;
+
+const VersionLine = () => {
+  const href = releaseLink(RELEASE);
+  return (
+    <Version>
+      Version
+      {href ? (
+        <VersionValue href={href} target='_blank' rel='noopener noreferrer'>
+          {RELEASE}
+        </VersionValue>
+      ) : (
+        <VersionValue as='span'>{RELEASE ?? 'dev'}</VersionValue>
+      )}
+    </Version>
+  );
+};
 
 // a square key of the icon alone, as ◀ ▶ of the presets above it
 const GearButton = styled(PanelButton)`
@@ -217,6 +255,7 @@ export const SettingsButton = () => {
           </PopoverGroup>
           <PopoverGroup>
             <ManualLink />
+            <VersionLine />
           </PopoverGroup>
         </>
       }

@@ -59,7 +59,8 @@
     "@babel/plugin-transform-exponentiation-operator",
     "@babel/plugin-transform-modules-commonjs",
     "react-refresh",
-    "@pmmmwh/react-refresh-webpack-plugin"
+    "@pmmmwh/react-refresh-webpack-plugin",
+    "conventional-changelog-conventionalcommits"
   ],
   "ignoreBinaries": ["mkcert", "caffeinate", "notifyutil", "swiftc", "afconvert", "afinfo"],
   "ignoreUnresolved": ["^[\\w.-]+=apps/chisper/src/.+\\.(worklet|worker)\\.ts$"],
