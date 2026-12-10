@@ -1455,6 +1455,50 @@ describe('track', () => {
       expect(model.$id.value).toBe('c2');
     });
 
+    it('kept over a free track (the browser closed) it plays on as the clip of the track: its Stop stops it', async () => {
+      const { actions, model, sent, play } = await setup();
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.playAudition();
+      await play(0.02);
+      expect(sent).toEqual(['on C4 @0.05']);
+
+      actions.keepAudition();
+      expect(model.$auditioning.value).toBe(false);
+      expect(model.$playing.value).toBe(true);
+      expect(model.$clip.value).toEqual(riff);
+      expect(model.$id.value).toBe('c1');
+      expect(window.location.search).toBe('?clip=c1');
+      // the loop goes on: its note again a bar (100 BPM) later
+      await play(2.5);
+      expect(sent.filter((event) => event.startsWith('on C4'))).toHaveLength(2);
+
+      // nothing comes back
+      actions.stop();
+      expect(model.$playing.value).toBe(false);
+      expect(model.$clip.value).toEqual(riff);
+      expect(model.$id.value).toBe('c1');
+    });
+
+    it('kept over a clip of the user it ends as Stop ends it: the clip of the user is back, stopped', async () => {
+      const { actions, model, transportModel, play } = await withMine();
+      const before = model.$clip.value;
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.playAudition();
+      await play(0.02);
+      actions.keepAudition();
+      expect(model.$auditioning.value).toBe(false);
+      expect(model.$playing.value).toBe(false);
+      expect(model.$clip.value).toBe(before);
+      expect(model.$id.value).toBe('c0');
+      expect(transportModel.$bpm.value).toBe(90);
+      expect(window.location.search).toBe('?clip=c0');
+      actions.undo();
+      expect(model.$clip.value.notes).toEqual(mine.notes);
+      // none heard: nothing
+      actions.keepAudition();
+      expect(model.$clip.value.notes).toEqual(mine.notes);
+    });
+
     it('a free track opens each clip heard after another in the url too: the last one stays, a reload has it', async () => {
       const { actions, model } = await setup();
       actions.auditionClip(ofPreset('c1', riff));
@@ -1532,6 +1576,108 @@ describe('track', () => {
       transportActions.setSource('midi');
       expect(model.$auditioning.value).toBe(false);
       expect(model.$clip.value).toBe(before);
+    });
+
+    describe('taken by hand (a click on it in the browser)', () => {
+      // the notes of the clip of the user as withMine changed them
+      const edited = [note(0, 2, 64), note(2, 1, 67)];
+
+      it('heard over a free track it plays on as the clip of the track, in the url: nothing comes back', async () => {
+        const { actions, model, sent, play } = await setup();
+        actions.auditionClip(ofPreset('c1', riff));
+        actions.playAudition();
+        await play(0.02);
+        expect(actions.takeClip(ofPreset('c1', riff))).toBe(true);
+        expect(model.$auditioning.value).toBe(false);
+        expect(model.$playing.value).toBe(true);
+        expect(model.$id.value).toBe('c1');
+        expect(window.location.search).toBe('?clip=c1');
+        await play(2.5);
+        expect(sent.filter((event) => event.startsWith('on C4'))).toHaveLength(2);
+        actions.stop();
+        expect(model.$clip.value).toEqual(riff);
+      });
+
+      it('heard over a clip of the user it takes its place for good, playing on: Undo gives its notes back', async () => {
+        const { actions, model, transportModel, play } = await withMine();
+        actions.auditionClip(ofPreset('c1', riff));
+        actions.playAudition();
+        await play(0.02);
+        expect(actions.takeClip(ofPreset('c1', riff))).toBe(true);
+        expect(model.$auditioning.value).toBe(false);
+        expect(model.$playing.value).toBe(true);
+        expect(model.$clip.value).toEqual(riff);
+        expect(model.$id.value).toBe('c1');
+        expect(transportModel.$bpm.value).toBe(100);
+        expect(window.location.search).toBe('?clip=c1');
+        // (the user's now: a preset opened after it doesn't take its place, nor its undo)
+        actions.openPresetClip(ofPreset('c2', bass));
+        expect(model.$id.value).toBe('c1');
+        await wait(250);
+        expect(JSON.parse(sessionStorage.getItem('trackState') ?? 'null')).toMatchObject({ id: 'c1' });
+
+        actions.stop();
+        expect(model.$clip.value).toEqual(riff);
+        actions.undo();
+        expect(model.$clip.value.notes).toEqual(edited);
+        actions.undo();
+        expect(model.$clip.value.notes).toEqual(mine.notes);
+      });
+
+      it('not heard over a clip of the user it opens in its place, the track playing on: Undo gives its notes back', async () => {
+        const { actions, model, transportModel, play } = await withMine();
+        actions.play();
+        await play(0.02);
+        expect(actions.takeClip(ofPreset('c1', riff))).toBe(true);
+        expect(model.$clip.value).toEqual(riff);
+        expect(model.$id.value).toBe('c1');
+        expect(window.location.search).toBe('?clip=c1');
+        expect(transportModel.$bpm.value).toBe(100);
+        expect(model.$playing.value).toBe(true);
+        actions.openPresetClip(ofPreset('c2', bass));
+        expect(model.$id.value).toBe('c1');
+        actions.undo();
+        expect(model.$clip.value.notes).toEqual(edited);
+      });
+
+      it('not heard over a free track it opens as a preset opens it, stopped: the next preset takes its place', async () => {
+        const { actions, model } = await setup();
+        expect(actions.takeClip(ofPreset('c1', riff))).toBe(true);
+        expect(model.$clip.value).toEqual(riff);
+        expect(model.$playing.value).toBe(false);
+        expect(window.location.search).toBe('?clip=c1');
+        actions.openPresetClip(ofPreset('c2', bass));
+        expect(model.$id.value).toBe('c2');
+      });
+
+      it('the clip of the track already stays as it is, its edits too', async () => {
+        const { actions, model } = await setup();
+        actions.openPresetClip(ofPreset('c1', riff));
+        actions.setNotes([note(0, 1, 70)]);
+        const before = model.$clip.value;
+        expect(actions.takeClip(ofPreset('c1', riff))).toBe(true);
+        expect(model.$clip.value).toBe(before);
+      });
+
+      it('another clip heard: the clip of the user back first, then the one taken in its place', async () => {
+        const { actions, model } = await withMine();
+        actions.auditionClip(ofPreset('c1', riff));
+        expect(actions.takeClip(ofPreset('c2', bass))).toBe(true);
+        expect(model.$auditioning.value).toBe(false);
+        expect(model.$clip.value).toEqual(bass);
+        expect(model.$id.value).toBe('c2');
+        actions.undo();
+        expect(model.$clip.value.notes).toEqual(edited);
+      });
+
+      it('is refused while REC records', async () => {
+        const { actions, model } = await withMine();
+        const before = model.$clip.value;
+        actions.record();
+        expect(actions.takeClip(ofPreset('c1', riff))).toBe(false);
+        expect(model.$clip.value).toBe(before);
+        expect(model.$id.value).toBe('c0');
+      });
     });
   });
 

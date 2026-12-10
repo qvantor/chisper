@@ -826,29 +826,52 @@ an oscillator) are read, never written.
   AI of `clip_id`/`ai_generated`; `PRESET_FEATURES` is the order of the icons of a row), `factory` (the presets of
   the synth: cleanup keeps them) and `ai_generated` — the last two set by `scripts/presets/flags.mjs` alone (the API
   can't: new ported presets are saved without a prefix, then `flags.mjs --ai=<ids file> --apply`). Save takes the info
-  (an existing sound keeps its own), PUT `/:id/info` changes it alone with the edit token (Edit info: a pencil of a
-  row of an own preset); `/top` the popular presets of a start and of ◀ ▶ without a list (no filter); the browser is
+  (an existing sound keeps its own), PUT `/:id/info` changes it alone with the edit token (EDIT INFO of the card of
+  an own preset); `/top` the popular presets of a start and of ◀ ▶ without a list (no filter); the browser is
   one list, `GET /api/presets` by `popular` (its default: the featured presets, then the score, one saved since the
   scores were counted the share of its kind as they were, `kind_shares`; of equal scores a clip first, then the newer; its
   cursor key the three of them, a next page after the preset of the cursor where it is now: a recount moves the
-  unheard presets all at once; the browser shows a preset given again once), `new` or `name`; `/counts` the presets of each category; `?ids=` a
-  list of the browser (Favorites, Recent, Mine: tabs on the right of the header of the dialog with All,
+  unheard presets all at once; the browser shows a preset given again once), `new` or `name`, its first page with
+  `total` (one count of the filter: the number under the list); `/counts` the presets of each category; `?ids=` a
+  list of the browser (Favorites, Recent, Mine: tabs on the right of the header of the window with All,
   `HeaderTabs`: the tabs of a section in a sunk track; a list in place of every preset, its categories and their
-  counts its own: `countsOf`). The categories are a column left of the list, as the folders of the wavetables (a row
-  over it on a phone), the subcategories of the one chosen under it; the search, the sort and the filters a strip over
-  the list; the keys on the dark of a screen `ScreenKey`. The info of the existing presets: `categorize.mjs` (a sheet
+  counts its own: `countsOf`).
+- The browser is a window over the synth as the piano roll is (`overSynthStyle`; `$browserOpen` of the presets model:
+  one opening closes the other; the name in the header toggles it, × and Esc close it): `usePresetBrowser` is its
+  state and keys whatever its layout, run once by `PresetBrowserProvider` above the switch of the layouts (an iPad
+  turned keeps its tab, search, sort, filters and an Edit info open; `renderWithPresets` has it); on a desktop
+  `PresetWindow` (a column of the categories, their subcategories under the one chosen, and the filters always open;
+  the search and the sort over a table; the card of the selected preset, `PresetCard`; a narrow window, `NARROW_WIDTH`,
+  has it in place of the table from CARD over it, as a phone does); on a phone
+  `PhonePresetBrowser` in place of the screen of the mode (kept under it, hidden: an editor open there stays; the
+  categories in rows, the filters in a sheet with the sort, those on as chips; the player of the selected preset under
+  the list, its card in place of the list; on its side the card beside the list). The MACROS of the card
+  (`preset-macros.tsx`, under the clip: in its frame on a desktop) are the macros of the synth (`MacroKnob`: a turn is a use and takes a macro from
+  its line), those without routes dimmed, all of them while the preset opens (`opening`: the synth has the one
+  before); RESET sets the routed ones to the levels of the preset as opened or saved (`$presetMacros` of the presets
+  model, `macros` of the state of the tab; `setPresetMacros`: no use, no REC, a line that holds one keeps it) and gives
+  those taken back to their lines. The keys on the dark
+  of a screen `ScreenKey`. The info of the existing presets: `categorize.mjs` (a sheet
   to check by hand, then `--apply --csv=`). `matchesPresetFilter` filters as the server does (Favorites, Recent and Mine
   are filtered in the browser).
 - The clip of a row heard (its Play): the preset opens as a click does, the track holds the clip of the user aside
   (`auditionClip`: not in the url nor the tab; a free track opens it as a preset would) and plays the clip once
-  `$switching` of the sound switch is over (`playAudition`); Stop, a click on a row, the list closed, the Stop of the
-  track, REC or a MIDI Clock give it back (`endAudition`) with its undo and tempo, the track stopped. The current
-  preset isn't opened again: its clip is the one it opened with, fetched alone where the model doesn't have it (a
-  reload, a save) (its knobs turned stay). Keys of the open list
-  (`use-browser-keys.ts`, before the page's: the Space of the track skips them): the arrows open the next or the one
-  before of the selected preset (the one opening, else the current one: the lit row), Space plays or stops its clip;
-  without a clip the loop of the track (`play` of the track, as its Space; Space stops what plays). While Play is on
-  (`playMode` of the browser) a step plays the clip of the next one, one without a clip the loop of the track.
+  `$switching` of the sound switch is over (`playAudition`); Stop, a click on a row, ◀ ▶ or Init of the header, the
+  Stop of the track, REC or a MIDI Clock give it back (`endAudition`) with its undo and tempo, the track stopped. The
+  window closed (the piano roll opened too: the clip right of the keys clicked, `setBrowserOpen(false)`) leaves the clip
+  heard to the track (`keepAudition`): a free track keeps it playing as its own clip, a clip of the user aside comes back
+  as `endAudition` puts it (one not playing yet never plays). A click on the notes of the clip of the card takes it
+  into the track (`takeClip` of the presets and of the track: the one heard plays on, one not heard opens as a preset
+  opens it, the transport as it was; over a clip of the user, aside or not, its notes one step of the undo back and
+  the clip taken the user's, no preset takes its place; not while REC records) and opens its editor (`onOpenClip` of
+  the layout: the roll over the synth, the CLIP screen of Synth on a phone). The current preset isn't opened again:
+  its clip is the one it opened with, fetched alone where the model doesn't have it (a reload, a save) (its knobs
+  turned stay). Keys of the open window (`use-browser-keys.ts`, before the
+  page's: the Space of the track skips them): the arrows open the next or the one before of the selected preset (the one
+  opening, else the current one: the lit row, `selectedOf`; ◀ ▶ of the header too), Space plays or stops its clip;
+  without a clip the loop of the track
+  (`play` of the track, as its Space; Space stops what plays). While Play is on (`$browserPlay` of the presets model) a
+  step plays the clip of the next one, one without a clip the loop of the track.
 
 ### Wavetables and noises
 

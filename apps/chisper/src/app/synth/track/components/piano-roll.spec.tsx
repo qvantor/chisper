@@ -1513,4 +1513,19 @@ describe('ClipPreview', () => {
     expect(model.$armed.value).toBe(false);
     expect(screen.getByText('4 bars · 1 note')).toBeTruthy();
   });
+
+  it('opens the roll while the clip of a preset is heard (the browser of the presets closes for it)', async () => {
+    const mine: ClipNote = [0, SIXTEENTH, 60, 100];
+    const { model, actions } = await setup([mine]);
+    act(() => {
+      actions.auditionClip({
+        id: 'c1',
+        clip: { bpm: 100, length: CLIP_BAR, notes: [[0, SIXTEENTH, 64, 100]] },
+      });
+    });
+    const preview = screen.getByRole('button', { name: 'Open the piano roll' });
+    expect(preview.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(preview);
+    expect(model.$rollOpen.value).toBe(true);
+  });
 });

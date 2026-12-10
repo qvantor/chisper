@@ -15,15 +15,21 @@ import toast from 'react-hot-toast';
 import { PrimitiveBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
 import type { LoadShare } from '@chisper/ui-kit';
 import {
+  DataFeature,
+  EMPTY_PRESET_INFO,
+  macroLevels,
+  MACROS,
   normalizePreset,
   presetDataSchema,
   presetHash,
   Preset,
   PresetClip,
   PresetData,
+  PresetFeature,
   PresetInfo,
   presetInfoSchema,
   PresetListItem,
+  sortFeatures,
 } from '@chisper/preset-schema';
 import { applySnapshot, getSnapshot, $snapshotChanges } from '../../app';
 import { readStored, writeStored } from '../../common/services';
@@ -53,14 +59,26 @@ export interface CurrentPreset {
 }
 
 // a preset as the server gives it saved (or opened, by the id of its clip): the clip it opens with (null or missing:
-// none), its info, the edit token of a new one
-interface SavedPreset {
+// none), its info, the edit token of a new one; what its data does as it was saved (an overwrite: its rows change);
+// what the save wrote (missing: not known, a sound saved before keeps its own clip)
+export interface SavedPreset {
   id: string;
   name: string;
   clipId?: string | null;
   info?: PresetInfo;
   editToken?: string;
+  dataFeatures?: DataFeature[];
+  written?: WrittenPreset;
 }
+
+// what a save wrote: the sound and the clip the preset opens with (null: none)
+export interface WrittenPreset {
+  data: PresetData;
+  clip: PresetClip | null;
+}
+
+// a preset as it was opened or written (the time of its creation is of no use here)
+export type OpenedPreset = Omit<Preset, 'createdAt'>;
 
 // the presets this browser keeps a list of: marked with a star (Favorites), opened last (Recent)
 const FAVORITES_KEY = 'presetFavorites';
@@ -83,11 +101,32 @@ export const keepOrder = (shown: string[], ids: string[]) => {
   return added.length === 0 && kept.length === shown.length ? shown : [...added, ...kept];
 };
 
-// the rows of a list with the info of `id` (the same list without it)
+// the rows of a list with the row of `id` changed (the same list without it)
+export const withRow = <T extends PresetListItem>(items: T[], id: string, change: (item: T) => T): T[] =>
+  items.some((item) => item.id === id) ? items.map((item) => (item.id === id ? change(item) : item)) : items;
+
+// the rows of a list with the info of `id`
 export const withInfo = <T extends PresetListItem>(items: T[], id: string, info: PresetInfo): T[] =>
-  items.some((item) => item.id === id)
-    ? items.map((item) => (item.id === id ? { ...item, ...info } : item))
-    : items;
+  withRow(items, id, (item) => ({ ...item, ...info }));
+
+// what a preset overwritten does: AI as it was, its clip and what its data does as saved
+export const savedFeatures = (
+  before: readonly PresetFeature[],
+  { clipId, dataFeatures = [] }: SavedPreset
+): PresetFeature[] =>
+  sortFeatures([
+    ...before.filter((feature) => feature === 'ai'),
+    ...(clipId ? ['clip' as const] : []),
+    ...dataFeatures,
+  ]);
+
+// a row of a preset overwritten: its name, its info (missing: as it was) and what it does as saved
+export const savedRow = <T extends PresetListItem>(item: T, saved: SavedPreset): T => ({
+  ...item,
+  name: saved.name,
+  ...saved.info,
+  features: savedFeatures(item.features, saved),
+});
 
 // the index a step goes to from `index` in a list of `length` (-1: not in it, on from the first, back from the
 // last), around its ends (◀ ▶) or stopped at them (the arrows of the browser)
@@ -95,6 +134,21 @@ export const stepIndex = (length: number, index: number, direction: 1 | -1, wrap
   if (index === -1) return direction === 1 ? 0 : length - 1;
   return wrap ? (index + direction + length) % length : Math.min(Math.max(index + direction, 0), length - 1);
 };
+
+// a preset as a save wrote it; of the one known before it (the same preset: an overwrite) whether it is a factory one
+// and AI, none of a new one
+const writtenPreset = (
+  saved: SavedPreset & { written: WrittenPreset },
+  before: OpenedPreset | null
+): OpenedPreset => ({
+  id: saved.id,
+  name: saved.name,
+  data: saved.written.data,
+  clip: saved.written.clip,
+  info: saved.info ?? before?.info ?? EMPTY_PRESET_INFO,
+  factory: before?.factory ?? false,
+  features: savedFeatures(before?.features ?? [], { ...saved, clipId: saved.written.clip?.id ?? null }),
+});
 
 // the current preset of one the server gave (its other fields left out)
 const currentOf = ({ id, name, clipId }: SavedPreset, auto = false): CurrentPreset => ({
@@ -111,6 +165,11 @@ export interface OpeningPreset {
   name: string | null;
   requested: boolean;
 }
+
+// the selected preset (lit in the list of the browser, shown by its card; where ◀ ▶ step from): the one being opened
+// (none while Init opens), else the current one
+export const selectedOf = (opening: OpeningPreset | null, current: CurrentPreset | null) =>
+  opening ? (opening.id ?? undefined) : current?.id;
 
 // the name of the sound without a preset
 export const INIT_NAME = 'Init';
@@ -160,6 +219,8 @@ interface TabState {
   data: PresetData;
   // the info of the current preset (missing: not known)
   info?: PresetInfo;
+  // the levels of the macros of the current preset as it was opened or saved (missing: not known, a state of before)
+  macros?: number[];
 }
 
 const isCurrentPreset = (value: unknown): value is CurrentPreset => {
@@ -172,13 +233,22 @@ const isCurrentPreset = (value: unknown): value is CurrentPreset => {
   );
 };
 
+// a level of each macro, within 0..1
+const isMacroLevels = (value: unknown): value is number[] =>
+  Array.isArray(value) &&
+  value.length === MACROS.length &&
+  value.every((level) => typeof level === 'number' && level >= 0 && level <= 1);
+
 // params out of the schema drop the state, those of another version of the app get its defaults (`restore`)
 const isTabState = (value: unknown): value is TabState => {
-  const { current, loadedHash, data, info } = (value ?? {}) as Partial<Record<keyof TabState, unknown>>;
+  const { current, loadedHash, data, info, macros } = (value ?? {}) as Partial<
+    Record<keyof TabState, unknown>
+  >;
   return (
     (current === null || isCurrentPreset(current)) &&
     (loadedHash === null || typeof loadedHash === 'string') &&
     (info === undefined || presetInfoSchema.safeParse(info).success) &&
+    (macros === undefined || isMacroLevels(macros)) &&
     presetDataSchema.safeParse(data).success
   );
 };
@@ -186,15 +256,25 @@ const isTabState = (value: unknown): value is TabState => {
 interface Dependencies {
   // a preset switch silences the synth until the next preset can play
   soundSwitch: SoundSwitchModule;
-  // the track opens the clip of a preset with its sound (or plays it, heard from the list)
+  // the track opens the clip of a preset with its sound (or plays it, heard from the list); its roll and the browser
+  // are over the synth one at a time
   track: TrackModule;
 }
 
 export const presets = ({
   soundSwitch: [{ $progress: $switchProgress, $switching }, { switchSound }],
   track: [
-    { $auditioning: $trackAuditioning },
-    { openPresetClip, auditionClip, playAudition, holdAudition, endAudition },
+    { $auditioning: $trackAuditioning, $rollOpen, $stops: $trackStops },
+    {
+      openPresetClip,
+      auditionClip,
+      playAudition,
+      holdAudition,
+      endAudition,
+      keepAudition,
+      takeClip: takeTrackClip,
+      setRollOpen,
+    },
   ],
 }: Dependencies) =>
   rxModel(() => {
@@ -209,6 +289,9 @@ export const presets = ({
     // the preset whose clip is heard from the list (its Play: null, none), from the click to Stop
     const $auditioning = new BehaviorSubject<string | null>(null);
     const $loadedHash = new BehaviorSubject<string | null>(null);
+    // the levels of the macros of the current preset as it was opened or saved (RESET of the card of the browser: back
+    // to them); null: Init, or not known (the state of the tab of a version before them)
+    const $presetMacros = new BehaviorSubject<number[] | null>(null);
     const $dirty = new PrimitiveBS<boolean>(false); // params were changed after the preset was loaded
     const $list = new BehaviorSubject<PresetListItem[]>([]); // list for ◀ ▶ (popular or the last search)
     // popular presets, loaded once on start: one opened by a start without a link, ◀ ▶ without a list; null until
@@ -223,6 +306,18 @@ export const presets = ({
     // on start the popular presets are requested, none picked yet (it shows in the progress only: the name stays);
     // over once an opening starts: the start opens nothing after it
     const $popularRequest = new PrimitiveBS<boolean>(false);
+    // the preset the server gave last as it was opened (its clip, what it is: the card of the browser shows it as
+    // soon as it is answered), or as a save wrote it (the answer of the server is the one of before until the CDN
+    // purges it, after the save has answered); null after a save of what is not known (a sound saved before keeps
+    // its own clip) and on a reload
+    const $opened = new BehaviorSubject<OpenedPreset | null>(null);
+    // the browser of the presets, a window over the synth (the piano roll closes it, and it the roll)
+    const $browserOpen = new PrimitiveBS<boolean>(false);
+    // Play of the browser on (its key, Space): a step of its arrows plays the clip of the next preset, one without a
+    // clip the loop of the track (none: it opens silent, Play stays on); off by Space, Stop, a click on a row, the
+    // browser closed, ◀ ▶ and Init of the header, the track unable to play a clip (REC, MIDI Clock), the Stop of the
+    // track and the clip heard ended by it
+    const $browserPlay = new PrimitiveBS<boolean>(false);
     return {
       $current,
       $currentInfo,
@@ -231,6 +326,7 @@ export const presets = ({
       $mine,
       $auditioning,
       $loadedHash,
+      $presetMacros,
       $dirty,
       $list,
       $top,
@@ -238,6 +334,9 @@ export const presets = ({
       $openingFailed,
       $loadProgress,
       $popularRequest,
+      $opened,
+      $browserOpen,
+      $browserPlay,
     };
   })
     .actions((model) => {
@@ -249,19 +348,29 @@ export const presets = ({
         $mine,
         $auditioning,
         $loadedHash,
+        $presetMacros,
         $dirty,
         $list,
         $top,
         $opening,
         $openingFailed,
         $popularRequest,
+        $opened,
+        $browserOpen,
+        $browserPlay,
       } = model;
-      // the current preset (null: Init) with the hash of its params, clean and in the url unless auto; its info
-      // (missing: not known)
-      const setCurrent = (current: CurrentPreset | null, hash: string | null, info?: PresetInfo) => {
+      // the current preset (null: Init) with the hash of its params and the levels of its macros, clean and in the url
+      // unless auto; its info (missing: not known)
+      const setCurrent = (
+        current: CurrentPreset | null,
+        hash: string | null,
+        macros: number[] | null,
+        info?: PresetInfo
+      ) => {
         $current.next(current);
         $currentInfo.next(current && info ? info : null);
         $loadedHash.next(hash);
+        $presetMacros.next(current && macros);
         $dirty.next(false);
         const id = chosenId(current);
         if (id !== null) setUrlPresetId(id);
@@ -293,9 +402,9 @@ export const presets = ({
       };
 
       // the state the tab had before a reload, edits included
-      const restore = ({ current, loadedHash, data, info }: TabState) => {
+      const restore = ({ current, loadedHash, data, info, macros }: TabState) => {
         applySnapshot(normalizePreset(data));
-        setCurrent(current, loadedHash, info);
+        setCurrent(current, loadedHash, macros ?? null, info);
         $dirty.next(isDirty(loadedHash));
         if (current && !current.auto) markOpened(current.id);
       };
@@ -355,12 +464,12 @@ export const presets = ({
         if (clip && auditionClip(clip)) startAudition(request);
         else failAudition(request);
       };
-      // the preset opened last and the clip it opened with (null: none, or not known: a reload, a save)
-      let openedWith: { id: string; clip: PresetClip | null } | null = null;
       // the clip of the current preset heard as it sounds: the one it opened with, else its request for the clip alone
+      // (not known: a reload, a save)
       const hearClip = async (id: string, request: number) => {
         try {
-          const clip = openedWith?.id === id ? openedWith.clip : (await getPreset(id)).clip;
+          const opened = $opened.value;
+          const clip = opened?.id === id ? opened.clip : (await getPreset(id)).clip;
           if (request === auditionRequest) hearPresetClip(clip, request);
         } catch (e) {
           if (request === auditionRequest) loadFailed(e);
@@ -382,6 +491,7 @@ export const presets = ({
           throw e;
         }
         const { clip } = preset;
+        $opened.next(preset);
         setOpening(token, { id: preset.id, name: preset.name, requested: false });
         switchSound(() => {
           try {
@@ -395,8 +505,14 @@ export const presets = ({
           }
           if (audition && audition === auditionRequest) hearPresetClip(clip, audition);
           else if (clip) openPresetClip(clip);
-          setCurrent(currentOf({ ...preset, clipId: clip?.id }, auto), presetHash(data), preset.info);
-          openedWith = { id: preset.id, clip };
+          // (its info as Edit info changed it while it opened: `setInfo`)
+          const info = $opened.value?.id === preset.id ? $opened.value.info : preset.info;
+          setCurrent(
+            currentOf({ ...preset, clipId: clip?.id }, auto),
+            presetHash(data),
+            macroLevels(data),
+            info
+          );
           if (!auto) addRecent(preset.id);
           setOpening(token, null);
           markOpened(preset.id);
@@ -445,6 +561,31 @@ export const presets = ({
         return topRequest;
       };
 
+      const stopAudition = () => {
+        if ($auditioning.value === null) return;
+        cancelAudition();
+        endAudition();
+      };
+      // Play of the browser off, a clip heard from it stopped: a preset opened by the header (◀ ▶, Init)
+      const endBrowserPlay = () => {
+        $browserPlay.next(false);
+        stopAudition();
+      };
+      // the browser closed (by itself, or for the piano roll: a click on the clip right of the keys), its Play off: a
+      // clip heard from it plays on as the clip of the track where the track was free, else the clip of the user is
+      // back, the track stopped (one still to come isn't heard)
+      const setBrowserOpen = (open: boolean) => {
+        if (open) setRollOpen(false);
+        else {
+          $browserPlay.next(false);
+          if ($auditioning.value !== null) {
+            cancelAudition();
+            keepAudition();
+          }
+        }
+        $browserOpen.next(open);
+      };
+
       const step = async (direction: 1 | -1) => {
         // without a list (Init, a preset from the link) ◀ ▶ walk the popular presets
         if ($list.value.length === 0) {
@@ -457,8 +598,11 @@ export const presets = ({
         if (list.length === 0) return;
         // (a step taken: ◀ ▶ opened a preset of the list)
         featureUsed('preset', 'open');
-        // not in the list: ▶ starts from the first (most popular), ◀ from the last
-        const index = list.findIndex(({ id }) => id === $current.value?.id);
+        endBrowserPlay();
+        // from the selected preset (a row of the browser clicked opens while its sound is still to come); not in the
+        // list: ▶ starts from the first (most popular), ◀ from the last
+        const selected = selectedOf($opening.value, $current.value);
+        const index = list.findIndex(({ id }) => id === selected);
         await loadById(list[stepIndex(list.length, index, direction, true)].id);
       };
 
@@ -493,21 +637,29 @@ export const presets = ({
         next: () => step(1),
         prev: () => step(-1),
         setList: (list: PresetListItem[]) => $list.next(list),
-        // the saved preset becomes current, current params are its params; a new one is of Mine (its edit token kept)
+        // the saved preset becomes current, current params are its params, it is as the save wrote it (the card of the
+        // browser, the clip heard); a new one is of Mine (its edit token kept); one overwritten (what its data does
+        // told) in the popular presets as saved
         setSaved: (preset: SavedPreset) => {
           featureUsed('preset', 'save');
           if (preset.editToken) {
             setEditToken(preset.id, preset.editToken);
             $mine.next(toFront($mine.value, preset.id));
           }
-          setCurrent(currentOf(preset), currentHash(), preset.info);
-          openedWith = null;
+          const before = $opened.value?.id === preset.id ? $opened.value : null;
+          setCurrent(currentOf(preset), currentHash(), macroLevels(getSnapshot()), preset.info);
+          const { written } = preset;
+          $opened.next(written ? writtenPreset({ ...preset, written }, before) : null);
           addRecent(preset.id);
+          if (preset.dataFeatures && $top.value)
+            $top.next(withRow($top.value, preset.id, (item) => savedRow(item, preset)));
         },
-        // Edit info of an own preset: the current one and the popular presets know it (the lists of the browser
-        // its queries: InfoDialog)
+        // Edit info of an own preset: the current one, the one opening (it becomes current with it) and the popular
+        // presets know it (the lists of the browser its queries: InfoDialog)
         setInfo: (id: string, info: PresetInfo) => {
           if ($current.value?.id === id) $currentInfo.next(info);
+          const opened = $opened.value;
+          if (opened?.id === id) $opened.next({ ...opened, info });
           if ($top.value) $top.next(withInfo($top.value, id, info));
         },
         // a star of a row: in Favorites (the last first) or out of it
@@ -530,21 +682,33 @@ export const presets = ({
           if ($current.value?.id === id && $opening.value === null) return hearClip(id, request);
           return loadById(id, { audition: request });
         },
-        // Stop (a row clicked, the list closed): the clip of the track is back, the track stopped; the preset stays.
-        // None heard: nothing
-        stopAudition: () => {
-          if ($auditioning.value === null) return;
+        // Stop (a row clicked): the clip of the track is back, the track stopped; the preset stays. None heard: nothing
+        stopAudition,
+        // a click on the clip of a preset in the browser (its card): the clip of the track, for its editor (false: not
+        // now, REC records or a clip of a link loads); the one heard plays on (not heard yet: it doesn't start), Play of
+        // the browser off
+        takeClip: (saved: PresetClip) => {
+          if (!takeTrackClip(saved)) return false;
+          featureUsed('preset', 'take_clip');
           cancelAudition();
-          endAudition();
+          $browserPlay.next(false);
+          return true;
         },
+        // the browser over the synth in place of the piano roll; closed, its Play goes off, a clip heard from it plays
+        // on where the track was free, else stops
+        setBrowserOpen,
+        // Play of the browser on (Space, the Play of a clip) or off
+        setBrowserPlay: (on: boolean) => $browserPlay.next(on),
+        toggleBrowser: () => setBrowserOpen(!$browserOpen.value),
         // back to Init: the default sound without a preset
         reset: () => {
+          endBrowserPlay();
           lastRequest++; // a preset still loading is not applied over Init
           const token = startOpening({ id: null, name: INIT_NAME, requested: false });
           switchSound(() => {
             try {
               applySnapshot(normalizePreset({}));
-              setCurrent(null, null);
+              setCurrent(null, null, null);
             } finally {
               setOpening(token, null);
             }
@@ -553,13 +717,20 @@ export const presets = ({
       };
     })
     .subscriptions((model, { restore, loadById, loadTop, openPopular }) => {
-      const { $current, $currentInfo, $loadedHash, $dirty, $favorites, $recent } = model;
+      const { $current, $currentInfo, $loadedHash, $presetMacros, $dirty, $favorites, $recent } = model;
       // a clean preset opens from the url by itself, a start without one opens a popular preset instead of Init
       const saveTabState = (data = getSnapshot(), hash = hashOf(data)) => {
         const current = $current.value;
         const kept = current ? current.auto || hash !== $loadedHash.value : hash !== INIT_HASH;
         const info = $currentInfo.value;
-        const state = { current, loadedHash: $loadedHash.value, data, ...(info && { info }) };
+        const macros = $presetMacros.value;
+        const state = {
+          current,
+          loadedHash: $loadedHash.value,
+          data,
+          ...(info && { info }),
+          ...(macros && { macros }),
+        };
         writeStored('sessionStorage', TAB_STATE_KEY, kept ? state : null);
       };
       return [
@@ -607,11 +778,22 @@ export const presets = ({
         )
         .subscribe($loadProgress)
     )
-    // the track ended the clip heard (its Stop, REC, a MIDI Clock): no Play of a row is on
-    .subscriptions(({ $auditioning }) =>
+    // the track ended the clip heard (its Stop, REC, a MIDI Clock): no Play of a row is on, the browser's Play off;
+    // so the Stop of the track off a loop the browser played (the window doesn't cover the clip right of the keys):
+    // the arrows open alone
+    .subscriptions(({ $auditioning, $browserPlay }) => [
       $trackAuditioning
         .pipe(filter((auditioning) => !auditioning && $auditioning.value !== null))
-        .subscribe(() => $auditioning.next(null))
+        .subscribe(() => {
+          $auditioning.next(null);
+          $browserPlay.next(false);
+        }),
+      $trackStops.subscribe(() => $browserPlay.next(false)),
+    ])
+    // the piano roll opened (its preview, Automate in clip): the browser closes (the roll shows the clip heard, which
+    // plays on, where the track was free, else the clip of the user)
+    .subscriptions(({ $browserOpen }, { setBrowserOpen }) =>
+      $rollOpen.pipe(filter((open) => open && $browserOpen.value)).subscribe(() => setBrowserOpen(false))
     );
 
 export const {

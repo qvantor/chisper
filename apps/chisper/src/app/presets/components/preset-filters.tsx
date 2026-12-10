@@ -3,38 +3,28 @@ import { styled } from 'styled-components';
 import cls from 'classnames';
 import hexToRgba from 'hex-to-rgba';
 import { Tooltip } from 'antd';
-import { keepFocus, text10, text12, theme } from '@chisper/ui-kit';
+import { keepFocus, text10, theme } from '@chisper/ui-kit';
 import {
   categoryOf,
   FEATURE_LOOKS,
   PRESET_CATEGORIES,
-  PRESET_FEATURES,
   PRESET_ORIGINS,
   PRESET_TAGS,
   PresetCategory,
   PresetCounts,
   PresetFeature,
-  PresetFilter,
   PresetOrigin,
   PresetTag,
-  TAG_SLUGS,
 } from '@chisper/preset-schema';
-import {
-  SCREEN_LINE,
-  screenLitStyle,
-  ScreenRow,
-  ScreenRowName,
-  ScreenRowNote,
-  screenScrollStyle,
-} from '../../common/components';
+import { screenLitStyle, ScreenRow, ScreenRowName, ScreenRowNote } from '../../common/components';
+import { FilterChange, FilterChoice, filterKeys } from '../hooks/use-preset-browser';
 import { FEATURE_ICONS } from './feature-icons';
-import { NARROW } from './preset-keys';
 
 const { colors } = theme;
 
 // a value of a list on the screen (a tag, the category of a preset saved): an outlined key, square as the keys of the
 // synth, lit in its blue while chosen
-const Chip = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
+export const Chip = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
   ${text10};
   flex: none;
   display: inline-flex;
@@ -50,6 +40,7 @@ const Chip = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
   letter-spacing: 0.5px;
   white-space: nowrap;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition:
     color 120ms,
     border-color 120ms,
@@ -60,8 +51,10 @@ const Chip = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
     height: 12px;
   }
 
-  &:hover:not(:disabled) {
-    color: ${colors.white};
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      color: ${colors.white};
+    }
   }
 
   &[aria-pressed='true'] {
@@ -104,19 +97,47 @@ export const RowLabel = styled.span`
   text-transform: uppercase;
 `;
 
-// the rows of the filters over the list: on a short screen they scroll by themselves, the list keeps its rows
-const Rows = styled.div`
-  ${screenScrollStyle};
-  flex: 0 1 auto;
-  min-height: 0;
+// the title of a group of the screen (CATEGORIES, CHARACTER), a key on its right (Clear all)
+export const GroupHead = styled.div`
+  ${text10};
+  flex: none;
   display: flex;
-  flex-direction: column;
-  border-bottom: ${SCREEN_LINE};
+  align-items: center;
+  justify-content: space-between;
+  min-height: 18px;
+  padding: 0 4px;
+  color: ${colors.primaryDarkHighContrast};
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
 `;
 
-// a list with `value` in it once (or out of it), in the order of `all`: the same choices are one query
-export const toggled = <T,>(all: readonly T[], list: readonly T[], value: T) =>
-  all.filter((item) => (item === value) !== list.includes(item));
+// a key of text on the screen (Clear all): white, in the blue of the screen while it has nothing to do
+export const TextKey = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
+  ${text10};
+  flex: none;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: ${colors.white};
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: none;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    color: ${colors.secondAccent};
+  }
+
+  &:disabled {
+    color: ${hexToRgba(colors.primaryDarkHighContrast, 0.6)};
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 1px solid ${colors.secondAccent};
+  }
+`;
 
 // chips of a list of which one at most is chosen (a click again takes it off)
 export const SlugChips = <S extends string>({
@@ -140,200 +161,6 @@ export const SlugChips = <S extends string>({
     ))}
   </>
 );
-
-// the filter of the lists as the browser has it (the search apart)
-export interface FilterChoice extends Omit<PresetFilter, 'q'> {
-  tags: PresetTag[];
-  features: PresetFeature[];
-}
-
-// a choice of the filter and its use (none: a choice taken off)
-export type FilterChange = (patch: Partial<FilterChoice>, used?: 'category' | 'tag' | 'filter') => void;
-
-// the categories on the left of the list, as the folders of the browser of the wavetables: a column scrolled by itself
-// (on a phone a row over the list, scrolled sideways)
-const Column = styled.div`
-  ${screenScrollStyle};
-  flex: none;
-  width: 156px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 3px;
-  border-right: ${SCREEN_LINE};
-
-  ${NARROW} {
-    width: auto;
-    flex-direction: row;
-    align-items: center;
-    overflow: auto hidden;
-    scrollbar-width: none;
-    border-right: none;
-    border-bottom: ${SCREEN_LINE};
-  }
-`;
-
-// a category, All or a subcategory (indented under its category): its name, how many presets it has; lit in blue
-// where it is the choice (its line on its left, under it on a phone), a category whose subcategory is chosen its name
-// alone, as a folder on the way to the file chosen
-const Row = styled(ScreenRow)`
-  font: inherit;
-
-  &.sub {
-    padding-left: 20px;
-  }
-
-  &.lit,
-  &.lit:hover {
-    ${screenLitStyle};
-  }
-
-  ${NARROW} {
-    width: auto;
-
-    &.sub {
-      padding-left: 8px;
-    }
-
-    &.lit,
-    &.lit:hover {
-      box-shadow: inset 0 -2px 0 ${colors.secondAccent};
-    }
-  }
-`;
-
-const Name = styled(ScreenRowName)`
-  transition: color 120ms;
-
-  .sub > & {
-    ${text12};
-    line-height: 22px;
-    font-weight: 400;
-    color: ${hexToRgba(colors.white, 0.85)};
-  }
-
-  [aria-pressed='true'] > & {
-    color: ${colors.secondAccent};
-  }
-`;
-
-// the hairline between All and the categories, on the line of the one under the strip over the list (upright on a
-// phone)
-const Divider = styled.div`
-  flex: none;
-  margin: 4px 5px 2px;
-  border-top: ${SCREEN_LINE};
-
-  ${NARROW} {
-    align-self: stretch;
-    margin: 5px 2px;
-    border-top: none;
-    border-left: ${SCREEN_LINE};
-  }
-`;
-
-// the subcategories of the category chosen, under it (after it on a phone, on a shade of their own)
-const Subcategories = styled.div`
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-
-  ${NARROW} {
-    flex-direction: row;
-    border-radius: 2px;
-    background: ${hexToRgba(colors.white, 0.04)};
-  }
-`;
-
-interface EntryProps {
-  label: string;
-  // how many presets it has (none: not known yet)
-  count?: number;
-  // its filter is on: a category whose subcategory is chosen too
-  pressed: boolean;
-  // it is the choice (none: its filter is on)
-  lit?: boolean;
-  sub?: boolean;
-  onClick: () => void;
-}
-
-// a row of the column, its name and its count (a space between them: its name "Pad 5")
-const Entry = ({ label, count, pressed, lit = pressed, sub = false, onClick }: EntryProps) => (
-  <Row aria-pressed={pressed} className={cls({ lit, sub })} onClick={onClick}>
-    <Name>{label}</Name>
-    {count !== undefined && (
-      <>
-        {' '}
-        <ScreenRowNote>{count}</ScreenRowNote>
-      </>
-    )}
-  </Row>
-);
-
-interface CategoryBarProps {
-  // null: not known yet (every category shown, no counts)
-  counts: PresetCounts | null;
-  filter: FilterChoice;
-  onChange: FilterChange;
-}
-
-// All, the categories with their presets (none: hidden), the subcategories of the one chosen under it. A category is
-// the whole of it: the one chosen again takes its subcategory off (All takes the category off), a subcategory chosen
-// again too
-export const CategoryBar = ({ counts, filter: { category, subcategory }, onChange }: CategoryBarProps) => {
-  const onCategory = (slug: PresetCategory | undefined) => {
-    if (slug === category && subcategory === undefined) return;
-    onChange({ category: slug, subcategory: undefined }, slug && slug !== category ? 'category' : undefined);
-  };
-  const onSubcategory = (slug: string) =>
-    slug === subcategory ? onChange({ subcategory: undefined }) : onChange({ subcategory: slug }, 'category');
-  const shown = PRESET_CATEGORIES.filter(
-    ({ slug }) => counts === null || (counts.categories[slug]?.count ?? 0) > 0 || slug === category
-  );
-  const chosen = category ? categoryOf(category) : undefined;
-  const subCounts = (category && counts?.categories[category]?.subcategories) || {};
-  const subcategories =
-    chosen?.subcategories.filter(
-      ({ slug }) => counts === null || (subCounts[slug] ?? 0) > 0 || slug === subcategory
-    ) ?? [];
-  return (
-    <Column role='group' aria-label='Categories'>
-      <Entry
-        label='All'
-        count={counts?.total}
-        pressed={category === undefined}
-        onClick={() => onCategory(undefined)}
-      />
-      <Divider aria-hidden />
-      {shown.map(({ slug, label }) => (
-        <React.Fragment key={slug}>
-          <Entry
-            label={label}
-            count={counts ? (counts.categories[slug]?.count ?? 0) : undefined}
-            pressed={category === slug}
-            lit={category === slug && subcategory === undefined}
-            onClick={() => onCategory(slug)}
-          />
-          {slug === category && subcategories.length > 0 && (
-            <Subcategories role='group' aria-label='Subcategories'>
-              {subcategories.map((sub) => (
-                <Entry
-                  key={sub.slug}
-                  label={sub.label}
-                  count={counts ? (subCounts[sub.slug] ?? 0) : undefined}
-                  pressed={subcategory === sub.slug}
-                  sub
-                  onClick={() => onSubcategory(sub.slug)}
-                />
-              ))}
-            </Subcategories>
-          )}
-        </React.Fragment>
-      ))}
-    </Column>
-  );
-};
 
 // the tags of a list, each with what it means: chosen ones lit; `max` chosen, the others off
 export const TagChips = ({
@@ -363,55 +190,222 @@ export const TagChips = ({
   </>
 );
 
-const ORIGIN_LOOKS: Record<PresetOrigin, { label: string; hint: string }> = {
+// what a preset does as the filters and the card list it: its clip, how it plays, then AI
+export const FILTER_FEATURES: readonly PresetFeature[] = ['clip', 'tempo-sync', 'mono', 'glide', 'ai'];
+
+// the origins of the presets: any, those of the synth, those of its users
+export const ORIGIN_LOOKS: Record<PresetOrigin, { label: string; hint: string }> = {
   factory: { label: 'Factory', hint: 'The presets of Chisper' },
   community: { label: 'Community', hint: 'The presets of its users' },
 };
+export const ORIGIN_CHOICES: { value: PresetOrigin | undefined; label: string; hint?: string }[] = [
+  { value: undefined, label: 'Any' },
+  ...PRESET_ORIGINS.map((origin) => ({ value: origin, ...ORIGIN_LOOKS[origin] })),
+];
 
-// the filters of the lists under the search: the tags, what the presets do, whose they are
-export const FilterPanel = ({ filter, onChange }: { filter: FilterChoice; onChange: FilterChange }) => {
-  const onTag = (tag: PresetTag) =>
-    onChange({ tags: toggled(TAG_SLUGS, filter.tags, tag) }, filter.tags.includes(tag) ? undefined : 'tag');
-  const onFeature = (feature: PresetFeature) =>
-    onChange(
-      { features: toggled(PRESET_FEATURES, filter.features, feature) },
-      filter.features.includes(feature) ? undefined : 'filter'
-    );
-  const onOrigin = (origin: PresetOrigin | undefined) => onChange({ origin }, origin && 'filter');
+interface FilterProps {
+  filter: FilterChoice;
+  onChange: FilterChange;
+}
+
+// a group of chips of the filters
+export const Chips = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px;
+`;
+
+// the tags of the filter: the character of a sound
+export const CharacterChips = ({ filter, onChange }: FilterProps) => (
+  <Chips role='group' aria-label='Character'>
+    <TagChips tags={filter.tags} onToggle={filterKeys(filter, onChange).tag} />
+  </Chips>
+);
+
+// what the presets of the filter do, each with what it means
+export const FeatureChips = ({ filter, onChange }: FilterProps) => {
+  const { feature: onFeature } = filterKeys(filter, onChange);
   return (
-    <Rows>
-      <ChipRow role='group' aria-label='Tags'>
-        <RowLabel>Tags</RowLabel>
-        <TagChips tags={filter.tags} onToggle={onTag} />
-      </ChipRow>
-      <ChipRow role='group' aria-label='Features'>
-        <RowLabel>Does</RowLabel>
-        {PRESET_FEATURES.map((feature) => {
-          const { label, hint } = FEATURE_LOOKS[feature];
-          const FeatureIcon = FEATURE_ICONS[feature];
-          return (
-            <Tooltip key={feature} title={hint}>
-              <Chip aria-pressed={filter.features.includes(feature)} onClick={() => onFeature(feature)}>
-                <FeatureIcon />
-                {label}
-              </Chip>
-            </Tooltip>
-          );
-        })}
-      </ChipRow>
-      <ChipRow role='group' aria-label='Origin'>
-        <RowLabel>By</RowLabel>
-        <Chip aria-pressed={filter.origin === undefined} onClick={() => onOrigin(undefined)}>
-          Anyone
-        </Chip>
-        {PRESET_ORIGINS.map((origin) => (
-          <Tooltip key={origin} title={ORIGIN_LOOKS[origin].hint}>
-            <Chip aria-pressed={filter.origin === origin} onClick={() => onOrigin(origin)}>
-              {ORIGIN_LOOKS[origin].label}
+    <Chips role='group' aria-label='Features'>
+      {FILTER_FEATURES.map((feature) => {
+        const { label, hint, filterHint } = FEATURE_LOOKS[feature];
+        const FeatureIcon = FEATURE_ICONS[feature];
+        return (
+          <Tooltip key={feature} title={hint ?? filterHint}>
+            <Chip aria-pressed={filter.features.includes(feature)} onClick={() => onFeature(feature)}>
+              <FeatureIcon />
+              {label}
             </Chip>
           </Tooltip>
-        ))}
-      </ChipRow>
-    </Rows>
+        );
+      })}
+    </Chips>
+  );
+};
+
+// whose the presets of the filter are: anyone's, the synth's, its users'
+export const OriginChips = ({ filter, onChange }: FilterProps) => {
+  const { origin: onOrigin } = filterKeys(filter, onChange);
+  return (
+    <Chips role='group' aria-label='Origin'>
+      {ORIGIN_CHOICES.map(({ value, label, hint }) => (
+        <Tooltip key={label} title={hint}>
+          <Chip aria-pressed={filter.origin === value} onClick={() => onOrigin(value)}>
+            {label}
+          </Chip>
+        </Tooltip>
+      ))}
+    </Chips>
+  );
+};
+
+// the categories as the browser shows them: All, those with presets (none: hidden, but the one chosen), the
+// subcategories of the one chosen with presets; how many each has (undefined: not known yet). A category is the whole of
+// it: the one chosen again takes its subcategory off (All takes the category off), a subcategory chosen again too
+export const useCategories = (counts: PresetCounts | null, filter: FilterChoice, onChange: FilterChange) => {
+  const { category, subcategory } = filter;
+  const shown = PRESET_CATEGORIES.filter(
+    ({ slug }) => counts === null || (counts.categories[slug]?.count ?? 0) > 0 || slug === category
+  ).map(({ slug, label }) => ({
+    slug,
+    label,
+    count: counts ? (counts.categories[slug]?.count ?? 0) : undefined,
+  }));
+  const chosen = category ? categoryOf(category) : undefined;
+  const subCounts = (category && counts?.categories[category]?.subcategories) || {};
+  const subcategories = (
+    chosen?.subcategories.filter(
+      ({ slug }) => counts === null || (subCounts[slug] ?? 0) > 0 || slug === subcategory
+    ) ?? []
+  ).map(({ slug, label }) => ({ slug, label, count: counts ? (subCounts[slug] ?? 0) : undefined }));
+  return {
+    total: counts?.total,
+    shown,
+    chosen,
+    subcategories,
+    onCategory: (slug: PresetCategory | undefined) => {
+      if (slug === category && subcategory === undefined) return;
+      onChange(
+        { category: slug, subcategory: undefined },
+        slug && slug !== category ? 'category' : undefined
+      );
+    },
+    onSubcategory: (slug: string) =>
+      slug === subcategory
+        ? onChange({ subcategory: undefined })
+        : onChange({ subcategory: slug }, 'category'),
+  };
+};
+
+// a category, All or a subcategory (indented under its category): its name, how many presets it has; lit in blue
+// where it is the choice (its line on its left), a category whose subcategory is chosen its name alone, as a folder on
+// the way to the file chosen
+const Row = styled(ScreenRow)`
+  min-height: 27px;
+  font: inherit;
+
+  &.sub {
+    min-height: 24px;
+    padding-left: 22px;
+  }
+
+  &.lit,
+  &.lit:hover {
+    ${screenLitStyle};
+  }
+`;
+
+const Name = styled(ScreenRowName)`
+  transition: color 120ms;
+
+  .sub > & {
+    font-weight: 400;
+    color: ${hexToRgba(colors.white, 0.85)};
+  }
+
+  [aria-pressed='true'] > & {
+    color: ${colors.secondAccent};
+  }
+`;
+
+interface EntryProps {
+  label: string;
+  // how many presets it has (none: not known yet)
+  count?: number;
+  // its filter is on: a category whose subcategory is chosen too
+  pressed: boolean;
+  // it is the choice (none: its filter is on)
+  lit?: boolean;
+  sub?: boolean;
+  onClick: () => void;
+}
+
+// a row of the column, its name and its count (a space between them: its name "Pad 5")
+const Entry = ({ label, count, pressed, lit = pressed, sub = false, onClick }: EntryProps) => (
+  <Row aria-pressed={pressed} className={cls({ lit, sub })} onClick={onClick}>
+    <Name>{label}</Name>
+    {count !== undefined && (
+      <>
+        {' '}
+        <ScreenRowNote>{count}</ScreenRowNote>
+      </>
+    )}
+  </Row>
+);
+
+const Column = styled.div`
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+`;
+
+interface CategoryProps {
+  // null: not known yet (every category shown, no counts)
+  counts: PresetCounts | null;
+  filter: FilterChoice;
+  onChange: FilterChange;
+}
+
+// the categories in the column left of the list, as the folders of the browser of the wavetables: All, the categories,
+// the subcategories of the one chosen under it
+export const CategoryColumn = ({ counts, filter, onChange }: CategoryProps) => {
+  const { total, shown, subcategories, onCategory, onSubcategory } = useCategories(counts, filter, onChange);
+  const { category, subcategory } = filter;
+  return (
+    <Column role='group' aria-label='Categories'>
+      <Entry
+        label='All'
+        count={total}
+        pressed={category === undefined}
+        onClick={() => onCategory(undefined)}
+      />
+      {shown.map(({ slug, label, count }) => (
+        <React.Fragment key={slug}>
+          <Entry
+            label={label}
+            count={count}
+            pressed={category === slug}
+            lit={category === slug && subcategory === undefined}
+            onClick={() => onCategory(slug)}
+          />
+          {slug === category && subcategories.length > 0 && (
+            <Column role='group' aria-label='Subcategories'>
+              {subcategories.map((sub) => (
+                <Entry
+                  key={sub.slug}
+                  label={sub.label}
+                  count={sub.count}
+                  pressed={subcategory === sub.slug}
+                  sub
+                  onClick={() => onSubcategory(sub.slug)}
+                />
+              ))}
+            </Column>
+          )}
+        </React.Fragment>
+      ))}
+    </Column>
   );
 };

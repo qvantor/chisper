@@ -3,7 +3,7 @@ import { styled } from 'styled-components';
 import cls from 'classnames';
 import hexToRgba from 'hex-to-rgba';
 import { theme } from '@chisper/ui-kit';
-import { screenStyle, SECTION_SHADOW } from '../../../common/components';
+import { overSynthStyle, screenStyle } from '../../../common/components';
 import { useTrack } from '../modules/track';
 import { MidiImportDialog } from './midi-import-dialog';
 import { PianoRoll } from './piano-roll';
@@ -13,24 +13,11 @@ import { useClipSaving } from './use-clip-saving';
 import { useRollEditor } from './use-roll-editor';
 import { useRollKeys } from './use-roll-keys';
 
-// over the synth as the editor of the wavetables is, from under the header to over the row of the keys: the keys
-// and the preview of the clip stay (a click on the preview closes it). A section of the synth: its header, then the
+// over the synth (the keys and the preview of the clip stay: a click on the preview closes it): its header, then the
 // screen of the roll with its strip over it
 const Root = styled.div<{ $bottom: number }>`
-  position: fixed;
-  top: 80px;
-  left: 0;
-  right: 0;
+  ${overSynthStyle};
   bottom: ${({ $bottom }) => $bottom}px;
-  // over the dots of the routes of the knobs (4), under the tooltips and menus
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  background: ${theme.colors.primary};
-  box-shadow: ${SECTION_SHADOW};
-  outline: none;
 `;
 
 // the screen of the roll: the dark of the charts, sunk into the section; a .mid over it lights its edge

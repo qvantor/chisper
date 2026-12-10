@@ -6,11 +6,13 @@ import type { Preset } from '@chisper/preset-schema';
 import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
 import { getPreset, getTopPresets, listPresets, sharePreset } from '../services';
+import { PresetBrowser } from './preset-browser';
 import { PresetSection } from './preset-section';
 
 jest.mock('../services', () => ({
   ...jest.requireActual('../services'),
   getPreset: jest.fn(),
+  getPresetCounts: jest.fn(() => new Promise(() => undefined)),
   getTopPresets: jest.fn(() => new Promise(() => undefined)),
   isNameAvailable: jest.fn(() => new Promise(() => undefined)),
   listPresets: jest.fn(() => new Promise(() => undefined)),
@@ -30,9 +32,15 @@ beforeEach(() => {
 });
 
 describe('PresetSection', () => {
-  const setupSection = (actions?: React.ReactNode) => {
+  // (with the browser of the presets, as the layout of a desktop renders it)
+  const setupSection = (actions?: React.ReactNode, browser = false) => {
     const user = userEvent.setup();
-    const result = renderWithPresets(<PresetSection actions={actions} />);
+    const result = renderWithPresets(
+      <>
+        <PresetSection actions={actions} />
+        {browser && <PresetBrowser bottom={0} />}
+      </>
+    );
     const prev = screen.getByRole('button', { name: 'Previous preset' });
     const next = screen.getByRole('button', { name: 'Next preset' });
     // the name follows ◀
@@ -126,10 +134,15 @@ describe('PresetSection', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('opens the preset browser by the name', async () => {
-    const { user, name } = setupSection();
+  it('opens the preset browser by the name and closes it, the name lit while it is open', async () => {
+    const { user, name, presets } = setupSection();
+    expect(name).toHaveAttribute('aria-expanded', 'false');
     await user.click(name);
-    expect(await screen.findByRole('dialog', { name: 'Presets' })).toBeInTheDocument();
+    expect(presets[0].$browserOpen.value).toBe(true);
+    expect(name).toHaveAttribute('aria-expanded', 'true');
+    await user.click(name);
+    expect(presets[0].$browserOpen.value).toBe(false);
+    expect(name).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('opens the save dialog by Save and by Cmd/Ctrl+S', async () => {
@@ -158,11 +171,11 @@ describe('PresetSection', () => {
   it('leaves the keys of the browser to the save dialog opened over it by Cmd/Ctrl+S', async () => {
     getTopPresetsMock.mockResolvedValueOnce(list);
     listPresetsMock.mockResolvedValueOnce({ items: list, nextCursor: null });
-    const { user, name, presets } = setupSection();
+    const { user, name, presets } = setupSection(undefined, true);
     await waitFor(() => expect(presets[0].$current.value?.id).toBe('a'));
     await user.click(name);
-    await screen.findByRole('dialog', { name: 'Presets' });
-    await screen.findByText('B');
+    await screen.findByRole('region', { name: 'Presets' });
+    await screen.findByText('B', { selector: '[data-preset] *' });
     getPresetMock.mockClear();
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', metaKey: true, bubbles: true }));

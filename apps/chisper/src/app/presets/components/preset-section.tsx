@@ -3,12 +3,11 @@ import { styled } from 'styled-components';
 import { Tooltip } from 'antd';
 import { AiOutlineLeft, AiOutlineLink, AiOutlineReload, AiOutlineRight, AiOutlineSave } from 'react-icons/ai';
 import toast from 'react-hot-toast';
-import { LoadProgress, PanelButton, theme } from '@chisper/ui-kit';
+import { LoadProgress, PanelButton, theme, useIsMobile } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { useApp } from '../../app';
 import { INIT_NAME, usePresets } from '../modules/presets';
 import { sharePreset } from '../services';
-import { PresetBrowser } from './preset-browser';
 import { SaveDialog } from './save-dialog';
 import { UsageReporter } from './usage-reporter';
 
@@ -52,21 +51,37 @@ const IconButton = styled(RowButton)`
   color: ${theme.colors.primaryHighContrast};
 `;
 
-// the name over the progress of a preset opening
+// the name over the progress of a preset opening: a click opens the browser of the presets, another one closes it;
+// lit while it is open (white, a line of the blue under it)
 const SectionName = styled(RowButton)`
   position: relative;
   flex: 1 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 0 12px;
   color: ${theme.colors.primaryDark};
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 120ms,
+    background 120ms,
+    box-shadow 120ms;
+
+  &[aria-expanded='true'] {
+    background: ${theme.colors.white};
+    box-shadow: inset 0 -2px 0 ${theme.colors.secondAccent};
+  }
 `;
 
 const NameText = styled.span`
   position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `;
 
 // (its own component: the progress of a download changes with every chunk, the section renders not)
@@ -84,13 +99,15 @@ interface SectionProps {
 
 export const PresetSection = ({ actions, className }: SectionProps) => {
   const [{ $saveRequest }] = useApp();
-  const [{ $current, $dirty, $opening }, { next, prev, reset }] = usePresets();
+  const [{ $current, $dirty, $opening, $browserOpen }, { next, prev, reset, toggleBrowser }] = usePresets();
   const current = useBehaviorSubject($current);
   const dirty = useBehaviorSubject($dirty);
   // a preset opening shows its name at once ('Loading…' until it is known: a link)
   const opening = useBehaviorSubject($opening);
   const name = opening ? (opening.name ?? 'Loading…') : (current?.name ?? INIT_NAME);
-  const [browserOpen, setBrowserOpen] = React.useState(false);
+  const browserOpen = useBehaviorSubject($browserOpen);
+  // (no tooltip of the name on a phone: a tap shows it over the header, kept while the browser is open)
+  const isMobile = useIsMobile();
   const [saveOpen, setSaveOpen] = React.useState(false);
 
   // Cmd/Ctrl+S
@@ -113,8 +130,8 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
         <IconButton aria-label='Previous preset' onClick={prev}>
           <AiOutlineLeft />
         </IconButton>
-        <Tooltip title='Browse presets'>
-          <SectionName onClick={() => setBrowserOpen(true)}>
+        <Tooltip title={isMobile ? undefined : browserOpen ? 'Close the presets' : 'Browse presets'}>
+          <SectionName aria-expanded={browserOpen} onClick={toggleBrowser}>
             <OpeningProgress />
             <NameText>
               {name}
@@ -144,7 +161,6 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
         </Tooltip>
         {actions}
       </Row>
-      <PresetBrowser open={browserOpen} covered={saveOpen} onClose={() => setBrowserOpen(false)} />
       <SaveDialog open={saveOpen} onClose={() => setSaveOpen(false)} />
       <UsageReporter />
     </Section>

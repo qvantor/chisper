@@ -18,7 +18,8 @@ import {
   TAG_SLUGS,
 } from '@chisper/preset-schema';
 import { SCREEN_LINE, ScreenHead } from '../../common/components';
-import { ChipRow, RowLabel, SlugChips, TagChips, toggled } from './preset-filters';
+import { toggled } from '../hooks/use-preset-browser';
+import { ChipRow, RowLabel, SlugChips, TagChips } from './preset-filters';
 
 const { colors } = theme;
 

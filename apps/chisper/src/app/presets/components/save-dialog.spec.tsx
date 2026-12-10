@@ -2,11 +2,20 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import toast from 'react-hot-toast';
 import { InfiniteData } from '@tanstack/react-query';
-import { Clip, CLIP_BAR, clipHash, EMPTY_PRESET_INFO, PresetInfo, PresetsPage } from '@chisper/preset-schema';
+import {
+  Clip,
+  CLIP_BAR,
+  clipHash,
+  EMPTY_PRESET_INFO,
+  Preset,
+  PresetFeature,
+  PresetInfo,
+  PresetsPage,
+} from '@chisper/preset-schema';
 import { theme } from '@chisper/ui-kit';
 import { cssColor } from '@chisper/ui-kit/test-utils';
 import { fakeTrack } from '../../../test-utils/models';
-import { listItem } from '../../../test-utils/presets-fixtures';
+import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
 import { getClipEditToken, setClipEditToken } from '../../synth/track/services/clip-edit-tokens';
 import { saveClip, updateClip } from '../../synth/track/services/clips-api';
@@ -420,6 +429,37 @@ describe('SaveDialog', () => {
         expect(queryClient.getQueryData(['presets', 'top', FILTER])).toEqual([{ ...row, ...tagged }, other]);
         expect(invalidate).not.toHaveBeenCalledWith(COUNTS);
       });
+
+      it('renames its rows, the popular ones and the answer of its card, tells what it does as saved', async () => {
+        setEditToken('p1', 'secret');
+        updatePresetMock.mockResolvedValue({ id: 'p1', name: 'Brighter pad', clipId: null, info });
+        const { user, queryClient, presets } = renderWith(fakeTrack(), {
+          id: 'p1',
+          name: 'Bright pad',
+          info,
+        });
+        // (a clip, AI, Mono before; saved without a clip, the sound of Init: AI alone stays)
+        const features: PresetFeature[] = ['clip', 'ai', 'mono'];
+        const before = { ...row, features };
+        const answer: Preset = { ...(await fakePreset('p1')), name: 'Bright pad', info, features };
+        queryClient.setQueryData(['presets', 'ids', ['p1', 'p2']], [other, before]);
+        queryClient.setQueryData(['presets', 'preset', 'p1', 'c1'], answer);
+        act(() => presets[0].$top.next([before, other]));
+
+        await user.clear(nameInput());
+        await user.type(nameInput(), 'Brighter pad');
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(await screen.findByText('“Brighter pad” has been updated.')).toBeInTheDocument();
+
+        const renamed = { ...row, name: 'Brighter pad', features: ['ai'] };
+        expect(queryClient.getQueryData(['presets', 'ids', ['p1', 'p2']])).toEqual([other, renamed]);
+        expect(presets[0].$top.value).toEqual([renamed, other]);
+        expect(queryClient.getQueryData(['presets', 'preset', 'p1', 'c1'])).toEqual({
+          ...answer,
+          name: 'Brighter pad',
+          features: ['ai'],
+        });
+      });
     });
 
     it('overwrites with the info as it was when it isn’t known and not changed', async () => {
@@ -521,6 +561,15 @@ describe('SaveDialog', () => {
       expect(saveClipMock).not.toHaveBeenCalled();
       expect(updateClipMock).not.toHaveBeenCalled();
       expect(presets[0].$current.value).toEqual({ id: 'p1', name: 'Bright pad', clipId: 'c1' });
+      // as it wrote it (the card, the clip heard)
+      expect(presets[0].$opened.value).toEqual(
+        expect.objectContaining({
+          id: 'p1',
+          clip: { id: 'c1', clip: riff },
+          factory: false,
+          features: ['clip'],
+        })
+      );
     });
 
     it('saves a preset without a clip unless it is checked', async () => {
@@ -613,7 +662,7 @@ describe('SaveDialog', () => {
         clipId: null,
         info: EMPTY_PRESET_INFO,
       });
-      const { user } = renderWith(trackWith(riff, 'c1'));
+      const { user, presets } = renderWith(trackWith(riff, 'c1'));
       await user.click(clipBox() as HTMLElement);
       await submit(user);
 
@@ -622,6 +671,8 @@ describe('SaveDialog', () => {
           'This sound is already saved as “Old one”. Its clip is unchanged. Its category and tags stay as they were: none.'
         )
       ).toBeInTheDocument();
+      // (its clip as the server has it: asked for)
+      expect(presets[0].$opened.value).toBeNull();
     });
 
     describe('of a preset saved from this browser with a clip', () => {
@@ -660,6 +711,7 @@ describe('SaveDialog', () => {
         expect(await screen.findByText('“Bright pad” has been updated.')).toBeInTheDocument();
         expect(updatePresetMock).toHaveBeenCalledWith('p1', expect.objectContaining({ clipId: null }));
         expect(presets[0].$current.value).toEqual({ id: 'p1', name: 'Bright pad' });
+        expect(presets[0].$opened.value).toEqual(expect.objectContaining({ id: 'p1', clip: null }));
       });
 
       it('tells that another clip of the track replaces its clip', async () => {
@@ -669,13 +721,19 @@ describe('SaveDialog', () => {
           clipId: 'c3',
           info: EMPTY_PRESET_INFO,
         });
-        const { user } = renderWith(trackWith(riff, 'c3'), current);
+        const { user, presets } = renderWith(trackWith(riff, 'c3'), current);
         expect(clipBox()).toBeChecked();
         expect(screen.getByText('Save replaces the clip the preset opens with.')).toBeInTheDocument();
 
         await user.click(screen.getByRole('button', { name: 'Save' }));
         await waitFor(() =>
           expect(updatePresetMock).toHaveBeenCalledWith('p1', expect.objectContaining({ clipId: 'c3' }))
+        );
+        // the preset as it wrote it: the answer of the server is the one of before until the CDN purges it
+        await waitFor(() =>
+          expect(presets[0].$opened.value).toEqual(
+            expect.objectContaining({ id: 'p1', clip: { id: 'c3', clip: riff }, features: ['clip'] })
+          )
         );
       });
 

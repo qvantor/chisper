@@ -460,18 +460,26 @@ const listPresets = async (url: URL) => {
   };
   const afterCondition = after ? afterOf(await afterKey(after), after[1]) : sql``;
 
-  const rows = await sql<(ListRow & { cursorKey: string })[]>`
-    SELECT ${listColumns(sql)}, ${key} AS "cursorKey"
-    ${listedPresets(sql)} ${presetFilter(sql, parsed.data)}
-      ${afterCondition}
-    ORDER BY ${order}
-    LIMIT ${PAGE_SIZE + 1}`;
+  // the first page tells how many presets the filter has (the browser shows the number), the next ones don't
+  const [rows, counted] = await Promise.all([
+    sql<(ListRow & { cursorKey: string })[]>`
+      SELECT ${listColumns(sql)}, ${key} AS "cursorKey"
+      ${listedPresets(sql)} ${presetFilter(sql, parsed.data)}
+        ${afterCondition}
+      ORDER BY ${order}
+      LIMIT ${PAGE_SIZE + 1}`,
+    after
+      ? null
+      : sql<{ total: number }[]>`
+          SELECT count(*)::int AS total ${listedPresets(sql)} ${presetFilter(sql, parsed.data)}`,
+  ]);
 
   const items = rows.slice(0, PAGE_SIZE).map(listItem);
   const last = rows[PAGE_SIZE - 1];
   const page: PresetsPage = {
     items,
     nextCursor: rows.length > PAGE_SIZE ? encodeCursor(last.cursorKey, last.id) : null,
+    ...(counted && { total: counted[0]?.total ?? 0 }),
   };
   return json(page, 200, { 'Cache-Control': q ? 'no-store' : 'public, s-maxage=60' });
 };

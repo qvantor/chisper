@@ -64,38 +64,53 @@ Left of it is the pitch wheel. Drag it up or down to bend the notes; it springs 
 
 ## Step 3: pick a preset
 
-<Figure name='presets' alt='The Presets dialog of Chisper: the tabs of the lists on the right of its header, the categories in a column on the left, the search field with the sort over the list, and a list of presets, each with the icons of what it does and the number of its listeners' narrow>
+<Figure name='presets' alt='The Presets window of Chisper over the synth: the tabs of the lists on the right of its header; on the left the categories with their counts and the filters Character, Features and Origin; in the middle the search, the sort and the table of presets, each with its number, its type, its tags, the icons of what it does and its listeners; on the right the card of the selected preset with its clip, PLAY CLIP and the knobs of its macros'>
 
-Click the name of the preset in the header to open the dialog. A click on a row plays that preset at once and the
-dialog stays open, so you can go through them one after another.
+Click the name of the preset in the header: the **Presets** window opens over the synth, under the header and over
+the keys, which both keep working. A click on a row plays that preset at once and the window stays open, so you can go
+through them one after another.
 
 </Figure>
 
-- The list shows every preset, sorted by **Popular**, **New** or **A–Z**. **Popular** comes first: the featured
+- The name in the header is lit while the window is open. A click on it again, on **OSC** or **FX** beside it, the
+  **×** of the window or <kbd>Esc</kbd> closes it. The piano roll opens in the same place: opening one closes the
+  other.
+- The table shows every preset, sorted by **Popular**, **New** or **A–Z**. **Popular** comes first: the featured
   presets, then all the others by the share of their listeners who stay with them, the presets made for Chisper and
-  the users' presets alike; a preset few have heard yet starts in the middle. The number beside a preset is how many
-  listeners stayed with it. The sort you choose stays as you change the category. Typing in *Search all presets*
-  searches them all by name, description and tags.
+  the users' presets alike; a preset few have heard yet starts in the middle. A row tells the number of the preset in
+  the list, its name, its type (category and subcategory), its tags, the icons of what it does and how many listeners
+  stayed with it. The sort you choose stays as you change the category. Typing in *Search all presets* searches them
+  all by name, description and tags. Under the table, how many presets the list has.
 - The column on the left narrows the list to a category (**Bass**, **Lead**, **Pad**, **Keys**, **Pluck**,
   **Brass & Chord**, **Drums**, **FX**), each with the number of its presets; **All**, at its top, shows every preset
   again. A category with types shows them under it once you choose it: **FX** has **Game**, **UI & Alert**,
-  **Magic**, **Sci-Fi** and more; a click on the category again takes the type off. On a phone the categories are a
-  row over the list.
-- The filter button beside the search opens the tags (**Dark**, **Warm**, **Wide**…), what a preset does (the icons
-  below) and **Factory** or **Community**: the presets made for Chisper, or the ones its users saved. The button shows
-  how many filters are on.
-- The tabs on the right of the header of the dialog choose the list: **All**, every preset; **Favorites**, the presets
+  **Magic**, **Sci-Fi** and more; a click on the category again takes the type off.
+- Under the categories are the filters, always open: **Character**, the tags (**Dark**, **Warm**, **Wide**…);
+  **Features**, what a preset does (the icons below; point at one for what it means); **Origin**, **Any**, **Factory**
+  or **Community**: the presets made for Chisper, or the ones its users saved. **Clear all** takes the filters off;
+  the category stays.
+- The tabs on the right of the header of the window choose the list: **All**, every preset; **Favorites**, the presets
   you starred; **Recent**, the ones you opened; **Mine**, the ones saved from this browser. The chosen one is white,
-  and the search names its list. On a phone only the chosen one shows its name, the others their icons. The categories
-  and the filters narrow your lists too; the column then shows only the categories the list has, with how many of its
-  presets are in each. The sort is of **All** alone: your lists keep their own order, the last first. The star on a
-  row adds a preset to **Favorites** or takes it out. These lists stay in this browser.
+  and the search names its list. The categories and the filters narrow your lists too; the column then shows only the
+  categories the list has, with how many of its presets are in each. The sort is of **All** alone: your lists keep
+  their own order, the last first. The star at the end of a row adds a preset to **Favorites** or takes it out. These
+  lists stay in this browser.
 - A **FACTORY** badge after a name marks a preset made for Chisper.
-- The strip under the list tells about the preset you opened: its category and subcategory, its tags and the
-  description its author wrote. On a phone a row keeps only its number, its triangle and its name; the star, the link,
-  the report button and the pencil of the opened preset are in this strip.
+- The card on the right tells about the selected preset, the one you opened: its clip (its notes over its bars, its
+  length and tempo, **PLAY CLIP** and the bar it plays; **NO CLIP** if it has none), its macros, its number in the
+  list, **Factory** or **Community**, its listeners, its name and type, its tags, the description its author wrote and
+  what it does, most of it with a line on what that means. Under it are **FAVORITE**, **COPY LINK**, **EDIT INFO** (it
+  works only on a preset saved from this browser) and the flag that reports the preset.
+- In a narrow browser window the card leaves its room to the list: **CARD** over the list opens it in place of the
+  list, with the way back to the list on top, the place of the preset in it and **‹ ›** to the next or the one before.
+  As the window widens, the card is beside the list again.
+- **MACROS**, under the clip in the card, are the knobs of the macros of the preset, each with its number and its
+  name. They are the macros of the synth: turn one and the sound changes as it does there. A macro the preset doesn't
+  use is greyed out, and a preset without any says *None in this preset*. **RESET** brings the macros back to their
+  levels of the preset. If the clip moves a macro while it plays, a turn of its knob takes the macro over until the
+  clip stops, and **RESET** gives it back to the clip.
 - **◀ ▶** beside the name in the header step through the list you last opened a preset from (with its category, sort
-  or search, or one of your lists; until then, the popular presets), so you don't even need the dialog.
+  or search, or one of your lists; until then, the popular presets), so you don't even need the window.
 - The circular arrow, **Init preset**, loads *Init*: a plain sound of one oscillator with the rest switched off.
   Your own sounds start here.
 - A **\*** after the name means you have changed the sound since it was opened or saved.
@@ -112,16 +127,68 @@ The icons of a row tell what a preset does, always in the same order; hover one 
 | **1**                        | **Mono**: one note at a time                                             |
 | A curve between two dots     | **Glide**: each note slides into the next                                |
 
-The triangle before a name is a button: click it to open the preset and hear its clip in a loop while the dialog stays
+The triangle before a name is a button: click it to open the preset and hear its clip in a loop while the window stays
 open. The button turns into a square; click it again to stop. Another row's button switches to that preset and its
-clip; a click on a row or closing the dialog stops it too. The melody you had in the piano roll comes back as it was,
-with its tempo, once you stop. The button is off while **REC** records or a MIDI Clock leads the tempo.
+clip; a click on a row, or ◀ ▶ or *Init* in the header, stops it too. **PLAY CLIP** on the card does the same for the
+selected preset, and **STOP** stops it. The melody you had in the piano roll comes back as it was, with its tempo,
+once you stop. Until then **Clip** next to the on-screen piano shows the clip of the preset. Closing the window, or a
+click on **Clip** (it opens the piano roll), stops the clip only if you had a melody of your own: it comes back as
+when you stop, and the piano roll shows it. If the piano roll was empty, or still held the clip of a preset you
+haven't changed, the clip stays in it and goes on playing. The button is off while **REC** records or a MIDI Clock
+leads the tempo.
 
-The keyboard works in the dialog too: <kbd>↓</kbd> and <kbd>↑</kbd> (or <kbd>→</kbd> and <kbd>←</kbd>) open the next
-preset of the list or the one before it, and <kbd>Space</kbd> plays or stops the clip of the selected preset; on a
-preset without a clip it plays the clip of the piano roll, if it has notes. While something plays, the arrows go on
-playing: a preset with a clip plays its own, one without it plays the clip of the piano roll. In the search field
-<kbd>Space</kbd> types a space, and <kbd>↓</kbd> <kbd>↑</kbd> still step through the list.
+A click on the notes of the clip on the card opens that clip in the piano roll, in place of the window (on a phone, the
+**CLIP** screen of **Synth**). If it is playing, it goes on playing. If you had a melody of your own in the piano roll,
+the clip of the preset takes its place: Undo in the piano roll brings your melody back. This doesn't work while **REC**
+records.
+
+The keyboard works in the window too (the line under the table reminds you): <kbd>↓</kbd> and <kbd>↑</kbd> (or
+<kbd>→</kbd> and <kbd>←</kbd>) open the next preset of the list or the one before it, and <kbd>Space</kbd> plays or
+stops the clip of the selected preset; on a preset without a clip it plays the clip of the piano roll, if it has
+notes. While something plays, the arrows go on playing: a preset with a clip plays its own, one without it plays the
+clip of the piano roll. In the search field <kbd>Space</kbd> types a space, and <kbd>↓</kbd> <kbd>↑</kbd> still step
+through the list. <kbd>Esc</kbd> closes the window.
+
+### The presets on a phone
+
+<Figure name='presets-phone' alt='The presets on a phone: under the header the strip with the tabs of the lists, the search with FILTERS, the categories in a row, the list of presets and, under it, the player of the selected preset' phone>
+
+The list, and under it the player of the selected preset.
+
+</Figure>
+
+On a phone the name of the preset in the header opens the presets in place of the screen of the mode, **Synth** or
+**Keys**; the keys come back when you close them. A tap on **Synth**, **Keys**, **OSC**, **FX** or **CLIP** in the
+header closes them too and shows what you chose. A clip you are listening to goes on or stops as when the window
+closes on a computer. **◀ ▶** in the header still step through the list.
+
+- The strip on top has the tabs of the lists (only the chosen one shows its name, the others their icons) and **×**.
+- The categories are a row over the list, with their counts; slide it sideways for the rest. The types of the one
+  you choose are a row under it, from **All** of that category.
+- **FILTERS** beside the search opens the filters over the list: the sort, **Character**, **Features** and
+  **Origin**, with **Clear all**. Its last button says how many presets they leave and closes them, as a tap on the
+  list above does. **FILTERS** shows how many filters are on, and those that are on make a row over the list, each
+  with a **×** that takes it off.
+- A row has the button of its clip (a dot if it has none), its name, the icons of what it does with its type and
+  tags, and its star. A tap on a row opens the preset.
+- The player under the list shows the selected preset: its notes, its name, its type and the length of its clip, and
+  while its clip plays, the bar it is at. Its round button plays the clip (on a preset without one, the clip of the
+  piano roll, if it has notes) and stops it.
+
+<Figure name='presets-phone-card' alt='The card of a preset on a phone: the way back to the list, its place in the list and the arrows, its clip with PLAY CLIP, the knobs of its macros, its number, its listeners, its name, its type, its tag, its description and what it does, FAVORITE, LINK and EDIT INFO at the bottom' phone>
+
+The card of the selected preset.
+
+</Figure>
+
+A tap on the player, or on its arrow, opens the card of the preset in place of the list: the same as on a computer,
+with the way back to the list on top, the place of the preset in it and **‹ ›** to the next or the one before.
+**FAVORITE**, **LINK** and **EDIT INFO** stay at the bottom while the rest scrolls. With the phone on its side the
+card is beside the list, and there is no player.
+
+While something plays, **‹ ›** go on playing, as the arrows of a computer do. A preset with nothing to play (no clip,
+and no notes in the piano roll) stays quiet until the next preset with a clip: the round button of the player stays a
+square meanwhile, and the card shows **STOP** under **NO CLIP**. Tap either to stop.
 
 ## What is on the screen?
 
@@ -237,8 +304,8 @@ change.
 
 There is no account: the browser you saved from keeps a key to the preset, and that browser can overwrite it later
 (**Save** then offers **Save** and **Save as new**). Another browser, another device or cleared site data can't
-overwrite it, only save a new one. In the list of presets that browser also shows a pencil, **Edit info**, on its
-presets: it changes their category, tags and description without saving the sound again.
+overwrite it, only save a new one. On the card of its presets that browser also has **EDIT INFO**: it changes their
+category, tags and description without saving the sound again.
 
 If the same sound is already saved, the dialog says so and gives its link: that preset keeps its name, its clip, its
 category and its tags.

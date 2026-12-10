@@ -1,47 +1,100 @@
 import React from 'react';
 import { styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
-import { Tooltip } from 'antd';
-import { LoadingOutlined } from '@ant-design/icons';
 import { AiOutlineFire } from 'react-icons/ai';
 import { text10, text12, textBold12, theme } from '@chisper/ui-kit';
-import { PRESET_FEATURES, PresetListItem } from '@chisper/preset-schema';
+import { screenItemStyle, screenLitStyle, screenScrollStyle, SCREEN_LINE } from '../../common/components';
+import { PresetBrowserState } from '../hooks/use-preset-browser';
 import {
-  screenItemStyle,
-  screenLitStyle,
-  screenScrollStyle,
-  ScreenKey,
-  TipWrap,
-} from '../../common/components';
-import { FeatureMark, PlayIcon, StopIcon } from './feature-icons';
-import { NARROW, only, PresetKeys } from './preset-keys';
+  ClipKey,
+  FavoriteStar,
+  ListEnd,
+  programOf,
+  RowProps,
+  rowProps,
+  tagsOf,
+  typeOf,
+  useListScroll,
+} from './browser-parts';
+import { FeatureMark, MARKED } from './feature-icons';
 
 const { colors } = theme;
 
-// the room the strip over it and the filters leave (the body of the dialog is as high whatever it holds), three rows
-// at least (a row 26px: its name of 22 and the padding; the gaps, the padding): on a short screen the filters scroll
-const List = styled.div`
+// the columns of the table: its number, the Play of its clip, its name, its type, its character, what it does, its
+// listeners, its star; a narrow window drops the character, then the type: room for the name
+const Table = styled.div`
+  --columns: 30px 24px minmax(0, 1fr) 140px 140px 72px 52px 26px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+
+  @container (max-width: 720px) {
+    .character {
+      display: none;
+    }
+  }
+
+  @container (max-width: 560px) {
+    .type {
+      display: none;
+    }
+  }
+`;
+
+const columns = `
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  column-gap: 6px;
+
+  @container (max-width: 720px) {
+    grid-template-columns: 30px 24px minmax(0, 1fr) 140px 72px 52px 26px;
+  }
+
+  @container (max-width: 560px) {
+    grid-template-columns: 30px 24px minmax(0, 1fr) 72px 52px 26px;
+  }
+`;
+
+const Head = styled.div`
+  ${text10};
+  ${columns};
+  flex: none;
+  height: 26px;
+  padding: 0 11px 0 11px;
+  border-bottom: ${SCREEN_LINE};
+  color: ${colors.primaryDarkHighContrast};
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+
+  & > span {
+    display: flex;
+    min-width: 0;
+  }
+`;
+
+const Rows = styled.div`
   ${screenScrollStyle};
   flex: 1 1 auto;
-  min-height: calc(3 * 26px + 2 * 1px + 2 * 3px);
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
   padding: 3px;
 `;
 
-// a row of a preset (a click loads it): its number in the list, as the programs of a synth are, the Play of its clip
-// before its name; the current one lit in blue, as a lit key of the synth; its keys show up while it is hovered (a
-// star that is on and the Play always). On a phone its name has the room: what it does, its listeners and its keys
-// (in the strip under the list, of the selected one) are hidden
+// a row of a preset (a click opens it): its number in the list, the Play of its clip before its name; the selected
+// one lit in blue, as a lit key of the synth
 const Row = styled.div`
   ${screenItemStyle};
+  ${columns};
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-block: 2px;
-  padding-inline-end: 3px;
+  height: 28px;
+  padding-block: 0;
   cursor: pointer;
 
   &[aria-current='true'],
@@ -49,51 +102,25 @@ const Row = styled.div`
     ${screenLitStyle};
   }
 
-  // (a touch screen shows them all: no hover there)
-  @media (hover: hover) {
-    .key {
-      opacity: 0;
-      transition:
-        opacity 120ms,
-        background 120ms;
-    }
-
-    &:hover .key,
-    .key:focus-visible,
-    .key.open,
-    .key.on {
-      opacity: 1;
-    }
-  }
-
-  ${NARROW} {
-    .wide,
-    .key {
-      display: none;
-    }
+  & > * {
+    min-width: 0;
   }
 `;
 
 const Program = styled.span`
   ${text10};
-  flex: none;
-  width: 28px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.5px;
   color: ${hexToRgba(colors.primaryDarkHighContrast, 0.7)};
-  transition: color 120ms;
 
   [aria-current='true'] > & {
     color: ${colors.secondAccent};
   }
 `;
 
-// the Play of its clip: a column of every row (none: empty), the names one under the other; as small as the icons of
-// what it does, a key of the screen (in its blue, lit while it plays), white while its row is hovered
+// the Play of its clip: as small as the icons of what it does, white while its row is hovered
 const Play = styled.span`
-  flex: none;
-  width: 24px;
   display: flex;
 
   svg {
@@ -106,10 +133,8 @@ const Play = styled.span`
   }
 `;
 
-// its name, a badge of a preset of the synth after it (its description is under the list, of the current one alone)
-const Title = styled.div`
-  flex: 1 1 auto;
-  min-width: 0;
+// its name, a badge of a preset of the synth after it
+const Title = styled.span`
   display: flex;
   align-items: center;
   gap: 6px;
@@ -129,7 +154,7 @@ const Name = styled.span`
   }
 `;
 
-const Badge = styled.span`
+export const Badge = styled.span`
   ${text10};
   flex: none;
   padding: 0 4px;
@@ -143,12 +168,21 @@ const Badge = styled.span`
   text-transform: uppercase;
 `;
 
-// what it does but its clip (its Play says it): its icons, always in the same order
-const MARKED = PRESET_FEATURES.filter((feature) => feature !== 'clip');
+// its type and its character, cut short where they don't fit
+const Text = styled.span`
+  ${text12};
+  color: ${hexToRgba(colors.white, 0.8)};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.character {
+    color: ${colors.primaryDarkHighContrast};
+  }
+`;
 
 // a column each: the icons of the rows one under the other
 const Marks = styled.span`
-  flex: none;
   display: grid;
   grid-template-columns: repeat(${MARKED.length}, 14px);
   align-items: center;
@@ -163,188 +197,82 @@ const Marks = styled.span`
 // its listeners, the counts of the rows one under the other
 const Popularity = styled.span`
   ${text12};
-  flex: none;
-  min-width: 44px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
-  margin-right: 4px;
   font-variant-numeric: tabular-nums;
   color: ${colors.primaryDarkHighContrast};
 `;
 
-const Note = styled.div`
-  ${text12};
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  padding: 16px;
-  color: ${colors.primaryDarkHighContrast};
+const ListenersIcon = styled(AiOutlineFire)`
+  margin-left: auto;
 `;
 
-// a text button, as the Retry of a failed effect
-const Retry = styled.button.attrs({ type: 'button' })`
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: bold;
-  color: ${colors.secondAccent};
-  text-decoration: underline;
-  cursor: pointer;
-
-  &:focus {
-    outline: none;
-  }
-
-  &:focus-visible {
-    outline: 1px solid ${colors.secondAccent};
-    outline-offset: 2px;
-  }
-`;
-
-interface Props {
-  items: PresetListItem[];
-  currentId?: string;
-  loading: boolean;
-  hasMore?: boolean;
-  onLoadMore?: () => void;
-  // the list (or its next page) failed to load: what loads it again (none: it didn't fail)
-  onRetry?: () => void;
-  onSelect: (item: PresetListItem) => void;
-  // shown where the list is empty
-  empty: string;
-  favorites: ReadonlySet<string>;
-  // the preset whose clip plays (null: none), why none can play now (null: they can)
-  auditioning: string | null;
-  auditionBlocked: string | null;
-  onAudition: (item: PresetListItem) => void;
-  onStopAudition: () => void;
-  // the presets saved from this browser: their info can be edited
-  editable: ReadonlySet<string>;
-  onEditInfo: (item: PresetListItem) => void;
-}
-
-// the presets on the screen of the browser: the Play of a clip, their names (a badge of those of the synth), what
-// they do, their listeners; a star, Edit info of own ones, keys to copy the link of one and to report it
-export const PresetList = ({
-  items,
-  currentId,
-  loading,
-  hasMore,
-  onLoadMore,
-  onRetry,
-  onSelect,
-  empty,
-  favorites,
-  auditioning,
-  auditionBlocked,
-  onAudition,
-  onStopAudition,
-  editable,
-  onEditInfo,
-}: Props) => {
-  const root = React.useRef<HTMLDivElement>(null);
-  const sentinel = React.useRef<HTMLDivElement>(null);
-
-  // infinite scroll: load the next page when the end of the list becomes visible
-  React.useEffect(() => {
-    if (!hasMore || loading || !sentinel.current) return;
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onLoadMore?.(), {
-      root: root.current,
-    });
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [hasMore, loading, onLoadMore]);
-
-  // the selected row in view (an arrow stepped to it, the list opened on it): once a preset, as soon as its row is
-  // there (a page loaded after it doesn't scroll back to it)
-  const shown = React.useRef<string | undefined>(undefined);
-  React.useEffect(() => {
-    if (!currentId || shown.current === currentId || !root.current) return;
-    const row = [...root.current.querySelectorAll<HTMLElement>('[data-preset]')].find(
-      (element) => element.dataset['preset'] === currentId
-    );
-    if (!row) return;
-    shown.current = currentId;
-    row.scrollIntoView?.({ block: 'nearest' });
-  }, [currentId, items]);
-
-  const clipKey = (item: PresetListItem) => {
-    const playing = auditioning === item.id;
-    const blocked = !playing && auditionBlocked !== null;
-    const key = (
-      <ScreenKey
-        className='square'
-        aria-label={playing ? 'Stop its clip' : 'Play its clip'}
-        aria-pressed={playing}
-        disabled={blocked}
-        onClick={only(() => (playing ? onStopAudition() : onAudition(item)))}
-      >
-        {playing ? <StopIcon /> : <PlayIcon />}
-      </ScreenKey>
-    );
-    // no tooltip: only why it can't play now
-    return blocked ? (
-      <Tooltip title={auditionBlocked}>
-        <TipWrap>{key}</TipWrap>
-      </Tooltip>
-    ) : (
-      key
-    );
-  };
-
+// a row of the table
+const PresetRow = React.memo((props: RowProps) => {
+  const { item, index, selected, actions } = props;
   return (
-    <List ref={root} data-testid='preset-list'>
-      {items.map((item, index) => (
-        <Row
-          key={item.id}
-          data-preset={item.id}
-          aria-current={item.id === currentId || undefined}
-          onClick={() => onSelect(item)}
-        >
-          <Program aria-hidden>{String(index + 1).padStart(3, '0')}</Program>
-          <Play>{item.features.includes('clip') && clipKey(item)}</Play>
-          <Title>
-            <Name>{item.name}</Name>
-            {item.factory && <Badge>Factory</Badge>}
-          </Title>
-          <Marks className='wide'>
-            {MARKED.map((feature) => (
-              <span key={feature}>
-                {item.features.includes(feature) && <FeatureMark feature={feature} />}
-              </span>
-            ))}
-          </Marks>
-          <Popularity className='wide'>
-            {item.uniqueUsers > 0 && (
-              <>
-                <AiOutlineFire />
-                {item.uniqueUsers}
-              </>
-            )}
-          </Popularity>
-          <PresetKeys
-            id={item.id}
-            favorite={favorites.has(item.id)}
-            onEditInfo={editable.has(item.id) ? () => onEditInfo(item) : undefined}
-          />
-        </Row>
-      ))}
-      {loading && (
-        <Note>
-          <LoadingOutlined aria-label='Loading' />
-        </Note>
-      )}
-      {!loading && onRetry && (
-        <Note role='alert'>
-          Couldn't load the presets
-          <Retry onClick={onRetry}>Retry</Retry>
-        </Note>
-      )}
-      {!loading && !onRetry && items.length === 0 && <Note>{empty}</Note>}
-      {hasMore && !onRetry && <div ref={sentinel} style={{ height: 1, flex: 'none' }} />}
-    </List>
+    <Row
+      role='row'
+      data-preset={item.id}
+      aria-current={selected || undefined}
+      onClick={() => actions.select(item)}
+    >
+      <Program aria-hidden>{programOf(index)}</Program>
+      <Play>
+        <ClipKey {...props} />
+      </Play>
+      <Title role='cell'>
+        <Name>{item.name}</Name>
+        {item.factory && <Badge>Factory</Badge>}
+      </Title>
+      <Text role='cell' className='type'>
+        {typeOf(item)}
+      </Text>
+      <Text role='cell' className='character'>
+        {tagsOf(item)}
+      </Text>
+      <Marks role='cell'>
+        {MARKED.map((feature) => (
+          <span key={feature}>{item.features.includes(feature) && <FeatureMark feature={feature} />}</span>
+        ))}
+      </Marks>
+      <Popularity role='cell'>{item.uniqueUsers > 0 && item.uniqueUsers}</Popularity>
+      <FavoriteStar {...props} />
+    </Row>
+  );
+});
+
+// the presets of the list in a table: the Play of a clip, their names (a badge of those of the synth), what they are,
+// what they do, their listeners, a star
+export const PresetList = ({ browser }: { browser: PresetBrowserState }) => {
+  const { items } = browser;
+  const { root, sentinel } = useListScroll(browser);
+  return (
+    <Table role='table' aria-label='Presets'>
+      <Head role='row'>
+        <span role='columnheader'>#</span>
+        <span role='columnheader' aria-label='Clip' />
+        <span role='columnheader'>Name</span>
+        <span role='columnheader' className='type'>
+          Type
+        </span>
+        <span role='columnheader' className='character'>
+          Character
+        </span>
+        <span role='columnheader'>Features</span>
+        <span role='columnheader' aria-label='Listeners'>
+          <ListenersIcon />
+        </span>
+        <span role='columnheader' aria-label='Favorite' />
+      </Head>
+      <Rows ref={root} data-testid='preset-list' role='rowgroup'>
+        {items.map((item, index) => (
+          <PresetRow key={item.id} {...rowProps(browser, item, index)} />
+        ))}
+        <ListEnd browser={browser} sentinel={sentinel} />
+      </Rows>
+    </Table>
   );
 };

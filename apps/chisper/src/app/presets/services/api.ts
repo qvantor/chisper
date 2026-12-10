@@ -56,6 +56,8 @@ export const request = <T>(path: string, init?: RequestInit) => send<T>(path, in
 const queryGet = <T>(path: string) => send<T>(path, undefined, false);
 
 export const getPreset = (id: string) => request<Preset>(`/api/presets/${encodeURIComponent(id)}`);
+// the same, of a query (the card of the browser: the current preset of no row nor opening)
+export const queryPreset = (id: string) => queryGet<Preset>(`/api/presets/${encodeURIComponent(id)}`);
 
 export const isNameAvailable = (name: string) =>
   queryGet<NameAvailableResponse>(`/api/presets/name-available?${new URLSearchParams({ name })}`);

@@ -262,9 +262,17 @@ const MacroPlate = ({ id, index, count }: { id: MacroId; index: number; count: n
 
 // the knob of a macro, its level 0..1 in % (of the preset; while REC writes its line, the level written), a mark of its
 // level as it sounds while a line of the track plays it (a frame loop then only): it renders on its own level (the
-// section and the lane of the line in the piano roll). Pressed and let go it tells the track (REC writes as long as a
-// hand holds it)
-export const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
+// section, the lane of the line in the piano roll, the card of the browser of the presets: its name in the tooltip,
+// MACRO 1 by default). Pressed and let go it tells the track (REC writes as long as a hand holds it)
+export const MacroKnob = ({
+  id,
+  index,
+  name = SOURCE_LABELS[id],
+}: {
+  id: MacroId;
+  index: number;
+  name?: string;
+}) => {
   const [{ $macros, $written, $linesPlaying, lineMacro }, { setMacro, touchMacro }] = useModulation();
   const preset = useBehaviorSubjectField($macros, index);
   const written = useBehaviorSubjectField($written, index);
@@ -279,7 +287,7 @@ export const MacroKnob = ({ id, index }: { id: MacroId; index: number }) => {
         min={0}
         max={1}
         precision={MACRO_PRECISION}
-        name={SOURCE_LABELS[id]}
+        name={name}
         formatValue={formatLevel}
         defaultValue={0}
         onChange={(value) => setMacro(id, value)}

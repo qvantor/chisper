@@ -2,7 +2,7 @@ import React from 'react';
 import { styled } from 'styled-components';
 import { Tooltip } from 'antd';
 import { ICON_LINE, IconSvg as Icon, theme } from '@chisper/ui-kit';
-import { FEATURE_LOOKS, PresetFeature } from '@chisper/preset-schema';
+import { FEATURE_LOOKS, PRESET_FEATURES, PresetFeature } from '@chisper/preset-schema';
 
 const { colors } = theme;
 
@@ -22,17 +22,18 @@ export const StopIcon = () => (
   </Icon>
 );
 
-// made with AI: the head of a robot (its antenna, its eyes, its ears)
+// made with AI: the head of a robot (its antenna, its eyes, its ears), the head about the middle (a label beside it
+// is level with its eyes)
 const AiIcon = () => (
   <Icon>
     <g {...ICON_LINE}>
-      <rect x={3} y={5.4} width={10} height={8.4} rx={2} />
-      <path d='M8 5.4V3.4' />
-      <path d='M1.2 8.4v2.6M14.8 8.4v2.6' />
+      <rect x={3} y={4.4} width={10} height={8} rx={2} />
+      <path d='M8 4.4V2.9' />
+      <path d='M1.2 7.2v2.4M14.8 7.2v2.4' />
     </g>
-    <circle cx={8} cy={2.3} r={1.3} />
-    <circle cx={6} cy={9.4} r={1.2} />
-    <circle cx={10} cy={9.4} r={1.2} />
+    <circle cx={8} cy={1.9} r={1.2} />
+    <circle cx={6} cy={8.4} r={1.2} />
+    <circle cx={10} cy={8.4} r={1.2} />
   </Icon>
 );
 
@@ -71,7 +72,10 @@ export const FEATURE_ICONS: Record<PresetFeature, React.ComponentType> = {
   glide: GlideIcon,
 };
 
-// what a preset does: an icon each, its name and what it means in its tooltip
+// what a row marks with its icons, always in the same order: what it does but its clip (its Play says it)
+export const MARKED = PRESET_FEATURES.filter((feature) => feature !== 'clip');
+
+// what a preset does: an icon each, its name and what it means in its tooltip (its name alone: AI generated)
 const Mark = styled.span`
   flex: none;
   display: flex;
@@ -89,7 +93,7 @@ export const FeatureMark = ({ feature }: { feature: PresetFeature }) => {
   const { label, hint } = FEATURE_LOOKS[feature];
   const FeatureIcon = FEATURE_ICONS[feature];
   return (
-    <Tooltip title={`${label}: ${hint}`}>
+    <Tooltip title={hint ? `${label}: ${hint}` : label}>
       <Mark role='img' aria-label={label}>
         <FeatureIcon />
       </Mark>

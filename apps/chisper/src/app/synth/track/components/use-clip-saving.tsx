@@ -2,7 +2,7 @@ import React from 'react';
 import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { Turnstile } from '@marsidev/react-turnstile';
-import { CLIP_NAME_REFUSED, clipHash, clipNameAllowed } from '@chisper/preset-schema';
+import { Clip, CLIP_NAME_REFUSED, clipHash, clipNameAllowed } from '@chisper/preset-schema';
 import { CAPTCHA_TIMEOUT_MS, shareClip, TURNSTILE_SITE_KEY } from '../../../presets/services';
 import { useTrack } from '../modules/track';
 import { getClipEditToken, setClipEditToken } from '../services/clip-edit-tokens';
@@ -15,9 +15,11 @@ type PersistMode = 'save' | 'new';
 // the preset it plays
 export type SaveKind = PersistMode | 'share';
 
-// the clip saved: its id; existed: the same notes were saved before (their link)
+// the clip saved: its id, what it holds (the clip sent: one that existed has its notes and lines), existed: the
+// same notes were saved before (their link)
 interface PersistedClip {
   id: string;
+  clip: Clip;
   existed: boolean;
 }
 
@@ -51,12 +53,12 @@ export const usePersistClip = () => {
         const clip = $clip.value;
         const id = $id.value;
         if (mode === 'save' && id !== null) {
-          if (clipHash(clip) === $savedHash.value) return { id, existed: false };
+          if (clipHash(clip) === $savedHash.value) return { id, clip, existed: false };
           const editToken = getClipEditToken(id);
           if (editToken) {
             await updateClip(id, clip, editToken);
             setSaved(id, clip);
-            return { id, existed: false };
+            return { id, clip, existed: false };
           }
         }
         if (!turnstileToken) {
@@ -68,7 +70,7 @@ export const usePersistClip = () => {
         const result = await saveClip(clip, turnstileToken);
         if (result.editToken) setClipEditToken(result.id, result.editToken);
         setSaved(result.id, clip);
-        return { id: result.id, existed: result.existed };
+        return { id: result.id, clip, existed: result.existed };
       };
       // the server would refuse the name: told before the captcha
       if (!clipNameAllowed($clip.value.name)) {

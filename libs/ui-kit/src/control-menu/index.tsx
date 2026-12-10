@@ -484,8 +484,11 @@ export const MenuPanel = ({
       const target = e.target as Node;
       if (!ref.current?.contains(target) && !keepOpenOn?.current?.contains(target)) onClose();
     };
+    // (taken: a window of the app that closes on Escape, the presets, stays open)
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      onClose();
     };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', escape, true);
