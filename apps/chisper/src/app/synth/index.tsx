@@ -6,7 +6,13 @@ import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
 import { DEFAULT_WAVETABLE_PATH } from '@chisper/preset-schema';
 import { useApp } from '../app';
 import { Header, HeaderSection } from '../common/components';
-import { PresetSection, PresetsProvider } from '../presets';
+import {
+  PresetBrowser,
+  PresetBrowserProvider,
+  PresetSection,
+  PresetsProvider,
+  useBrowserClosing,
+} from '../presets';
 import { PerfHook } from '../perf/perf-hook';
 import {
   SynthProvider,
@@ -173,9 +179,11 @@ const TrackRoll = () => {
 
 const DesktopLayout = ({ screen, onScreenChange }: ScreenProps) => {
   const [{ $sounding }] = useTrack();
+  // OSC or FX chosen in the header shows: the browser of the presets over it closes
+  const chooseScreen = useBrowserClosing(onScreenChange);
   return (
     <>
-      <HeaderInternal screen={screen} onScreenChange={onScreenChange} />
+      <HeaderInternal screen={screen} onScreenChange={chooseScreen} />
       <Root>
         {/* the fx in the row of the oscillators, scrolled there */}
         {desktopScreen(screen) === 'osc' ? <SynthRowInternal /> : <FxScreen />}
@@ -191,6 +199,8 @@ const DesktopLayout = ({ screen, onScreenChange }: ScreenProps) => {
         />
       </Root>
       <TrackRoll />
+      {/* the browser of the presets over the synth in place of the roll (one closes the other) */}
+      <PresetBrowser bottom={KEY_HEIGHT + 1} />
     </>
   );
 };
@@ -363,14 +373,17 @@ const Internal = () => {
                   <PerfHook />
                   {/* a failed master limiter, on every screen: above the layout switch too */}
                   <LimiterStatus />
-                  {isMobile ? (
-                    <MobileLayout screen={screen} onScreenChange={setScreen} />
-                  ) : (
-                    // (Automate in clip in the menus of the knobs: the roll draws lines on the desktop alone)
-                    <AutomateInClip>
-                      <DesktopLayout screen={screen} onScreenChange={setScreen} />
-                    </AutomateInClip>
-                  )}
+                  {/* the state of the browser of the presets above the layout switch: an iPad turned keeps it */}
+                  <PresetBrowserProvider>
+                    {isMobile ? (
+                      <MobileLayout screen={screen} onScreenChange={setScreen} />
+                    ) : (
+                      // (Automate in clip in the menus of the knobs: the roll draws lines on the desktop alone)
+                      <AutomateInClip>
+                        <DesktopLayout screen={screen} onScreenChange={setScreen} />
+                      </AutomateInClip>
+                    )}
+                  </PresetBrowserProvider>
                 </MidiLearnInternal>
               </PresetsInternal>
             </KeyboardControllerProvider>

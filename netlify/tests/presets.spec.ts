@@ -68,6 +68,8 @@ const Q = {
   top: /AND \(p\.featured OR s\.popular\)/,
   counts: /GROUP BY category, subcategory/,
   list: /AS "cursorKey" FROM presets p LEFT JOIN preset_scores/,
+  total:
+    /^SELECT count\(\*\)::int AS total FROM presets p LEFT JOIN preset_scores s ON s\.preset_id = p\.id WHERE NOT p\.hidden/,
   anchor: /AS "anchorKey" FROM presets p LEFT JOIN preset_scores/,
   byIds: /p\.id = ANY/,
   exists: /^SELECT id FROM presets WHERE id/,
@@ -944,11 +946,12 @@ describe('GET /api/presets', () => {
   const list = (query = '') => call('GET', `/api/presets${query}`);
   const POPULAR_KEY = '[0.4,true,"2026-11-23T20:08:00.123456+00:00"]';
 
-  it('returns the newest visible presets by default', async () => {
+  it('returns the newest visible presets by default, how many there are on the first page', async () => {
     mockSql.respond(Q.list, rows(2));
+    mockSql.respond(Q.total, [{ total: 2 }]);
     const { status, body, headers } = await list();
     expect(status).toBe(200);
-    expect(body).toEqual({ items: [listItem(0), listItem(1)], nextCursor: null });
+    expect(body).toEqual({ items: [listItem(0), listItem(1)], nextCursor: null, total: 2 });
     expect(headers.get('Cache-Control')).toBe('public, s-maxage=60');
 
     const [query] = mockSql.find(Q.list);
@@ -993,6 +996,26 @@ describe('GET /api/presets', () => {
     expect(nextQuery.text).toContain(`AND ${after}`);
     expect(nextQuery.values).toEqual(['key-29', uuid(29), 31]);
     expect(mockSql.find(Q.anchor)).toHaveLength(0);
+  });
+
+  it('counts the presets of the filter on the first page alone, a next page tells no number', async () => {
+    mockSql.respond(Q.list, rows(31));
+    mockSql.respond(Q.total, [{ total: 75 }]);
+    const first = await list('?category=bass&tags=dark&q=acid');
+    expect(first.body.total).toBe(75);
+    const [count] = mockSql.find(Q.total);
+    const [query] = mockSql.find(Q.list);
+    // the conditions of the list, no order nor limit
+    expect(count.text).toBe(
+      'SELECT count(*)::int AS total FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id ' +
+        'WHERE NOT p.hidden AND p.category = $1 ' +
+        'AND p.tags @> $2::text[] AND (p.name ILIKE $3 OR p.description ILIKE $4 )'
+    );
+    expect(count.values).toEqual(query.values.slice(0, -1));
+
+    const next = await list(`?category=bass&tags=dark&q=acid&cursor=${first.body.nextCursor}`);
+    expect(next.body).not.toHaveProperty('total');
+    expect(mockSql.find(Q.total)).toHaveLength(1);
   });
 
   it('continues popular sort after the cursor: its rank, its clip, its creation', async () => {

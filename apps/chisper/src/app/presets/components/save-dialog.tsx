@@ -17,7 +17,9 @@ import {
   normalizePreset,
   PRESET_DEFAULTS,
   PRESET_NAME_MAX_LENGTH,
+  PresetClip,
   PresetData,
+  presetFeatures,
   PresetInfo,
   presetNameSchema,
   SavePresetRequest,
@@ -38,7 +40,7 @@ import {
 } from '../../common/components';
 import { useTrack } from '../../synth/track/modules/track';
 import { usePersistClip } from '../../synth/track/components/use-clip-saving';
-import { CurrentPreset, usePresets } from '../modules/presets';
+import { CurrentPreset, usePresets, WrittenPreset } from '../modules/presets';
 import { useDebounced } from '../hooks/use-debounced';
 import {
   ApiRequestError,
@@ -50,7 +52,7 @@ import {
   TURNSTILE_SITE_KEY,
   updatePreset,
 } from '../services';
-import { patchListedInfo } from './info-dialog';
+import { patchListedSave } from './info-dialog';
 import { draftOf, EMPTY_DRAFT, InfoDraft, InfoFields, infoOfDraft } from './info-fields';
 
 const NAME_CHECK_DEBOUNCE_MS = 300;
@@ -123,6 +125,12 @@ const soundOf = (): PresetData => {
     return PRESET_DEFAULTS;
   }
 };
+
+// what a save sends: the sound, the clip it opens with (null: none)
+const writtenOf = (data: unknown, clip: PresetClip | null): WrittenPreset => ({
+  data: normalizePreset(data),
+  clip,
+});
 
 // the category the dialog offers for a name and the sound (the user may take it off)
 const guessedCategory = (name: string, data: PresetData) => guessPresetInfo(name, data).category;
@@ -224,9 +232,9 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   };
 
   const { mutate, isPending } = useMutation({
-    // the body alone: the mutation function of react-query 5 gets its context too
-    mutationFn: (body: SavePresetRequest) => savePreset(body),
-    onSuccess: (result, body) => {
+    // `clip`: the one it opens with as sent
+    mutationFn: ({ body }: { body: SavePresetRequest; clip: PresetClip | null }) => savePreset(body),
+    onSuccess: (result, { body, clip }) => {
       // the sound saved before keeps its clip and its info
       const clipKept = body.clipId && result.clipId !== body.clipId ? ' Its clip is unchanged.' : '';
       setSavedResult({
@@ -235,7 +243,10 @@ export const SaveDialog = ({ open, onClose }: Props) => {
           ? `This sound is already saved as “${result.name}”.${clipKept} Its category and tags stay as they were: ${infoSummary(result.info)}.`
           : `“${result.name}” has been saved.`,
       });
-      setSaved(result);
+      // (a sound saved before is as it was: its clip, its info; the answer of the server tells it)
+      if (result.existed) return setSaved(result);
+      const written = writtenOf(body.data, clip);
+      setSaved({ ...result, written, dataFeatures: presetFeatures(written.data) });
     },
     onError: onSaveError,
     // the token is single use
@@ -246,15 +257,26 @@ export const SaveDialog = ({ open, onClose }: Props) => {
     },
   });
 
-  // `before`: the info it had (null: not known), the counts of the categories again where it moved
+  // `before`: the info it had (null: not known), the counts of the categories again where it moved; `clip`: the one
+  // it opens with as sent
   const overwriteMutation = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: UpdatePresetRequest; before: PresetInfo | null }) =>
-      updatePreset(id, body),
-    onSuccess: (result, { before }) => {
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: UpdatePresetRequest;
+      before: PresetInfo | null;
+      clip: PresetClip | null;
+    }) => updatePreset(id, body),
+    onSuccess: (result, { body, before, clip }) => {
       setSavedResult({ id: result.id, message: `“${result.name}” has been updated.` });
-      setSaved(result);
-      // its rows in the lists of the browser: an Edit info of one starts from what it has now
-      patchListedInfo(queryClient, result.id, result.info, before);
+      // (what its sound does as the server works it out)
+      const written = writtenOf(body.data, clip);
+      const saved = { ...result, written, dataFeatures: presetFeatures(written.data) };
+      setSaved(saved);
+      // its rows in the lists of the browser and its card: an Edit info of one starts from what it has now
+      patchListedSave(queryClient, saved, before);
     },
     onError: onSaveError,
   });
@@ -264,20 +286,23 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   const canOverwrite = validName && !nameTaken && editable !== null && info !== null;
   // the preset sent with the clip it opens with (null: none): the clip of the track, saved first unless it is so
   // already; its save failed (a toast told why): the preset isn't sent
-  const withClipId = async (send: (presetClipId: string | null) => void) => {
+  const sendWithClip = async (send: (clip: PresetClip | null) => void) => {
     if (!attach) return send(null);
     const saved = await clipSaving.persist();
-    if (saved) send(saved.id);
+    if (saved) send({ id: saved.id, clip: saved.clip });
   };
   const save = () => {
     if (!canSave || busy) return;
-    withClipId((presetClipId) =>
+    sendWithClip((clip) =>
       mutate({
-        name,
-        data: getSnapshot(),
-        turnstileToken: token,
-        clipId: presetClipId,
-        info: info ?? undefined,
+        body: {
+          name,
+          data: getSnapshot(),
+          turnstileToken: token,
+          clipId: clip?.id ?? null,
+          info: info ?? undefined,
+        },
+        clip,
       })
     );
   };
@@ -290,11 +315,12 @@ export const SaveDialog = ({ open, onClose }: Props) => {
         ? info
         : undefined;
     const before = $currentInfo.value;
-    withClipId((presetClipId) =>
+    sendWithClip((clip) =>
       overwriteMutation.mutate({
         id,
-        body: { name, data: getSnapshot(), editToken, clipId: presetClipId, info: sent },
+        body: { name, data: getSnapshot(), editToken, clipId: clip?.id ?? null, info: sent },
         before,
+        clip,
       })
     );
   };

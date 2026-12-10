@@ -337,6 +337,9 @@ export const track = ({
     const $recordMode = new PrimitiveBS<RecordMode>('extend');
     // notes recorded into the clip: the notes before and after (the roll keeps its selection on the same notes)
     const $recorded = new Subject<{ before: ClipNote[]; after: ClipNote[] }>();
+    // the Stop of the track (its key, its Space, the one of the clip right of the keys, the export, a MIDI Clock gone),
+    // not the stops of the clip of a preset heard from the browser as it steps (the browser's Play goes off with it)
+    const $stops = new Subject<void>();
     // the recording: the notes the inputs hold (by sourceKey; each goes into the loop as it is released), those
     // recorded while a drag edits the notes (they go in once it ends: its moves would take them away), the history
     // after the last change of the take (one step of the undo while nothing else changed it) and whether it was told
@@ -450,6 +453,7 @@ export const track = ({
       $recording,
       $recordMode,
       $recorded,
+      $stops,
       $auditioning,
       $auditionBlocked,
       player,
@@ -516,6 +520,7 @@ export const track = ({
         $recording,
         $recordMode,
         $recorded,
+        $stops,
         $auditioning,
         $auditionBlocked,
         $playing,
@@ -818,6 +823,43 @@ export const track = ({
         audition.stash = null;
         if (stash) put(stash);
       };
+      // the clip of a preset heard leaves the browser (it closed, the roll opened): over a track that was free it is
+      // the clip of the track now and plays on (its Stop stops it, nothing comes back); a clip of the user put aside
+      // comes back as endAudition puts it
+      const keepAudition = () => {
+        if (!$auditioning.value) return;
+        if (audition.stash) endAudition();
+        else $auditioning.next(false);
+      };
+      // a clip of the user the clip of a preset took the place of by hand: its notes one step of the undo back, the
+      // clip taken the user's now (a preset opened after it doesn't take its place, nor its undo)
+      const underTaken = ({ clip, history }: ClipState) => {
+        origin.byPreset = false;
+        $history.next(record(history, bodyOf(clip)));
+      };
+      // the clip of a preset taken into the track by hand for its editor (a click on it in the browser; false: not
+      // now, REC records or a clip of a link loads): the one heard plays on as the clip of the track; one not heard
+      // opens as a preset opens it, the transport as it was; the clip of the track already stays as it is (its edits)
+      const takeClip = (saved: PresetClip) => {
+        if ($recording.value || origin.linkLoading) return false;
+        // (the clip of another preset heard: the track as it was first)
+        if ($auditioning.value && $id.value !== saved.id) endAudition();
+        if ($auditioning.value) {
+          const { stash } = audition;
+          audition.stash = null;
+          $auditioning.next(false);
+          if (stash) {
+            recorder.modeChosen = false;
+            underTaken(stash);
+            setUrlClipId(saved.id);
+          }
+        } else if ($id.value !== saved.id) {
+          const mine = isFree() ? null : clipState();
+          openSaved(saved, !mine);
+          if (mine) underTaken(mine);
+        }
+        return true;
+      };
       // REC on, into the clip of the track: the one of a preset heard goes
       const recordTrack = () => {
         endAudition();
@@ -976,6 +1018,8 @@ export const track = ({
         // the track stops for the clip of a preset to come (heard once its sound plays)
         holdAudition: stopPlaying,
         endAudition,
+        keepAudition,
+        takeClip,
         // Play: from beat 0 TRACK_LEAD from now (the free LFOs of HOST with it); a MIDI Clock leads: armed, its Start
         // and Stop play it
         play: () => {
@@ -989,7 +1033,11 @@ export const track = ({
           playFrom(beat);
         },
         // (the clip of a preset heard stops for good: the clip of the track is back)
-        stop: () => ($auditioning.value ? endAudition() : stopPlaying()),
+        stop: () => {
+          if ($auditioning.value) endAudition();
+          else stopPlaying();
+          $stops.next();
+        },
         record: recordTrack,
         // REC off: the notes held go into the loop up to now; the track plays on
         stopRecording,

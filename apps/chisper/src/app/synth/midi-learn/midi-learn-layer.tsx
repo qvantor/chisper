@@ -143,11 +143,12 @@ export const MidiLearnLayer = ({ children }: React.PropsWithChildren) => {
     return () => document.body.classList.remove(MIDI_LEARN_CLASS);
   }, [learnMode]);
 
-  // Escape: no control waits, then no Learn mode
+  // Escape: no control waits, then no Learn mode (taken: the browser of the presets stays open)
   React.useEffect(() => {
     if (!learning && !learnMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      e.preventDefault();
       if ($learning.value) cancel();
       else setLearnMode(false);
     };

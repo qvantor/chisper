@@ -5,9 +5,12 @@ import { AppProvider } from '../app/app';
 import { createQueryClient } from '../app/app/query-client';
 import { SynthCoreProvider, InputControllerProvider } from '../app/synth/common/modules';
 import { PresetsProvider, usePresets } from '../app/presets/modules/presets';
+import { PresetBrowserProvider } from '../app/presets/components/preset-browser';
 import { TrackContext } from '../app/synth/track/modules/track';
 import type { TrackModule } from '../app/synth/track/modules/track';
-import { fakeTrack, immediateSoundSwitch } from './models';
+import type { SoundSwitchModule } from '../app/synth/common/modules/sound-switch';
+import { ModulationContext } from '../app/synth/common/modules/modulation';
+import { createModulation, fakeTrack, immediateSoundSwitch } from './models';
 
 type PresetsModule = ReturnType<typeof usePresets>;
 
@@ -27,30 +30,38 @@ const Capture = ({ onModel }: { onModel: (module: PresetsModule) => void }) => {
   return null;
 };
 
-// renders the ui inside the providers the preset components need, returns the presets model to drive it; the track
-// (its clip goes with a preset) a fake one with an empty clip unless given
+// renders the ui inside the providers the preset components need, returns the presets model to drive it and the
+// modulation (the macros of the card of the browser: a preset applies its routes and levels there); the track (its clip
+// goes with a preset) a fake one with an empty clip unless given, the sound switch one that applies a preset at once
+// unless given
 export const renderWithPresets = (
   ui: React.ReactElement,
-  { track = fakeTrack() }: { track?: TrackModule } = {}
+  {
+    track = fakeTrack(),
+    soundSwitch = immediateSoundSwitch(),
+  }: { track?: TrackModule; soundSwitch?: SoundSwitchModule } = {}
 ) => {
+  const modulation = createModulation();
   // the app's (what it reports), without retries
   const queryClient = createQueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   let presets: PresetsModule | undefined;
-  const soundSwitch = immediateSoundSwitch();
   // a wrapper, not a parent element, so rerender() keeps the same providers and models
   const wrapper = ({ children }: React.PropsWithChildren) => (
     <QueryClientProvider client={queryClient}>
       <AppProvider initial={{}}>
         <SynthCoreProvider initial={undefined}>
           <InputControllerProvider initial={undefined}>
-            <TrackContext.Provider value={track}>
-              <PresetsProvider initial={undefined} soundSwitch={soundSwitch} track={track}>
-                <Capture onModel={(module) => (presets = module)} />
-                {children}
-              </PresetsProvider>
-            </TrackContext.Provider>
+            <ModulationContext.Provider value={modulation}>
+              <TrackContext.Provider value={track}>
+                <PresetsProvider initial={undefined} soundSwitch={soundSwitch} track={track}>
+                  <Capture onModel={(module) => (presets = module)} />
+                  {/* (the browser of the presets reads its state there, as above the layouts of the app) */}
+                  <PresetBrowserProvider>{children}</PresetBrowserProvider>
+                </PresetsProvider>
+              </TrackContext.Provider>
+            </ModulationContext.Provider>
           </InputControllerProvider>
         </SynthCoreProvider>
       </AppProvider>
@@ -58,5 +69,5 @@ export const renderWithPresets = (
   );
   const result = render(ui, { wrapper });
   if (!presets) throw new Error('presets model is not initialized');
-  return { ...result, presets, queryClient };
+  return { ...result, presets, modulation, queryClient };
 };

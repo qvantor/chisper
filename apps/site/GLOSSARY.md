@@ -204,6 +204,10 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | star (that adds a favorite)                         | la estrella                                | der Stern                                   |                                                                 |
 | to listen to (a clip from the list)                 | escuchar                                   | anhören                                     | es: oír                                                         |
 | icon (of a row: what a preset does)                 | el icono                                   | das Icon                                    | de: Symbol                                                      |
+| window (over the synth: the presets, the roll)      | la ventana                                 | das Fenster                                 | de: Dialog (that asks and closes: Save, the export)             |
+| card (of the selected preset, beside the list)      | la ficha                                   | die Karte                                   | es: tarjeta; de: Steckbrief                                     |
+| player (under the list of presets on a phone)       | el reproductor                             | der Player                                  | es: minirreproductor; de: Abspieler                             |
+| listener (of a preset: who stayed with it)          | el oyente                                  | der Zuhörer                                 | es: usuario; de: Hörer                                          |
 
 ## Playing
 

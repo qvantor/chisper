@@ -146,12 +146,15 @@ export type PresetFeature = (typeof PRESET_FEATURES)[number];
 export const DATA_FEATURES = ['tempo-sync', 'mono', 'glide'] as const;
 export type DataFeature = (typeof DATA_FEATURES)[number];
 
-export const FEATURE_LOOKS: Record<PresetFeature, { label: string; hint: string }> = {
-  clip: { label: 'With clip', hint: 'Opens with its clip' },
-  ai: { label: 'AI generated', hint: 'Made with AI' },
-  'tempo-sync': { label: 'Tempo-sync', hint: 'Follows the tempo: LFOs, envelopes or effects in BPM' },
-  mono: { label: 'Mono', hint: 'Plays one note at a time' },
-  glide: { label: 'Glide', hint: 'Glides from note to note' },
+// its name and what it means, the same text wherever the browser tells it (the tooltip of its icon and of its filter,
+// the card of a preset); no hint: AI generated, its name says it (its chip of the filters, every chip tells something
+// on hover: `filterHint`)
+export const FEATURE_LOOKS: Record<PresetFeature, { label: string; hint?: string; filterHint?: string }> = {
+  clip: { label: 'With clip', hint: 'Opens with a clip in the track' },
+  ai: { label: 'AI generated', filterHint: 'Made with AI' },
+  'tempo-sync': { label: 'Tempo-sync', hint: 'Its LFOs, envelopes or effects move with the tempo' },
+  mono: { label: 'Mono', hint: 'One note at a time' },
+  glide: { label: 'Glide', hint: 'Slides from note to note' },
 };
 
 // in the order of PRESET_FEATURES

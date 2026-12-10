@@ -376,6 +376,24 @@ describe('the macros', () => {
     expect(moves).toEqual([{ levels: [0, 0, 0, 0] }, { levels: [1, 0, 0.125, 0] }]);
   });
 
+  it('sets the levels of the preset again: those of a line that holds its macro wait, none written nor taken', () => {
+    const analytics = recordAnalytics();
+    const module = createModulation();
+    const [{ $macros, $written }, { setPresetMacros, setMacro, setAutomation }] = module;
+    setMacro('macro1', 0.5);
+    setMacro('macro4', 0.5);
+    const record = jest.fn(() => true);
+    setAutomation({ holds: (k) => k === 1, level: () => null, record });
+    const moves = movesOf(module);
+    setPresetMacros([0.25, 2, null, NaN]);
+    expect($macros.value).toEqual([0.25, 1, 0, 0.5]);
+    // (one message: the macro the line holds waits for it, those of a null as they are)
+    expect(moves).toEqual([{ levels: [0.25, null, null, null] }]);
+    expect(record).not.toHaveBeenCalled();
+    expect($written.value).toEqual([null, null, null, null]);
+    expect(analytics.features()).toEqual(['macro:macro1', 'macro:macro4']);
+  });
+
   it('takes the levels of a snapshot within 0..1, an odd value as 0', () => {
     const [{ $macros }] = createModulation();
     applySnapshot({ mac: { m1: 1.5, m2: -0.5, m3: 'x' as unknown as number, m4: 0.75 } });

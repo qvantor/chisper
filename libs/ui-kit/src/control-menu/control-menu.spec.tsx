@@ -225,9 +225,12 @@ describe('the menu of a control', () => {
   it('closes on Escape, a press out of it, a scroll; a press in it turns no knob', () => {
     const { knob, onChange } = setup({ modulations: [route('env2')] });
     fireEvent.contextMenu(knob);
+    // its Escape taken: nothing else closes on it (a window of the app)
+    let escaped = true;
     act(() => {
-      fireEvent.keyDown(document, { key: 'Escape' });
+      escaped = fireEvent.keyDown(document, { key: 'Escape' });
     });
+    expect(escaped).toBe(false);
     expect(menu()).toBeNull();
 
     fireEvent.contextMenu(knob);

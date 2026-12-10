@@ -17,6 +17,24 @@ export const sectionStyle = css`
   box-shadow: ${SECTION_SHADOW};
 `;
 
+// a window over the synth as the editor of the wavetables is (the piano roll, the browser of the presets): from under
+// the header to over the row of the keys (its height, its own `bottom`), the keys stay; a section of the synth, its
+// header over its screen. Over the dots of the routes of the knobs (4), under the tooltips and menus
+export const overSynthStyle = css`
+  position: fixed;
+  top: 80px;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: ${theme.colors.primary};
+  box-shadow: ${SECTION_SHADOW};
+  outline: none;
+`;
+
 // the header of a section of the synth: its grey, its white bold label
 export const barStyle = css`
   ${textBold12};

@@ -781,6 +781,15 @@ export const MACRO_NAME_KEYS = {
   macro3: 'n3',
   macro4: 'n4',
 } as const satisfies Record<MacroId, string>;
+// the levels of the macros of a preset (its data, a snapshot of the app) in the order of MACROS, as the app takes them:
+// within 0..1, a missing one (or not a number) 0
+export const macroLevels = (data: Record<string, unknown>) => {
+  const mac = (data['mac'] ?? {}) as Partial<Record<string, unknown>>;
+  return MACROS.map((id) => {
+    const level = mac[MACRO_KEYS[id]];
+    return typeof level === 'number' && Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
+  });
+};
 // the longest name of a macro (a line under its knob)
 export const MACRO_NAME_MAX_LENGTH = 20;
 export const isMacro = (source: string): source is MacroId => (MACROS as readonly string[]).includes(source);
@@ -1176,6 +1185,8 @@ export interface Preset {
 export interface PresetsPage {
   items: PresetListItem[];
   nextCursor: string | null;
+  // the presets of the filter, on its first page (missing on the next ones and on a list of the browser)
+  total?: number;
 }
 
 export interface SavePresetResponse {

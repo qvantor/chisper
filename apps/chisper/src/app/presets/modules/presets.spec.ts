@@ -14,6 +14,7 @@ import {
 import {
   createEnvelopes,
   createFx,
+  createModulation,
   createSynth,
   fakeTrack,
   immediateSoundSwitch,
@@ -253,6 +254,29 @@ describe('presets model', () => {
     next();
     await flush();
     expect($current.value?.id).toBe('b');
+  });
+
+  it('◀ ▶ step from the preset opening (a row of the browser clicked, its sound still to come), not the current one', async () => {
+    const { pending, soundSwitch } = deferredSwitch();
+    const {
+      model: [{ $current, $opening }, { setList, loadById, next, prev }],
+    } = setup(soundSwitch);
+    await flush();
+    getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.1)));
+    setList(['a', 'b', 'c', 'd', 'e', 'f'].map(listItem));
+    await loadById('a');
+    pending.shift()?.();
+    expect($current.value?.id).toBe('a');
+
+    await loadById('e');
+    expect($opening.value?.id).toBe('e');
+    await next();
+    expect($opening.value?.id).toBe('f');
+    // fast clicks walk the list
+    await prev();
+    await prev();
+    expect($opening.value?.id).toBe('d');
+    expect($current.value?.id).toBe('a');
   });
 
   it('loads the popular presets once on init', async () => {
@@ -1088,6 +1112,7 @@ describe('presets model', () => {
         current: { id: 's1', name: 'Saved' },
         loadedHash: presetHash({}),
         data: getSnapshot(),
+        macros: [0, 0, 0, 0],
       });
 
       setEnvelopeValue('env1', 'attack', ENVELOPE_DEFAULTS.env1.attack);
@@ -1106,6 +1131,7 @@ describe('presets model', () => {
         current: { id: 'a', name: 'Preset a', auto: true },
         loadedHash: presetHash(preset('a', 0.5).data),
         data: getSnapshot(),
+        macros: [0, 0, 0, 0],
       });
     });
 
@@ -1135,6 +1161,85 @@ describe('presets model', () => {
       setEnvelopeValue('env1', 'attack', 0.4);
       window.dispatchEvent(new Event('pagehide'));
       expect(tabState()?.data.env.e1.attack).toBe(0.4);
+    });
+  });
+
+  describe('the levels of the macros of the preset', () => {
+    // a preset of the levels of its macros (MACRO 1 and 3)
+    const withMacros = (id: string, m1: number, m3: number) =>
+      ({ id, name: `Preset ${id}`, data: { mac: { m1, m3 } } }) as unknown as Preset;
+    // (the modulation first: the state of the tab is restored as the presets model starts)
+    const setupMacros = () => {
+      const mod = createModulation();
+      return { ...setup(), mod };
+    };
+
+    it('are those it opened with: a turn leaves them, a save takes the levels saved, Init none', async () => {
+      const {
+        mod: [, { setMacro }],
+        model: [{ $presetMacros }, { loadById, setSaved, reset }],
+      } = setupMacros();
+      expect($presetMacros.value).toBeNull();
+      getPresetMock.mockResolvedValue(withMacros('p1', 0.25, 0.75));
+      await loadById('p1');
+      expect($presetMacros.value).toEqual([0.25, 0, 0.75, 0]);
+
+      setMacro('macro2', 0.4);
+      expect($presetMacros.value).toEqual([0.25, 0, 0.75, 0]);
+      setSaved({ id: 's1', name: 'Saved' });
+      expect($presetMacros.value).toEqual([0.25, 0.4, 0.75, 0]);
+
+      reset();
+      expect($presetMacros.value).toBeNull();
+    });
+
+    it('a reload keeps them, not the levels as edited (a state of before: none known)', async () => {
+      jest.useFakeTimers();
+      getUrlPresetIdMock.mockReturnValue('p1');
+      sessionStorage.setItem(
+        'presetState',
+        JSON.stringify({
+          current: { id: 'p1', name: 'Preset p1' },
+          loadedHash: presetHash(withMacros('p1', 0.25, 0.75).data),
+          data: withMacros('p1', 0.5, 0.75).data,
+          macros: [0.25, 0, 0.75, 0],
+        })
+      );
+      const {
+        mod: [{ $macros }],
+        model: [{ $presetMacros, $dirty }],
+      } = setupMacros();
+      expect($macros.value).toEqual([0.5, 0, 0.75, 0]);
+      expect($presetMacros.value).toEqual([0.25, 0, 0.75, 0]);
+      expect($dirty.value).toBe(true);
+      jest.advanceTimersByTime(200);
+      expect(tabState().macros).toEqual([0.25, 0, 0.75, 0]);
+      stopModels();
+
+      const { macros: _, ...before } = tabState();
+      sessionStorage.setItem('presetState', JSON.stringify(before));
+      const {
+        model: [{ $current, $presetMacros: $restored }],
+      } = setupMacros();
+      expect($current.value).toEqual({ id: 'p1', name: 'Preset p1' });
+      expect($restored.value).toBeNull();
+    });
+
+    it('levels out of 0..1 in the storage are refused with the state', async () => {
+      getUrlPresetIdMock.mockReturnValue('p1');
+      getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.5)));
+      sessionStorage.setItem(
+        'presetState',
+        JSON.stringify({
+          current: { id: 'p1', name: 'Preset p1' },
+          loadedHash: null,
+          data: {},
+          macros: [2, 0, 0, 0],
+        })
+      );
+      setupMacros();
+      await flush();
+      expect(getPresetMock).toHaveBeenCalledWith('p1');
     });
   });
 
@@ -1360,6 +1465,25 @@ describe('presets model', () => {
       expect($top.value?.[1]).toEqual(fullItem('p2'));
       // of another preset: the current one keeps its own
       setInfo('p2', EMPTY_PRESET_INFO);
+      expect($currentInfo.value).toEqual(info);
+    });
+
+    it('takes the info of an Edit info of the preset opening: it becomes current with it, not with its answer', async () => {
+      const { pending, soundSwitch } = deferredSwitch();
+      const {
+        model: [{ $current, $currentInfo, $opened }, { loadById, setInfo }],
+      } = setup(soundSwitch);
+      await flush();
+      getPresetMock.mockResolvedValue({ ...preset('p1', 0.5), info: EMPTY_PRESET_INFO });
+      await loadById('p1');
+      expect($opened.value?.id).toBe('p1');
+
+      setInfo('p1', info);
+      // (the card shows the answer of its opening)
+      expect($opened.value?.info).toEqual(info);
+      expect($current.value).toBeNull();
+      pending.shift()?.();
+      expect($current.value?.id).toBe('p1');
       expect($currentInfo.value).toEqual(info);
     });
   });
@@ -1614,6 +1738,55 @@ describe('presets model', () => {
       expect(toast.error).toHaveBeenCalledWith('Server down');
     });
 
+    it('hears the clip a save of the current preset wrote, not asked for (the CDN answers the one of before)', async () => {
+      const {
+        model: [, { setSaved, audition }],
+        track: [, { auditionClip }],
+      } = setup();
+      const written = { data: normalizePreset({}), clip };
+      setSaved({ id: 'p1', name: 'Preset p1', clipId: 'c1', info: EMPTY_PRESET_INFO, written });
+
+      await audition('p1');
+      expect(getPresetMock).not.toHaveBeenCalled();
+      expect(auditionClip).toHaveBeenCalledWith(clip);
+    });
+
+    it('knows a preset saved as the save wrote it: factory and AI of the one overwritten; nothing of a sound saved before', async () => {
+      const {
+        model: [{ $opened }, { loadById, setSaved }],
+      } = setup();
+      getPresetMock.mockResolvedValue({
+        ...withClip('p1'),
+        info: EMPTY_PRESET_INFO,
+        factory: true,
+        features: ['clip', 'ai'],
+      });
+      await loadById('p1');
+      const data = normalizePreset({});
+      const info = { ...EMPTY_PRESET_INFO, description: 'Now' };
+      setSaved({
+        id: 'p1',
+        name: 'Renamed',
+        clipId: null,
+        info,
+        dataFeatures: ['mono'],
+        written: { data, clip: null },
+      });
+      expect($opened.value).toEqual({
+        id: 'p1',
+        name: 'Renamed',
+        data,
+        clip: null,
+        info,
+        factory: true,
+        features: ['ai', 'mono'],
+      });
+
+      // (a sound saved before: the server keeps its clip)
+      setSaved({ id: 'p2', name: 'Saved before', clipId: 'c9', info: EMPTY_PRESET_INFO });
+      expect($opened.value).toBeNull();
+    });
+
     it('Stop gives the track its clip back; a start still to come never plays', async () => {
       const { pending, soundSwitch, $switching } = endingSwitch();
       const {
@@ -1626,6 +1799,24 @@ describe('presets model', () => {
       stopAudition();
       expect($auditioning.value).toBeNull();
       expect(endAudition).toHaveBeenCalledTimes(1);
+      $switching.next(false);
+      expect(playAudition).not.toHaveBeenCalled();
+    });
+
+    it('closed before the clip heard plays (its sound still fading in), the clip never plays', async () => {
+      const { pending, soundSwitch, $switching } = endingSwitch();
+      const {
+        model: [{ $auditioning }, { toggleBrowser, audition }],
+        track: [, { auditionClip, playAudition, keepAudition }],
+      } = setup(soundSwitch);
+      toggleBrowser();
+      getPresetMock.mockResolvedValue(withClip('p1'));
+      await audition('p1');
+      pending.shift()?.();
+      expect(auditionClip).toHaveBeenCalledWith(clip);
+      toggleBrowser();
+      expect($auditioning.value).toBeNull();
+      expect(keepAudition).toHaveBeenCalledTimes(1);
       $switching.next(false);
       expect(playAudition).not.toHaveBeenCalled();
     });
@@ -1667,6 +1858,23 @@ describe('presets model', () => {
       expect(track[1].playAudition).not.toHaveBeenCalled();
     });
 
+    it('knows the answer of the preset opening at once, its clip, before its sound plays; none after a save', async () => {
+      const { pending, soundSwitch } = endingSwitch();
+      const {
+        model: [{ $opened, $current }, { loadById, setSaved }],
+      } = setup(soundSwitch);
+      getPresetMock.mockResolvedValue(withClip('p1'));
+      await loadById('p1');
+      // in the fade: the card of the browser shows it
+      expect($opened.value).toMatchObject({ id: 'p1', clip });
+      expect($current.value).toBeNull();
+      pending.shift()?.();
+      expect($current.value?.id).toBe('p1');
+
+      setSaved({ id: 'p2', name: 'Preset p2' });
+      expect($opened.value).toBeNull();
+    });
+
     it('ends with the clip the track stops itself (its Stop, REC, a MIDI Clock)', async () => {
       const {
         model: [{ $auditioning }, { audition }],
@@ -1678,6 +1886,158 @@ describe('presets model', () => {
       expect(track[1].playAudition).toHaveBeenCalledTimes(1);
       track[1].endAudition();
       expect($auditioning.value).toBeNull();
+    });
+
+    it('ends as ◀ ▶ or Init of the header open another sound, Play of the browser off; its clip opens as it would', async () => {
+      const {
+        model: [{ $auditioning, $current, $browserPlay }, { audition, setList, next, reset, setBrowserPlay }],
+        track: [, { endAudition, openPresetClip }],
+      } = setup();
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      setList(['p1', 'p2'].map(listItem));
+      setBrowserPlay(true);
+      await audition('p1');
+      expect($auditioning.value).toBe('p1');
+      expect(openPresetClip).not.toHaveBeenCalled();
+
+      await next();
+      expect(endAudition).toHaveBeenCalledTimes(1);
+      expect($auditioning.value).toBeNull();
+      expect($browserPlay.value).toBe(false);
+      expect($current.value?.id).toBe('p2');
+      expect(openPresetClip).toHaveBeenCalledWith(clip);
+
+      setBrowserPlay(true);
+      await audition('p1');
+      reset();
+      expect(endAudition).toHaveBeenCalledTimes(2);
+      expect($auditioning.value).toBeNull();
+      expect($browserPlay.value).toBe(false);
+      expect($current.value).toBeNull();
+    });
+  });
+
+  describe('the clip of a preset taken by hand (a click on it in the browser)', () => {
+    const clip = { id: 'c1', clip: { bpm: 100, length: CLIP_BAR, notes: [], name: 'Riff' } };
+
+    it('the one heard plays on as the clip of the track: no clip heard from the browser, its Play off', async () => {
+      const { features } = recordAnalytics();
+      const {
+        model: [{ $auditioning, $browserPlay }, { audition, setBrowserPlay, takeClip }],
+        track: [{ $playing }, { takeClip: takeTrackClip, endAudition }],
+      } = setup();
+      getPresetMock.mockResolvedValue({ ...preset('p1', 0.5), clip });
+      setBrowserPlay(true);
+      await audition('p1');
+      expect($playing.value).toBe(true);
+
+      expect(takeClip(clip)).toBe(true);
+      expect(takeTrackClip).toHaveBeenCalledWith(clip);
+      expect($auditioning.value).toBeNull();
+      expect($browserPlay.value).toBe(false);
+      expect($playing.value).toBe(true);
+      expect(endAudition).not.toHaveBeenCalled();
+      expect(features()).toEqual(['preset:audition', 'preset:take_clip']);
+    });
+
+    it('taken before its sound plays, it does not start once it does', async () => {
+      const pending: (() => void)[] = [];
+      const $switching = new BehaviorSubject<boolean>(false);
+      const soundSwitch = [
+        { $progress: new BehaviorSubject<number | null>(null), $switching },
+        {
+          switchSound: (apply: () => void) => {
+            $switching.next(true);
+            pending.push(apply);
+          },
+        },
+      ] as unknown as SoundSwitchModule;
+      const {
+        model: [{ $auditioning }, { audition, takeClip }],
+        track: [, { auditionClip, playAudition }],
+      } = setup(soundSwitch);
+      getPresetMock.mockResolvedValue({ ...preset('p1', 0.5), clip });
+      await audition('p1');
+      pending.shift()?.();
+      expect(auditionClip).toHaveBeenCalledWith(clip);
+
+      expect(takeClip(clip)).toBe(true);
+      $switching.next(false);
+      expect(playAudition).not.toHaveBeenCalled();
+      expect($auditioning.value).toBeNull();
+    });
+
+    it('not now (REC records): nothing changes, no use', () => {
+      const { features } = recordAnalytics();
+      const {
+        model: [{ $browserPlay }, { setBrowserPlay, takeClip }],
+        track: [{ $auditionBlocked }],
+      } = setup();
+      setBrowserPlay(true);
+      $auditionBlocked.next('rec');
+      expect(takeClip(clip)).toBe(false);
+      expect($browserPlay.value).toBe(true);
+      expect(features()).toEqual([]);
+    });
+  });
+
+  describe('the browser', () => {
+    it('opens and closes, closing the piano roll as it opens; closed, the clip heard from it is left to the track', async () => {
+      const {
+        model: [{ $browserOpen, $auditioning }, { setBrowserOpen, toggleBrowser, audition }],
+        track: [{ $rollOpen }, { setRollOpen, endAudition, keepAudition }],
+      } = setup();
+      $rollOpen.next(true);
+      toggleBrowser();
+      expect($browserOpen.value).toBe(true);
+      expect(setRollOpen).toHaveBeenCalledWith(false);
+      expect($rollOpen.value).toBe(false);
+
+      getPresetMock.mockResolvedValue({
+        ...preset('p1', 0.5),
+        clip: { id: 'c1', clip: { bpm: 100, length: CLIP_BAR, notes: [] } },
+      });
+      await audition('p1');
+      expect($auditioning.value).toBe('p1');
+      toggleBrowser();
+      expect($browserOpen.value).toBe(false);
+      expect($auditioning.value).toBeNull();
+      expect(keepAudition).toHaveBeenCalledTimes(1);
+      expect(endAudition).not.toHaveBeenCalled();
+
+      // closed again: nothing heard, nothing left
+      setBrowserOpen(false);
+      expect(keepAudition).toHaveBeenCalledTimes(1);
+
+      // the piano roll opened (the clip right of the keys clicked) closes it so
+      toggleBrowser();
+      await audition('p1');
+      expect($auditioning.value).toBe('p1');
+      $rollOpen.next(true);
+      expect($browserOpen.value).toBe(false);
+      expect($auditioning.value).toBeNull();
+      expect(keepAudition).toHaveBeenCalledTimes(2);
+      expect(endAudition).not.toHaveBeenCalled();
+    });
+
+    it('turns its Play off as it closes', () => {
+      const {
+        model: [{ $browserPlay }, { setBrowserOpen, setBrowserPlay }],
+      } = setup();
+      setBrowserOpen(true);
+      setBrowserPlay(true);
+      setBrowserOpen(false);
+      expect($browserPlay.value).toBe(false);
+    });
+
+    it('closes as the piano roll opens (its preview, Automate in clip)', () => {
+      const {
+        model: [{ $browserOpen }, { setBrowserOpen }],
+        track: [{ $rollOpen }],
+      } = setup();
+      setBrowserOpen(true);
+      $rollOpen.next(true);
+      expect($browserOpen.value).toBe(false);
     });
   });
 });

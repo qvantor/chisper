@@ -1,5 +1,4 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
 import { css, styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
 import { ConfigProvider, Modal, ModalProps } from 'antd';
@@ -123,26 +122,6 @@ type Props = Omit<ModalProps, 'footer' | 'closeIcon' | 'centered' | 'styles' | '
   // outline then): its keys out of the tab order (ChoiceKeys `focusable`, Key `tabIndex`), so the trap of antd
   // focuses the dialog itself, with a close key of its own
   focusless?: boolean;
-  // keys in the header after the title (the lists of the presets)
-  headerKeys?: React.ReactNode;
-};
-
-// keys put into the header of antd after its title, not in it: the title names the dialog (its aria-labelledby), the
-// names of keys in it would be read as its name too
-const HeaderKeys = ({ children }: { children: React.ReactNode }) => {
-  const anchor = React.useRef<HTMLSpanElement>(null);
-  const [header, setHeader] = React.useState<Element | null>(null);
-  React.useLayoutEffect(
-    () =>
-      setHeader(anchor.current?.closest('.ant-modal-container')?.querySelector('.ant-modal-header') ?? null),
-    []
-  );
-  return (
-    <>
-      <span ref={anchor} hidden />
-      {header && createPortal(children, header)}
-    </>
-  );
 };
 
 // no Tab while a dialog of no focus is open: nothing in it to go to, the trap of antd would let it out to the page
@@ -156,8 +135,13 @@ const useNoTab = (on: boolean) =>
     return () => window.removeEventListener('keydown', stop, true);
   }, [on]);
 
+// the fields and boxes of antd of a dark screen outside a dialog (the browser of the presets) as a dialog has them
+export const ScreenTheme = ({ children }: React.PropsWithChildren) => (
+  <ConfigProvider theme={DIALOG_THEME}>{children}</ConfigProvider>
+);
+
 // a dialog of the synth: its title in its header, a close key, no footer of antd (a Bar of keys in its content)
-export const Dialog = ({ focusless = false, headerKeys, children, ...props }: Props) => {
+export const Dialog = ({ focusless = false, children, ...props }: Props) => {
   useNoTab(focusless && Boolean(props.open));
   return (
     <ConfigProvider theme={DIALOG_THEME}>
@@ -174,7 +158,6 @@ export const Dialog = ({ focusless = false, headerKeys, children, ...props }: Pr
             <AiOutlineClose />
           </CloseKey>
         )}
-        {headerKeys && <HeaderKeys>{headerKeys}</HeaderKeys>}
         {children}
       </Root>
     </ConfigProvider>

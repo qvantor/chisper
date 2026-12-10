@@ -1,6 +1,14 @@
-import { BehaviorSubject, combineLatest } from 'rxjs';
-import { PrimitiveBS } from '@chisper/rxjs-react';
-import { Clip, clipHash, ClipResponse, emptyClip, TEMPO_DEFAULT } from '@chisper/preset-schema';
+import { BehaviorSubject, combineLatest, Subject } from 'rxjs';
+import { ArrayBS, PrimitiveBS } from '@chisper/rxjs-react';
+import {
+  Clip,
+  clipHash,
+  ClipResponse,
+  emptyClip,
+  MacroId,
+  MACROS,
+  TEMPO_DEFAULT,
+} from '@chisper/preset-schema';
 import { appModel } from '../app/app/modules/app-module';
 import { envelopes } from '../app/synth/common/modules/envelopes';
 import { lfos } from '../app/synth/common/modules/lfos';
@@ -176,7 +184,8 @@ export const immediateSoundSwitch = () =>
 // a track for the presets without the synth: an empty clip not saved (a spec puts its clip in); a save of it takes
 // its id and hash and it tells a change as the track does, the clips of presets it is given are recorded. A clip
 // heard from the list (auditionClip) is taken unless the spec blocks it (`$auditionBlocked`: REC, a MIDI Clock),
-// `$auditioning` until endAudition
+// `$auditioning` until endAudition, or keepAudition (the track free: it plays on); the clip of a preset taken by hand
+// (takeClip) unless REC records (`$auditionBlocked` 'rec'), the one heard plays on
 export const fakeTrack = () => {
   const $clip = new BehaviorSubject<Clip>(emptyClip(TEMPO_DEFAULT));
   const $id = new PrimitiveBS<string | null>(null);
@@ -187,6 +196,12 @@ export const fakeTrack = () => {
   const $playing = new PrimitiveBS<boolean>(false);
   // Play of the track (its loop, or the clip of a preset heard)
   const $armed = new PrimitiveBS<boolean>(false);
+  // the piano roll over the synth (the presets browser and it: one at a time)
+  const $rollOpen = new PrimitiveBS<boolean>(false);
+  // the Stop of the track (its action, not the stops of the browser's steps)
+  const $stops = new Subject<void>();
+  // the macros a hand took from the lines of the clip until Stop (a spec sets them)
+  const $takenOver = new ArrayBS<boolean[]>(MACROS.map(() => false));
   combineLatest([$clip, $savedHash]).subscribe(([clip, hash]) => $dirty.next(dirtyOf(clip, hash)));
   const setSaved = jest.fn((id: string, clip: Clip) => {
     $id.next(id);
@@ -213,26 +228,57 @@ export const fakeTrack = () => {
     $playing.next(false);
     $armed.next(false);
   });
+  const keepAudition = jest.fn(() => {
+    if ($auditioning.value) $auditioning.next(false);
+  });
+  const takeClip = jest.fn(() => {
+    if ($auditionBlocked.value === 'rec') return false;
+    if ($auditioning.value) $auditioning.next(false);
+    return true;
+  });
   const play = jest.fn(() => {
     $armed.next(true);
     $playing.next(true);
   });
   const stop = jest.fn(() => {
-    if ($auditioning.value) return endAudition();
-    $armed.next(false);
-    $playing.next(false);
+    if ($auditioning.value) endAudition();
+    else {
+      $armed.next(false);
+      $playing.next(false);
+    }
+    $stops.next();
   });
   return [
-    { $clip, $id, $savedHash, $dirty, $auditioning, $auditionBlocked, $playing, $armed },
+    {
+      $clip,
+      $id,
+      $savedHash,
+      $dirty,
+      $auditioning,
+      $auditionBlocked,
+      $playing,
+      $armed,
+      $rollOpen,
+      $stops,
+      $takenOver,
+      // where the output plays in the loop: its start while it plays (a spec sets another)
+      positionAt: jest.fn(() => ($playing.value ? 0 : null)),
+    },
     {
       setSaved,
+      setRollOpen: jest.fn((open: boolean) => $rollOpen.next(open)),
       openPresetClip: jest.fn(),
       auditionClip,
       playAudition,
       holdAudition,
       endAudition,
+      keepAudition,
+      takeClip,
       play,
       stop,
+      resumeLine: jest.fn((id: MacroId) =>
+        $takenOver.next($takenOver.value.map((taken, k) => taken && MACROS[k] !== id))
+      ),
     },
   ] as unknown as TrackModule;
 };

@@ -10,8 +10,8 @@ export {
   DirtyDot,
   headerTabStyle,
   Key,
+  overSynthStyle,
   screenStyle,
-  SECTION_SHADOW,
   Spacer,
   TipWrap,
 } from './section-bar';
@@ -29,6 +29,7 @@ export {
   ScreenRowName,
   ScreenRowNote,
   screenScrollStyle,
+  ScreenTheme,
 } from './dialog';
 export { ChoiceKeys } from './choice-keys';
 export { HeaderTabs } from './header-tabs';

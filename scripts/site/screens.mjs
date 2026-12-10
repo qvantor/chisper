@@ -4,10 +4,11 @@
 // other, the unison with Detune held, the filter, Osc 2 over the envelopes and the LFO, the effects of a phone
 // (their order and the first two); the keys of a phone, its whole screen. And the pictures of the manual
 // (apps/site/src/assets/manual): the whole synth with the places of its parts (synth-map.json, the numbers of
-// InterfaceMap.astro), the dialogs and popovers its pages explain, the effects, the wavetable editor, the lines of
-// the macros in the clip. Run it when the interface changes (a part of it with --only):
+// InterfaceMap.astro), the dialogs, popovers and windows its pages explain (the presets on a computer and a phone),
+// the effects, the wavetable editor, the lines of the macros in the clip. Run it when the interface changes (a part
+// of it with --only):
 //   npx -y -p playwright@1.50.1 node scripts/site/screens.mjs [--url=https://chisper.qvantor.org]
-//     [--only=landing|manual|effects|editor|clip]
+//     [--only=landing|manual|effects|editor|clip|presets]  (manual: the presets too)
 import fs from 'fs';
 import path from 'path';
 import { loadPlaywright, parseArgs, root } from '../bench-common.mjs';
@@ -193,7 +194,6 @@ const section = (page, title) => sectionWith(page, page.getByText(title, { exact
 
 // the open popover of antd (the menus of the header)
 const popover = (page) => page.locator('.ant-popover:not(.ant-popover-hidden)').last();
-const dialog = (page, title) => page.getByRole('dialog').filter({ hasText: title }).last();
 
 // the knob above a label in a section
 const knobOf = async (page, area, label) => {
@@ -258,14 +258,6 @@ const manual = async (browser, devices) => {
   if (missing.length) throw new Error(`parts of the synth not found: ${missing.join(', ')}`);
   await synth.screenshot({ path: manualFile('synth-map') });
   fs.writeFileSync(path.join(MANUAL, 'synth-map.json'), `${JSON.stringify(map, null, 2)}\n`);
-
-  // the presets: the dialog of the name
-  await synth.locator('[class*="preset-section__Section"]').getByText('Biting Brass Keys').click();
-  await dialog(synth, 'Presets').waitFor();
-  await synth.waitForTimeout(1500);
-  await dialog(synth, 'Presets').screenshot({ path: manualFile('presets') });
-  await synth.keyboard.press('Escape');
-  await synth.waitForTimeout(500);
 
   await synth.close();
 
@@ -342,6 +334,31 @@ const manual = async (browser, devices) => {
   await phone.getByRole('button', { name: 'Keys' }).click();
   await phone.waitForTimeout(1000);
   await phone.screenshot({ path: manualFile('phone-keys') });
+  await phone.close();
+
+  await presets(browser, devices);
+};
+
+// the browser of the presets, opened by the name of the preset: the window over the synth (the list, its card), the
+// screen of a phone (the list over its player, the card)
+const presets = async (browser, devices) => {
+  fs.mkdirSync(MANUAL, { recursive: true });
+  const synth = await open(browser, 'biting-brass-keys', { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
+  await synth.locator('[class*="preset-section__Section"]').getByText('Biting Brass Keys').click();
+  const window = synth.locator('[data-testid="preset-window"]');
+  await window.waitFor();
+  await synth.waitForTimeout(2000);
+  await window.screenshot({ path: manualFile('presets') });
+  await synth.close();
+
+  const phone = await open(browser, 'biting-brass-keys', phoneOf(devices));
+  await phone.locator('[class*="preset-section__Section"]').getByText('Biting', { exact: false }).click();
+  await phone.locator('[data-testid="phone-browser"]').waitFor();
+  await phone.waitForTimeout(2000);
+  await phone.screenshot({ path: manualFile('presets-phone') });
+  await phone.getByRole('button', { name: 'Open the card' }).click();
+  await phone.waitForTimeout(1000);
+  await phone.screenshot({ path: manualFile('presets-phone-card') });
   await phone.close();
 };
 
@@ -466,6 +483,7 @@ const main = async () => {
   const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
   if (ONLY.includes('landing')) await landing(browser, devices);
   if (ONLY.includes('manual')) await manual(browser, devices);
+  else if (ONLY.includes('presets')) await presets(browser, devices);
   if (ONLY.includes('effects')) await effects(browser);
   if (ONLY.includes('editor')) await editor(browser);
   if (ONLY.includes('clip')) await clip(browser);

@@ -168,8 +168,9 @@ const TrackPlay = () => {
 };
 
 // the clip of the track in a small window right of the keys: its name, its length and notes, the notes over the loop
-// and where the output plays; a click opens the piano roll over the synth, another one closes it (`passive`: a phone,
-// whose roll is a screen of its own, shows the clip alone with its Play and position)
+// and where the output plays; a click opens the piano roll over the synth, another one closes it (the roll closes the
+// browser of the presets: a clip of a preset heard from it plays on where the track was free, else the clip of the
+// user is back). `passive`: a phone, whose roll is a screen of its own, shows the clip alone with its Play and position
 export const ClipPreview = ({ passive = false, className }: { passive?: boolean; className?: string }) => {
   const [{ $clip, $rollOpen }, { toggleRoll }] = useTrack();
   const clip = useBehaviorSubject($clip);

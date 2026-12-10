@@ -83,6 +83,23 @@ export interface MacroAutomation {
 // a level of the snapshot: within 0..1, anything else 0 (a missing key too)
 const levelOf = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? clampLevel(value) : 0;
+
+interface PresetLevels {
+  $macros: ArrayBS<number[]>;
+  $macroMoves: Subject<readonly MacroMove[]>;
+  automation: { current: MacroAutomation | null };
+}
+// the levels of the preset (null: that macro as it is), the engine told in one message: not those of the macros a line
+// of the track holds (it plays them: their levels wait for it to let them go)
+const setPresetLevels = (
+  { $macros, $macroMoves, automation }: PresetLevels,
+  levels: readonly (number | null)[]
+) => {
+  $macros.next($macros.value.map((level, k) => levels[k] ?? level));
+  $macroMoves.next([
+    { levels: MACROS.map((_, k) => (automation.current?.holds(k) ? null : (levels[k] ?? null))) },
+  ]);
+};
 // a name of the snapshot: trimmed, whitespace collapsed, within its length; anything else none (a missing key too)
 const nameOf = (value: unknown) => (typeof value === 'string' ? cutName(value, MACRO_NAME_MAX_LENGTH) : '');
 const routeKey = ({ source, target }: Pick<ModRoute, 'source' | 'target'>) => `${source}:${target}`;
@@ -213,6 +230,17 @@ export const modulation = () =>
             $macros.next($macros.value.map((other, k) => (k === index ? value : other)));
           $macroMoves.next([{ levels: MACROS.map((_, k) => (k === index ? value : null)), at }]);
         },
+        // the levels of the preset again (the macros of a null, or not a number: as they are; RESET of the card of the
+        // browser): neither written into a line while REC records nor taken from one that holds its macro (it plays it,
+        // the level waits for it as a preset's does); a use of the caller's
+        setPresetMacros: (levels: readonly (number | null)[]) =>
+          setPresetLevels(
+            { $macros, $macroMoves, automation },
+            MACROS.map((_, k) => {
+              const level = levels[k];
+              return typeof level === 'number' && Number.isFinite(level) ? clampLevel(level) : null;
+            })
+          ),
         // the knob of a macro pressed (true) and let go: while REC records a hand writes its line as long as it holds it
         touchMacro: (id: MacroId, active: boolean) => {
           const index = MACROS.indexOf(id);
@@ -292,13 +320,12 @@ export const modulation = () =>
             })
           ) as Record<string, number | string>,
         // (a macro a line of the track holds keeps playing it: its level waits for the line to let it go)
-        applySnap: (snap, { $macros, $macroNames, $macroMoves, automation }) => {
-          const levels = MACROS.map((id) => levelOf(snap[MACRO_KEYS[id]]));
-          $macros.next(levels);
-          $macroNames.next(MACROS.map((id) => nameOf(snap[MACRO_NAME_KEYS[id]])));
-          $macroMoves.next([
-            { levels: levels.map((level, k) => (automation.current?.holds(k) ? null : level)) },
-          ]);
+        applySnap: (snap, model) => {
+          setPresetLevels(
+            model,
+            MACROS.map((id) => levelOf(snap[MACRO_KEYS[id]]))
+          );
+          model.$macroNames.next(MACROS.map((id) => nameOf(snap[MACRO_NAME_KEYS[id]])));
         },
       }),
     ]);
