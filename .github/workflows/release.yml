@@ -1,0 +1,47 @@
+name: Release
+
+# every push to main (the merge of a pull request): semantic-release works the version out of the commits since the
+# last tag v* (release.config.mjs), puts the tag v<version> on the commit pushed (the merge commit itself, GITHUB_SHA)
+# and makes its GitHub Release with the notes. CI is not waited for: Netlify deploys main without it, and its build
+# looks for this tag on the commit it builds (scripts/release/resolve.mjs), up to 3 minutes
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# one at a time, none cancelled: a push during a release waits for it (and the release of the one before then sees
+# main gone ahead, and makes none: the next makes one of both)
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # the whole history and its tags: the commits since the last release
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # node_modules as CI saves it (the key of ci.yml); an install where there is none yet
+      - id: node-modules
+        name: Restore node_modules
+        uses: actions/cache/restore@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+      - name: npm ci
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      # without a tag v* semantic-release would make 1.0.0: the first one (v0.1.0) is put by hand
+      - name: The last tag
+        run: git describe --tags --abbrev=0 --match 'v*'
+      - name: Semantic release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx semantic-release

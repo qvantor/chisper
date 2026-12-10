@@ -194,6 +194,7 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | artist (a tag)                                      | el artista                                 | der Interpret                               | de: Künstler                                                    |
 | cover picture (a tag)                               | la imagen de portada                       | das Coverbild                               | es: carátula; de: Cover                                         |
 | icon (of Chisper)                                   | el icono                                   | das Icon                                    | de: Symbol                                                      |
+| version (of Chisper, at the bottom of Settings)     | la versión                                 | die Version                                 | es: release; de: Release, Fassung                               |
 | preset                                              | el preset                                  | das Preset                                  |                                                                 |
 | category (of a preset: Bass, Pad…)                  | la categoría                               | die Kategorie                               | de: Sparte                                                      |
 | subcategory (of a preset)                           | la subcategoría                            | die Unterkategorie                          |                                                                 |

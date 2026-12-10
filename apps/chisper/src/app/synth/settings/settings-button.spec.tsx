@@ -19,6 +19,15 @@ jest.mock('../common/modules', () => ({
   ],
 }));
 
+// the release of the build (release.ts: NX_PUBLIC_RELEASE inlined) as each test sets it; a getter defined on the
+// module (Babel's spread of a literal would read it once)
+let mockRelease: string | null = null;
+jest.mock('../../common/services/release', () =>
+  Object.defineProperty({ ...jest.requireActual('../../common/services/release') }, 'RELEASE', {
+    get: () => mockRelease,
+  })
+);
+
 jest.mock('../common/latency/latency', () => ({
   ...jest.requireActual('../common/latency/latency'),
   reloadPage: jest.fn(),
@@ -32,6 +41,7 @@ const open = async () => {
 };
 
 beforeEach(() => {
+  mockRelease = null;
   mockDropouts.next(null);
   mockDropoutWarning.next(false);
   mockMasterStage.next('limiter');
@@ -48,6 +58,34 @@ describe('SettingsButton', () => {
     const link = screen.getByRole('link', { name: 'Manual' });
     expect(link).toHaveAttribute('href', '/manual/getting-started/');
     expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('shows the version of a release under the manual, a link to what changed in it, in a new tab', async () => {
+    mockRelease = '0.2.0';
+    await open();
+    const link = screen.getByRole('link', { name: '0.2.0' });
+    expect(link).toHaveAttribute('href', 'https://github.com/qvantor/chisper/releases/tag/v0.2.0');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link.parentElement).toHaveTextContent(/^Version0\.2\.0$/);
+    // (the last line of the popover)
+    const manual = screen.getByRole('link', { name: 'Manual' });
+    expect(manual.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the sha of a preview, a link to its commit', async () => {
+    mockRelease = 'abcdef1';
+    await open();
+    const link = screen.getByRole('link', { name: 'abcdef1' });
+    expect(link).toHaveAttribute('href', 'https://github.com/qvantor/chisper/commit/abcdef1');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('shows dev in a local build, no link', async () => {
+    await open();
+    expect(screen.getByText('dev')).toBeInTheDocument();
+    expect(screen.getByText('dev').closest('a')).toBeNull();
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['Manual']);
   });
 
   // the tempo is set on the strip of the roll, its MIDI Clock in the Midi popover

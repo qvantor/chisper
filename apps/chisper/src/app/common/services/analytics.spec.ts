@@ -267,6 +267,26 @@ describe('analytics', () => {
       });
     });
 
+    // (the module once more: test-setup.ts imported it, and release.ts with it, before this spec could set one)
+    it('the release of the build: NX_PUBLIC_RELEASE as webpack inlines it, the version in production', async () => {
+      const before = process.env['NX_PUBLIC_RELEASE'];
+      process.env['NX_PUBLIC_RELEASE'] = '0.2.0';
+      try {
+        await jest.isolateModulesAsync(async () => {
+          const { beforeSend: send } = await import('./analytics');
+          const result = send({
+            uuid: '1',
+            event: 'feature_used',
+            properties: {},
+          } as unknown as CaptureResult);
+          expect(result?.properties['release']).toBe('0.2.0');
+        });
+      } finally {
+        if (before === undefined) delete process.env['NX_PUBLIC_RELEASE'];
+        else process.env['NX_PUBLIC_RELEASE'] = before;
+      }
+    });
+
     it('anonymous: the URL its path and the public preset and clip, no referrer but its domain, no campaign', () => {
       const result = beforeSend({
         uuid: '1',

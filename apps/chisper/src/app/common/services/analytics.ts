@@ -4,6 +4,7 @@ import { ErrorTrackingExtensions } from 'posthog-js/dist/extension-bundles';
 import type { RootOptions } from 'react-dom/client';
 import { number } from '@chisper/math';
 import { publicUrl } from '../../presets/services/url';
+import { RELEASE } from './release';
 
 // Anonymous analytics and error reports of the synth: PostHog Cloud EU, its SDK bundled (the slim one, nothing it
 // loads at run time), its requests through the site (ANALYTICS_PATH, rewritten to PostHog by netlify.toml: no
@@ -395,7 +396,7 @@ export const beforeSend = (result: CaptureResult | null): CaptureResult | null =
   anonymize(result);
   const { properties } = result;
   properties['t'] = seconds();
-  properties['release'] = process.env['NX_PUBLIC_RELEASE'] || null;
+  properties['release'] = RELEASE;
   properties['engine'] = session.engine;
   if (result.event === EXCEPTION && !admitException(properties)) return null;
   return result;
