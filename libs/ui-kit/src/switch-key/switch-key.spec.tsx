@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { Popover } from 'antd';
 import { cssColor, hoverSwitchKey, switchKeyTip } from '../common/test-utils';
 import { theme } from '../common/constants';
 import { MIDI_INSET_ATTR } from '../midi-learn';
@@ -10,6 +11,7 @@ import {
   HighPassIcon,
   LegatoIcon,
   LowPassIcon,
+  NoiseIcon,
   NotchPeakIcon,
   QuantizeIcon,
   SelectIcon,
@@ -356,5 +358,51 @@ describe('ActionKey', () => {
       </SwitchKeys>
     );
     expect(screen.getByRole('group', { name: 'Sync' }).hasAttribute(MIDI_INSET_ATTR)).toBe(true);
+  });
+
+  it('opens a popover under it, open while it is, the lines of its plate kept (its wrapper is the anchor)', () => {
+    const Opener = () => {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <SwitchKeys aria-label='Frames'>
+          <ActionKey name='Undo' label='U' />
+          <Popover trigger='click' open={open} onOpenChange={setOpen} content='Process frames'>
+            <ActionKey name='Process' label='PROCESS' expanded={open} />
+          </Popover>
+        </SwitchKeys>
+      );
+    };
+    render(<Opener />);
+    const key = screen.getByRole('button', { name: 'Process' });
+    expect(key.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(key);
+    expect(screen.getByText('Process frames')).toBeTruthy();
+    expect(key.getAttribute('aria-expanded')).toBe('true');
+    // the keys still side by side on the plate: no element of the popover between them
+    const plate = screen.getByRole('group', { name: 'Frames' });
+    expect(Array.from(plate.children).map((child) => child.textContent)).toEqual(['U', 'PROCESS']);
+  });
+
+  it('passes the ref it is given to its wrapper', () => {
+    const ref = React.createRef<HTMLSpanElement>();
+    render(<ActionKey name='Fill' label='FILL' ref={ref} />);
+    expect(ref.current).toBe(screen.getByRole('button', { name: 'Fill' }).parentElement);
+  });
+
+  it('shows an icon and a label side by side', () => {
+    render(
+      <ActionKey
+        name='Noise'
+        icon={
+          <>
+            <NoiseIcon />
+            NOISE
+          </>
+        }
+      />
+    );
+    const key = screen.getByRole('button', { name: 'Noise' });
+    expect(key.textContent).toBe('NOISE');
+    expect(key.querySelectorAll('svg')).toHaveLength(1);
   });
 });

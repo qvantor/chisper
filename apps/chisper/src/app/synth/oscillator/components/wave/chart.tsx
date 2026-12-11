@@ -19,7 +19,7 @@ const DOMAIN_Y: [number, number] = [1, -1];
 // the wave and its fill (the period line closed along the middle)
 const LINE = { stroke: theme.colors.accent, width: 2, fill: 'closed', fillOpacity: 0.3 } as const;
 
-type Table = BehaviorSubject<number[]>[];
+type Table = BehaviorSubject<ArrayLike<number>>[];
 
 // frame e of those played (as $playedWave and the voices): of an expanded table (a morph) the crossfade of two of
 // its frames (into `out`)
@@ -36,7 +36,7 @@ const playedAt = (table: Table, morph: boolean, e: number, out: { current: Float
 
 interface LineProps {
   // the wave at the knob ($playedWave), the frames of the table and its morph
-  wave: number[];
+  wave: ArrayLike<number>;
   table: Table;
   morph: boolean;
   // the mode of the Warp (an index of WARP_MODES)

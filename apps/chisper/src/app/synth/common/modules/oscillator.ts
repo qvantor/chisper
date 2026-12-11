@@ -27,11 +27,35 @@ import {
   playedFrames,
 } from '../wavetable/wavetable-frames';
 import { OscParam } from '../wavetable/wavetable-osc-params';
+import {
+  EMPTY_HISTORY,
+  record,
+  redo,
+  TableHistory,
+  TableSelection,
+  TableState,
+  undo,
+} from '../wavetable/table-history';
 import { tableLoads } from './load-share';
 import type { SoundCoreModule } from './synth-core';
 
+// a frame of a table: the arrays of a file as they were read, the typed arrays of the editor (never changed once in
+// the table, but the working copy of a stroke of the editor while it goes on)
+export type TableFrame = ArrayLike<number>;
+
+// a table as a path loaded it or as it was at a moment: its frames (the arrays) and its morph
+interface TableOf {
+  frames: readonly TableFrame[];
+  morph: boolean;
+}
+// the same frames (the arrays themselves) and the same morph
+const sameTable = (table: TableOf, frames: readonly TableFrame[], morph: boolean) =>
+  table.morph === morph &&
+  table.frames.length === frames.length &&
+  table.frames.every((frame, i) => frame === frames[i]);
+
 // one sine cycle, played until a table loads (a wave of 2 samples has no harmonics)
-const PLACEHOLDER_WAVE = [0, 1, 0, -1];
+const PLACEHOLDER_WAVE: TableFrame = [0, 1, 0, -1];
 // ms between two versions of an edited table at most: an edit rebuilds the whole table in the worker
 export const TABLE_THROTTLE = 100;
 // the steps of the knobs and the values of an oscillator (a knob rounds to 1 / precision): its knobs and a CC
@@ -125,9 +149,20 @@ export const oscillator = ({
     // knobs and not in the snapshot yet (the specs and the perf hook set it), read when a note is pressed
     const $unisonShape = new ObjectBS<UnisonShape>(UNISON_SHAPE);
     const $waveTablePath = new ArrayBS<(string | number)[]>(initialWavePath);
-    const $waveTable = new BehaviorSubject<BehaviorSubject<number[]>[]>([
+    const $waveTable = new BehaviorSubject<BehaviorSubject<TableFrame>[]>([
       new BehaviorSubject(PLACEHOLDER_WAVE),
     ]);
+    // the table as its path loaded it (the placeholder before one): an edit of the editor or the table of an audio
+    // file leave it, the table is `$edited` while its frames (the arrays) or its morph are not those (an undo back to
+    // them is not); a preset keeps the path alone
+    const $loaded = new BehaviorSubject<TableOf>({ frames: [PLACEHOLDER_WAVE], morph: false });
+    const $edited = new PrimitiveBS<boolean>(false);
+    // the undo of the editor: cleared by a table loaded (the browser of the tables, a preset) and by a revert
+    const $history = new BehaviorSubject<TableHistory>(EMPTY_HISTORY);
+    // the table as it was when a screen let it go before a preset (asked first, or found it not drawn): the preset
+    // reverts it only as it was then, one drawn since (while the preset loaded) stays, edited against the preset's
+    // table; a preset no screen asked for (a restore of the tab) reverts it whatever it is
+    const letGo: { table?: TableOf } = {};
     // the table plays expanded to 256 frames by crossfades (its file has a morph mark, or the editor made it:
     // wavetable-frames.ts), and the frames it plays
     const $morph = new PrimitiveBS<boolean>(false);
@@ -183,6 +218,45 @@ export const oscillator = ({
     } = tableLoad;
     const $params = new BehaviorSubject<Record<OscParam, number>>(baseParams(0, 1, $osc.value, $gain.value));
 
+    // a table of the editor in place (its morph, the frame it shows: the Wave knob onto it where it isn't); the
+    // morph and the position before the table, which is what `$edited` and the send follow
+    const applyTable = (frames: readonly TableFrame[], morph: boolean, current?: number) => {
+      $morph.next(morph);
+      const count = frames.length;
+      let position = $position.value;
+      if (current !== undefined && frameIndex(position, count, morph) !== current)
+        position = framePosition(current, count, morph);
+      position = Math.max(0, Math.min(playedFrames(count, morph) - 1, position));
+      if (position !== $position.value) $position.next(position);
+      $waveTable.next(frames.map((frame) => new BehaviorSubject(frame)));
+    };
+    const present = (selection?: TableSelection): TableState => ({
+      frames: $waveTable.value.map(($frame) => $frame.value),
+      morph: $morph.value,
+      position: $position.value,
+      ...(selection && { selection }),
+    });
+    const restore = (state: TableState) => {
+      $morph.next(state.morph);
+      const last = Math.max(0, playedFrames(state.frames.length, state.morph) - 1);
+      $position.next(Math.min(last, state.position));
+      $waveTable.next(state.frames.map((frame) => new BehaviorSubject(frame)));
+    };
+    // a step of the undo (or the redo) taken from the state now, the state it brings back (null without one)
+    const travel = (step: typeof undo, selection?: TableSelection) => {
+      const taken = step($history.value, present(selection));
+      if (!taken) return null;
+      $history.next(taken.history);
+      restore(taken.state);
+      return taken.state;
+    };
+    // the undo cleared, an edited table back to the one loaded (a preset applied, a table chosen again over an edited
+    // one)
+    const revertTable = () => {
+      $history.next(EMPTY_HISTORY);
+      if ($edited.value) applyTable($loaded.value.frames, $loaded.value.morph);
+    };
+
     return {
       id,
       ranges,
@@ -200,6 +274,14 @@ export const oscillator = ({
       $warpMode,
       $warp,
       $params,
+      $loaded,
+      $edited,
+      $history,
+      letGo,
+      applyTable,
+      present,
+      travel,
+      revertTable,
       $waveTablePath,
       $waveTableLoading,
       $tableProgress,
@@ -208,31 +290,83 @@ export const oscillator = ({
       tableLoad,
     };
   })
-    .actions(({ $osc, $position, $active, $gain, $waveTable, $waveTablePath, $morph }) => ({
-      setOscValue: (key: keyof typeof $osc.value, value: number) => {
-        if (key === 'unison' && value > 1) featureUsed('unison');
-        $osc.next({
-          ...$osc.value,
-          [key]: value,
-        });
-      },
-      setPosition: (position: number) => $position.next(position),
-      toggleActive: () => $active.next(!$active.value),
-      setGain: (value: number) => $gain.next(value),
-      // a new table (its frames played expanded with a morph); fewer frames played: the position is kept
-      // within them
-      setWaveTable: (wavetable: number[][], morph = false) => {
-        const last = Math.max(0, playedFrames(wavetable.length, morph) - 1);
-        if (last < $position.value) $position.next(last);
-        $morph.next(morph);
-        $waveTable.next(wavetable.map((value) => new BehaviorSubject(value)));
-      },
-      // a table chosen (a preset sets the path itself: no use of the selector)
-      setWaveTablePath: (path: (string | number)[]) => {
-        featureUsed('wavetable');
-        $waveTablePath.next(path);
-      },
-    }))
+    .actions(
+      ({ $osc, $position, $active, $gain, $waveTable, $waveTablePath, $morph, $edited, revertTable }) => ({
+        setOscValue: (key: keyof typeof $osc.value, value: number) => {
+          if (key === 'unison' && value > 1) featureUsed('unison');
+          $osc.next({
+            ...$osc.value,
+            [key]: value,
+          });
+        },
+        setPosition: (position: number) => $position.next(position),
+        toggleActive: () => $active.next(!$active.value),
+        setGain: (value: number) => $gain.next(value),
+        // a new table (its frames played expanded with a morph); fewer frames played: the position is kept
+        // within them. A table keeps one frame at least: none (a file shorter than a wave) leaves it as it is
+        setWaveTable: (wavetable: readonly TableFrame[], morph = false) => {
+          if (wavetable.length === 0) return;
+          const last = Math.max(0, playedFrames(wavetable.length, morph) - 1);
+          if (last < $position.value) $position.next(last);
+          $morph.next(morph);
+          $waveTable.next(wavetable.map((value) => new BehaviorSubject(value)));
+        },
+        // a table chosen (a preset sets the path itself: no use of the selector); over a drawn table (the screen asked
+        // before) the drawing is let go: the same path plays its table as loaded again, another one loads
+        setWaveTablePath: (path: (string | number)[]) => {
+          featureUsed('wavetable');
+          if ($edited.value) revertTable();
+          $waveTablePath.next(path);
+        },
+      })
+    )
+    // the edits of the wavetable editor
+    .actions(
+      ({
+        $waveTable,
+        $morph,
+        $history,
+        $position,
+        $loaded,
+        $edited,
+        letGo,
+        applyTable,
+        present,
+        travel,
+        revertTable,
+      }) => ({
+        // a frame changed: sent at most every TABLE_THROTTLE ms (a stroke gives the same array again as it goes on)
+        editFrame: (index: number, frame: TableFrame) => $waveTable.value[index]?.next(frame),
+        // the table changed (frames, the morph, the frame shown): sent at once
+        editTable: (frames: readonly TableFrame[], options: { morph?: boolean; current?: number } = {}) =>
+          applyTable(frames, options.morph ?? $morph.value, options.current),
+        // Morph on or off, the Wave knob on the same frame
+        setMorph: (morph: boolean) => {
+          const frames = $waveTable.value.map(($frame) => $frame.value);
+          applyTable(frames, morph, frameIndex($position.value, frames.length, $morph.value));
+        },
+        // the state before an edit, to undo (with the frames selected)
+        recordTable: (selection?: TableSelection) =>
+          $history.next(record($history.value, present(selection))),
+        // the state before the last edit back (its selection given back), null without one
+        undoTable: (selection?: TableSelection) => travel(undo, selection),
+        redoTable: (selection?: TableSelection) => travel(redo, selection),
+        revertTable,
+        // a screen lets the table go as it is now before a preset replaces it (letGo)
+        letGoTable: () => {
+          letGo.table = { frames: present().frames, morph: $morph.value };
+        },
+        // a table of a path (the load of the path): what the table is edited against, the undo cleared; a table drawn
+        // while it loaded (its path was chosen before, the screen asked nothing) stays, edited against it, its undo kept
+        loadTable: (frames: readonly TableFrame[], morph: boolean) => {
+          const drawn = $edited.value;
+          $loaded.next({ frames, morph });
+          if (drawn) return;
+          $history.next(EMPTY_HISTORY);
+          applyTable(frames, morph);
+        },
+      })
+    )
     .actions(({ $unisonShape }) => ({
       setUnisonShape: (shape: Partial<UnisonShape>) => $unisonShape.next({ ...$unisonShape.value, ...shape }),
     }))
@@ -265,6 +399,17 @@ export const oscillator = ({
         )
         .subscribe((frames) => wavetables.setTable(id, frames, $morph.value))
     )
+    // edited: the table (its frames and its morph) is not the one loaded; it follows the table, which comes after its
+    // morph
+    .subscriptions(({ $waveTable, $morph, $loaded, $edited }) =>
+      $waveTable
+        .pipe(
+          switchMap((waves) => combineLatest(waves)),
+          map((frames) => !sameTable($loaded.value, frames, $morph.value)),
+          distinctUntilChanged()
+        )
+        .subscribe($edited)
+    )
     // the frames played follow the table and its morph
     .subscriptions(({ $waveTable, $morph, $frames }) =>
       combineLatest([$waveTable, $morph])
@@ -278,7 +423,7 @@ export const oscillator = ({
         .subscribe($params)
     )
     // the table follows the path (also from presets) whatever screen is shown, its progress with it
-    .subscriptions(({ $waveTablePath, tableLoad }, { setWaveTable }) => {
+    .subscriptions(({ $waveTablePath, tableLoad }, { loadTable }) => {
       // the table loaded or loading: the same path again keeps edited waves; cleared on a failure to load it again
       let tableId = '';
       return $waveTablePath
@@ -302,7 +447,7 @@ export const oscillator = ({
           })
         )
         .subscribe((wavetable) => {
-          if (wavetable) setWaveTable(wavetable.frames, wavetable.morph);
+          if (wavetable) loadTable(wavetable.frames, wavetable.morph);
           tableLoad.end(!!wavetable);
         });
     })
@@ -335,7 +480,17 @@ export const oscillator = ({
         applySnap: (snap, model) => {
           const { ph, pr } = withLegacyPhase(snap);
           snap.a !== undefined && model.$active.next(snap.a);
-          snap.p !== undefined && model.$waveTablePath.next(snap.p);
+          // a preset gives its table as loaded: a drawn one is not of it (the screen asked before, `letGo`: a revert
+          // here is in the silence of the switch); one drawn since the screen let the table go stays, edited against
+          // the table of the preset (it loads under it as under a drawing made while a table loads)
+          if (snap.p !== undefined) {
+            const { table } = model.letGo;
+            model.letGo.table = undefined;
+            const frames = model.$waveTable.value.map(($frame) => $frame.value);
+            if (!model.$edited.value || !table || sameTable(table, frames, model.$morph.value))
+              model.revertTable();
+            model.$waveTablePath.next(snap.p);
+          }
           snap.w !== undefined && model.$position.next(snap.w);
           snap.g !== undefined && model.$gain.next(snap.g);
           model.$warpMode.next(snap.wm ?? OSC_DEFAULTS.wm);

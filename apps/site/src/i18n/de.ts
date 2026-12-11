@@ -132,7 +132,7 @@ export const de: Messages = {
         'Bau eigene Wavetables: Zeichne einen Frame von Hand, mach aus jeder Audiodatei eine Tabelle oder lade die WAV-Wavetables, die du schon von anderen Synthesizern und aus Wavetable-Packs hast (ihre clm-Markierung wird gelesen).',
       ],
       screenshotAlt: 'Der Wavetable-Editor von Chisper: die Frames einer Tabelle und der gerade gezeichnete',
-      more: 'WAV-Wavetable importieren oder aus Audio erstellen',
+      more: 'Wavetable-Editor: zeichnen, WAV importieren, aus Audio erstellen',
     },
     presets: {
       h2: 'Kostenlose Community-Presets per Link',

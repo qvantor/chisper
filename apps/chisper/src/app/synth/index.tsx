@@ -59,6 +59,7 @@ import { DesktopPiano, KEY_HEIGHT } from './piano';
 import { AutomateInClip, ClipPreview, RollWindow, TrackProvider, useLinkPreset, useTrack } from './track';
 import { MidiLearnProvider } from './common/midi-learn/midi-learn';
 import { MidiLearnLayer } from './midi-learn/midi-learn-layer';
+import { EditedTablesProvider } from './wave-table-editor/edited-tables';
 
 // the row of the modulation (and the voicing) lower than the one of the sound: it stays under the fx too
 const Root = styled.div`
@@ -292,7 +293,7 @@ const PresetsInternal = ({ children }: React.PropsWithChildren) => {
   const track = useTrack();
   return (
     <PresetsProvider initial={{}} soundSwitch={soundSwitch} track={track}>
-      {children}
+      <EditedTablesProvider>{children}</EditedTablesProvider>
     </PresetsProvider>
   );
 };

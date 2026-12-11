@@ -30,10 +30,8 @@ export type { MidiLearnApi, MidiMark, MidiMenuItem } from './midi-learn';
 export { Fader } from './fader';
 export { Tooltip } from './tooltip';
 export { ValueTooltip } from './tooltip/value-tooltip';
-export { WaveDrawer } from './wave-drawer';
 export { Analyser } from './analyser';
 export { FileDrop, AUDIO_ACCEPT, isAudioFile } from './file-drop';
-export { Tabs } from './tabs';
 export { PianoKeyboard } from './piano-keyboard';
 export { PitchWheel, PITCH_WHEEL_WIDTH } from './pitch-wheel';
 export {
@@ -52,7 +50,6 @@ export {
   POINT_RADIUS,
   POINT_HIT_RADIUS,
 } from './adsr-envelope';
-export { Modal } from './modal';
 export { Section } from './section';
 export { VolumeAnalyser } from './volume-analyser';
 export { FqAnalyser } from './fq-analyser';
@@ -85,6 +82,7 @@ export {
   LegatoIcon,
   LoopIcon,
   LowPassIcon,
+  NoiseIcon,
   NotchPeakIcon,
   OneShotIcon,
   OverdubIcon,

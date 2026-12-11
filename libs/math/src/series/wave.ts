@@ -6,8 +6,9 @@ import FFT from 'fft.js';
 export const realWithImag = (wave: ArrayLike<number>): [number[], number[]] => {
   const size = wave.length;
   if (size < 2 || size & (size - 1)) return dftRealWithImag(wave);
-  const fft = new FFT(size);
-  const spectrum: number[] = fft.createComplexArray();
+  // the FFT of the size and its buffer are kept (a table of 256 frames is 256 calls): cleared, as a new array is
+  const { fft, analysis: spectrum } = fftOf(size);
+  spectrum.fill(0);
   // fills bins 0..size/2, interleaved re, im
   fft.realTransform(spectrum, wave);
 
@@ -36,14 +37,19 @@ const dftRealWithImag = (wave: ArrayLike<number>): [number[], number[]] => {
   return [real, imag];
 };
 
-const ffts = new Map<number, { fft: FFT; spectrum: Float64Array; samples: Float64Array }>();
-const fftOf = (size: number) => {
+const ffts = new Map<
+  number,
+  { fft: FFT; spectrum: Float64Array; samples: Float64Array; analysis: Float64Array }
+>();
+// the FFT of a size (a power of two) and its buffers: those of fromRealWithImag, `analysis` the one of realWithImag
+export const fftOf = (size: number) => {
   const cached = ffts.get(size);
   if (cached) return cached;
   const created = {
     fft: new FFT(size),
     spectrum: new Float64Array(2 * size),
     samples: new Float64Array(2 * size),
+    analysis: new Float64Array(2 * size),
   };
   ffts.set(size, created);
   return created;

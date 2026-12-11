@@ -26,8 +26,13 @@ const Content = styled.div`
   max-width: calc(100vw - 44px);
 `;
 
-// uppercase, as the titles of the dialogs
+// uppercase, as the titles of the dialogs; a long one cut short (never wider than its card)
 const Title = styled(BarTitle)`
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-transform: uppercase;
 `;
 

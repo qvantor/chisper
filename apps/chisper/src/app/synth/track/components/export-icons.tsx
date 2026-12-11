@@ -1,5 +1,5 @@
 import React from 'react';
-import { Icon } from './header-icons';
+import { HeaderIcon as Icon } from '../../../common/components';
 
 // icons of the keys of Export WAV in currentColor (blue on the key chosen): the length as the bars of a waveform, a
 // dashed line at the end of the clip; the level as a wave under the ceiling of the limiter

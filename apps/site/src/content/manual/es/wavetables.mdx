@@ -1,9 +1,9 @@
 ---
-title: 'Wavetables: importar tablas WAV, crear una desde audio y dibujar'
-h1: 'Wavetables: importar, crear desde audio, dibujar'
-description: 'Cómo funcionan las wavetables en Chisper: frames de 2048 muestras, hasta 256, la marca clm. Importa una wavetable WAV, créala desde audio o dibuja una onda.'
+title: 'Editor de wavetables: dibujar, importar WAV y crear desde audio'
+h1: 'Wavetables y el editor de wavetables'
+description: 'Editor de wavetables gratis en el navegador: dibuja frames en cuadrícula, edita armónicos, importa wavetables WAV o créalas desde audio y expórtalas en .wav.'
 nav: 'Wavetables'
-updated: 2026-11-21
+updated: 2026-12-11
 preset: ufo-drone
 image: editor-audio
 ---
@@ -12,7 +12,8 @@ Una wavetable (tabla de ondas) es una fila de ondas de un solo ciclo (frames), n
 una y hasta 256 por tabla. Un oscilador de Chisper toca un frame cada vez, y su perilla **Wave** los recorre, así
 que el tono cambia al girarla o cuando una envolvente o un LFO la gira por ti. Elige una tabla de la biblioteca,
 importa una wavetable WAV que ya tengas (otros sintetizadores y packs de wavetables usan el mismo formato),
-convierte cualquier archivo de audio corto en una tabla o dibuja una onda a mano.
+convierte cualquier archivo de audio corto en una tabla o dibuja una onda a mano en el editor de wavetables, y
+descarga tu tabla como .wav. Todo funciona en el navegador, gratis y sin instalar nada.
 
 ## ¿Qué es una wavetable?
 
@@ -97,44 +98,117 @@ descargan cuando las eliges; la barra bajo el nombre muestra la descarga.
 
 ## El editor de wavetables
 
-Haz clic en el lápiz arriba a la izquierda de la onda de un oscilador. El editor ocupa toda la pantalla; a su
-izquierda hay dos pestañas, **Manual** (el marcador: dibujar) y **Audio file** (el altavoz: importar y crear), y la
-cruz de arriba lo cierra.
+Haz clic en el lápiz arriba a la izquierda de la onda de un oscilador (la disposición de los móviles y las tablets no
+tiene editor; una tablet grande en horizontal muestra la pantalla completa de un ordenador, con el editor). El editor
+se abre sobre el sintetizador. Su barra nombra el oscilador y su tabla, y luego vienen sus dos pestañas, **Draw** (el
+marcador: dibujar los frames) y **Audio file** (el altavoz: importar y crear), **?** (lo que hacen sus teclas y el
+puntero; la tecla <kbd>?</kbd> también abre la lista), **New** (una tabla de un solo frame de seno), **.wav**
+(descarga la tabla) y la cruz que lo cierra; abrir los presets también lo cierra.
 
-Lo que cambias suena al momento: no hay botón de aplicar ni opción de deshacer. Elegir otra tabla en el oscilador
-reemplaza tu trabajo.
+Lo que cambias suena al momento: no hay botón de aplicar. <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace un paso
+y <kbd>Shift</kbd>+<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> lo rehace, igual que las flechas del final de la
+barra de herramientas. Un trazo, un procesado y un archivo importado son un paso de Undo cada uno.
 
-Las dos pestañas tienen arriba la tira de frames: haz clic en un frame (o gira su perilla **Wave**) para editarlo;
-el oscilador también salta a él.
+### Los frames de la tabla
 
-### ¿Cómo dibujo una onda?
+<Figure name='editor-draw' alt='La pestaña Draw del editor de wavetables: arriba la barra de herramientas (las herramientas, Symmetry, Insert, Process, Fill…, Morph y las flechas de deshacer), debajo la tira de frames de la tabla con la perilla Wave, los armónicos del frame como barras y el frame en edición sobre su cuadrícula, con las perillas Grid X, Grid Y y Brush a la izquierda'>
 
-<Figure name='editor-draw' alt='La pestaña Manual del editor de wavetables: arriba la tira de frames de la tabla, el frame en edición sobre una cuadrícula y las perillas Wave, Grid X y Grid Y a la izquierda'>
-
-La pestaña Manual: los frames arriba y el frame que editas sobre su cuadrícula.
+La pestaña Draw: la barra de herramientas arriba, los frames debajo, los armónicos del frame que editas y su onda
+sobre la cuadrícula.
 
 </Figure>
 
-Pulsa sobre el gráfico y arrastra. Cada columna de la cuadrícula por la que pasas toma la altura que hay bajo el
-puntero, ajustada a la cuadrícula. Se dibuja igual con el ratón, con el dedo o con un lápiz.
+La tira bajo la barra de herramientas muestra todos los frames. Haz clic en un frame (o gira **Wave**, a su lado) para editarlo; el
+oscilador también salta a él.
 
-- **Grid X**: el número de columnas, de 4 a 256 (16 por defecto). Con pocas columnas salen escalones y cuadradas;
-  con muchas, detalle.
-- **Grid Y**: lo fino que se ajusta la altura: 2, 5, 10 o 20 pasos del centro hasta arriba (5 por defecto).
-- **+**, al final de la tira, añade una copia del frame actual al final de la tabla, hasta 256 frames.
+- <kbd>Shift</kbd>+clic selecciona los frames desde el que pulsaste antes; <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+clic añade o
+  quita uno.
+- Arrastra un frame, o los seleccionados, a otro sitio; mantén pulsada <kbd>Alt</kbd> (<kbd>Option</kbd> en un Mac)
+  para copiarlos allí.
+- **+**, al final de la tira, añade una copia del frame actual detrás de él (de los seleccionados, detrás de ellos),
+  hasta 256 frames.
+- Clic derecho en la tira (en una pantalla táctil, mantén pulsado un frame): **Copy**, **Delete**, **Reverse order**,
+  **Select all** y **Resize table…**: de 1 a 256 frames repartidos por la tabla, los nuevos mezclados a partir de sus
+  vecinos. En la tira, <kbd>Delete</kbd> borra, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>A</kbd> selecciona todos y
+  <kbd>←</kbd> <kbd>→</kbd> pasan de un frame a otro.
+- **Fill…**, en la barra de herramientas, añade frames entre el frame actual y el siguiente: **Spectral** (los armónicos
+  se deslizan), **Crossfade** (cada muestra en línea recta, así que donde las fases difieren los armónicos se anulan
+  en los frames del medio) o **Copies** (copias del frame actual detrás de él, todas seleccionadas para un procesado).
+  Los frames nuevos quedan a niveles entre los de los dos frames, las copias al del frame; una mezcla que pasa de 0 dB
+  se normaliza a −0,1 dB.
+- **Morph**, a su lado, toca la tabla como 256 frames en fundido cruzado entre los tuyos, como suena una tabla morph importada.
+
+### ¿Cómo dibujo una onda?
+
+Elige una herramienta en la barra de herramientas y pulsa sobre la onda de abajo. Se dibuja igual con el ratón, con
+el dedo o con un lápiz. Deja el puntero sobre un botón de la barra de herramientas y su texto emergente dice
+su nombre y lo que hace.
+
+- **Pencil**: dibuja por los puntos de la cuadrícula, en línea recta de uno al siguiente.
+- **Line**: un segmento recto desde el punto de la cuadrícula donde pulsas hasta aquel donde sueltas.
+- **Curve**: puntos sobre la onda del frame, tan cerca de ella como pueden estar. Haz clic para añadir un punto,
+  arrastra un punto para moverlo, arrastra el anillo de un segmento para curvarlo (el anillo nunca se ajusta a la
+  cuadrícula); haz doble clic en un punto, o mantén pulsado el botón derecho del ratón y pasa sobre los puntos, para
+  quitarlos. Solo se mueven los segmentos junto a lo que cambias: el resto de la onda queda como estaba. Sus dos
+  extremos se mueven juntos, así que el ciclo vuelve a empezar sin salto.
+- **Steps**: cada columna de **Grid X** a una fila de **Grid Y**.
+- **Smooth**: pasa el pincel por la onda para suavizarla: la zona sombreada alrededor del puntero es lo que suaviza;
+  **Brush** fija su ancho.
+
+**Grid X** y **Grid Y** fijan la resolución de todas las herramientas menos Smooth: Pencil, Line y Curve ponen sus
+puntos donde se cruzan las líneas de la cuadrícula, y Steps sus niveles en sus filas. Mantén pulsada <kbd>Alt</kbd>
+(<kbd>Option</kbd> en un Mac) al pulsar para dibujar fuera de la cuadrícula. **Symmetry** dibuja por ti la otra mitad
+del ciclo: **½ wave** la mitad boca abajo (solo armónicos impares), **Mirror** la mitad al revés y boca abajo; Curve
+dibuja sin ella. **Insert** pone un seno, un triángulo, una sierra, una cuadrada o ruido en lugar del frame.
+
+- **Grid X**: de 2 a 128 columnas (32 por defecto).
+- **Grid Y**: de 2 a 128 filas de abajo arriba (32 por defecto).
+- **Brush**: el ancho del pincel de Smooth, del 2 al 40 % del ciclo (10 % por defecto), solo con Smooth; al girarlo,
+  la onda muestra su zona.
+
+La línea bajo la onda dice qué frame es y cuántos hay, el pico del frame, si se pasa de 0 dB, su offset DC y dónde
+está el puntero.
+
+### ¿Cómo edito los armónicos?
+
+El panel sobre la onda muestra los armónicos del frame como barras: sus niveles (**AMP**, en **dB** o **LIN**) o sus
+fases (**PHASE**). Arrastra por las barras para fijarlos, con **Line** en una pendiente recta; la
+onda cambia mientras arrastras.
+
+- **32**, **64** y **128** muestran los armónicos hasta ese, **ALL** todos, cada octava tan ancha como la anterior.
+- **1/n**, **Odd 1/n**, **Odd 1/n²** y **Sine** reemplazan el frame por el espectro de una sierra, una cuadrada, un
+  triángulo o un seno.
+- Mientras los armónicos por encima de los mostrados suenan lo bastante para oírse, el panel dice cuánto suenan y
+  **CLEAR ABOVE** los pone a 0.
+
+Si la onda pasa de 0 dB al soltar las barras, o tras **CLEAR ABOVE**, vuelve a −0,1 dB, como hace **Normalize**; una
+onda más baja se queda como está.
+
+### ¿Cómo proceso frames?
+
+**Process**, en la barra de herramientas, cambia el frame actual, los frames seleccionados o todos: **This frame**,
+**Selection** o **All frames** en su barra.
+
+- **Once**: **Normalize** (el pico a −0,1 dB; con varios frames, cada uno o todos juntos), **Remove DC**,
+  **Invert**, **Reverse**, **Shift ¼ cycle**, **Seal the loop**, **Odd harmonics only**, **Even
+  harmonics only**, **Remove fundamental**, **Zero phases**, **Random phases**.
+- **With amount**: **Fold**, **Drive**, **Smooth**, **Low pass** o **Tilt** en una cantidad. Sobre varios frames va de
+  una cantidad **First** a una **Last**, con los frames intermedios en línea recta.
 
 <Tip>
 
-Dibuja unos cuantos frames que se diferencien un poco y luego mueve **Wave** con un LFO o una envolvente: hasta un
-dibujo tosco se mueve como una wavetable de verdad.
+Dibuja un frame, añade 31 copias con **Fill…** y **Copies**, y aplícales **Low pass** de **Process** con **First** en
+0 y **Last** en 90: un solo dibujo se convierte en una tabla cuya perilla **Wave** barre como un filtro. Dibuja unos
+cuantos frames que se diferencien un poco y un LFO o una envolvente sobre **Wave** los mueve como una wavetable de
+verdad.
 
 </Tip>
 
 ### ¿Cómo importo una wavetable WAV?
 
 1. Abre la pestaña **Audio file**.
-2. Suelta el archivo encima o pulsa **Choose a file**.
-3. La tabla suena al instante, el editor muestra sus frames en la pestaña Manual y un mensaje dice cuántos tiene.
+2. Suelta el archivo encima o pulsa **CHOOSE A FILE**.
+3. La tabla suena al instante, el editor muestra sus frames en la pestaña Draw y un mensaje dice cuántos tiene.
 
 Un archivo se toma como wavetable cuando:
 
@@ -148,23 +222,24 @@ marca y más de 256 frames suenan los primeros 256, y el mensaje lo indica.
 
 ### ¿Cómo creo una wavetable a partir de un archivo de audio?
 
-<Figure name='editor-audio' alt='La pestaña Audio file del editor de wavetables con un sonido de bajo cargado: arriba los frames cortados de él, el sonido con las ventanas de corte marcadas, debajo el frame actual y las perillas W Count, Size y Phase'>
+<Figure name='editor-audio' alt='La pestaña Audio file del editor de wavetables con un sonido de bajo cargado: arriba ANOTHER FILE y las flechas de deshacer, debajo los frames cortados de él con la perilla Wave, el sonido con las ventanas de corte marcadas junto a las perillas W Count, Size y Phase, y abajo el frame elegido sobre su cuadrícula'>
 
 Un archivo de audio cortado en 32 frames: las ventanas están marcadas sobre el sonido, y el frame que elegiste,
 debajo.
 
 </Figure>
 
-Cualquier otro archivo de audio se corta en frames: suéltalo o pulsa **Choose a file** (WAV, MP3, OGG, FLAC, M4A,
-lo que reproduzca tu navegador), de hasta 12 segundos. O prueba uno de los ejemplos: *Square Wave*, *707 Kick*,
-*Bass sound*.
+Cualquier otro archivo de audio se corta en frames: suéltalo o pulsa **CHOOSE A FILE** (WAV, MP3, OGG, FLAC, M4A,
+lo que reproduzca tu navegador), de hasta 12 segundos. O prueba uno de los ejemplos: **SQUARE WAVE**, **707 KICK**,
+**BASS SOUND**.
 
 - **W Count**: cuántos frames cortar, de 1 a 64 (32 por defecto), repartidos por igual a lo largo de todo el
   archivo.
 - **Size**: la longitud de cada frame, de 16 a 2048 muestras (512 por defecto). El frame se convierte en un ciclo,
   así que con un Size más corto suena un trozo más corto del sonido a la altura de la nota.
 - **Phase**: desplaza todos los cortes hacia más tarde, como mucho la distancia entre dos de ellos.
-- El botón de la carpeta, bajo las perillas, vuelve a la pantalla donde se suelta el archivo, para cargar otro.
+- Haz clic en un frame de la tira para verlo abajo; el oscilador también salta a él.
+- **ANOTHER FILE**, arriba, vuelve a la pantalla donde se suelta el archivo, para cargar otro.
 
 El resultado es una tabla morph: suena como 256 frames con fundidos cruzados, así que al girar **Wave** recorres el
 sonido de principio a fin.
@@ -179,16 +254,30 @@ por encima, da los frames más limpios. Un golpe de batería o una textura ruido
 <Note>
 
 El archivo de audio sigue cargado mientras la página está abierta, y al volver a la pestaña **Audio file** se corta
-de nuevo en el oscilador, por encima de lo que hayas dibujado entretanto. Si quieres conservar tu dibujo, pulsa
-antes el botón de la carpeta.
+de nuevo en el oscilador, por encima de lo que hayas dibujado entretanto: Undo te devuelve el dibujo. Si quieres
+conservarlo, pulsa antes **ANOTHER FILE**.
 
 </Note>
+
+### ¿Cómo exporto una wavetable?
+
+Pulsa **.wav** en la barra del editor: la tabla se descarga como una wavetable WAV en el formato de los packs de
+wavetables, sus frames de 2048 muestras uno tras otro en float de 32 bits, una tabla morph con su marca `clm`. Suelta
+el archivo en la pestaña **Audio file** para volver a tocarla aquí, o cárgalo en otro sintetizador wavetable.
 
 ## ¿Dónde se guarda mi propia tabla?
 
 Solo en el oscilador de la página en la que la hiciste. Un preset guarda el nombre de una tabla de la biblioteca,
 no tus frames: al recargar, y para cualquiera que abra tu preset o su enlace, suena en su lugar la tabla de la
 biblioteca.
+
+Por eso Chisper marca como **edited** una tabla que cambiaste, en la barra del editor y, mientras el editor está
+cerrado, junto a su botón sobre la onda del oscilador, y **.wav** la descarga: suelta ese archivo en la pestaña **Audio
+file**, más tarde o en otro ordenador, y vuelve a sonar. Antes de que otra tabla, otro preset o *Init* la reemplacen,
+Chisper pregunta: **Export .wav** la descarga primero, **Replace** sigue adelante y **Cancel** la conserva. Si los dos
+osciladores tocan una tabla dibujada, hacen falta dos clics: **Export Osc 1** y luego **Export Osc 2**, que además las
+reemplaza. **Save** dice qué tabla de la biblioteca guarda el preset en su lugar, y el navegador pregunta antes de que
+cierres o recargues la página.
 
 Por eso el logo del sintetizador abre este sitio en una pestaña nueva: el sintetizador conserva tu tabla en la
 suya.
@@ -207,7 +296,7 @@ suya.
 
 <Try title='Una tabla a partir de un bombo' preset='ufo-drone'>
 
-1. Abre el editor de Osc 1 (el lápiz) y la pestaña **Audio file**, y pulsa **707 Kick**.
+1. Abre el editor de Osc 1 (el lápiz) y la pestaña **Audio file**, y pulsa **707 KICK**.
 2. Pon **W Count** en 8 y cierra el editor.
 3. Gira **Wave** de Osc 1 del todo hacia arriba, hasta el último frame.
 4. Arrastra la pestaña **ENV 2** a **Wave** y baja su punto hasta −100 %.

@@ -10,11 +10,14 @@ export interface Choice<T> {
   label: React.ReactNode;
   // its accessible name where the label says less (1: Channel 1)
   name?: string;
+  // this one off (Selection of fewer than two frames), why or what it is (its title)
+  disabled?: boolean;
+  hint?: string;
 }
 
 // the keys on a plate as the strip of keys of the header: the line of its strips between them and around them (the
 // gap of 1px)
-const Plate = styled.div`
+export const ChoicePlate = styled.div`
   display: flex;
   gap: 1px;
   padding: 1px;
@@ -25,7 +28,7 @@ const Plate = styled.div`
 
 // a key of the header strip (PanelButton) on a plate, smaller: the one chosen pressed in with its label blue;
 // `signal` lights a dot in its corner (a note of its channel held)
-const Key = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
+export const ChoiceKey = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
   ${panelKeyStyle};
   height: 26px;
   flex-direction: column;
@@ -100,7 +103,8 @@ export const radioKeys =
           aria-checked={option.value === value}
           aria-label={option.name}
           tabIndex={focusable ? undefined : -1}
-          disabled={disabled}
+          disabled={disabled || option.disabled}
+          title={option.hint}
           data-value={option.value}
           onClick={() => option.value !== value && onChange(option.value)}
         >
@@ -111,4 +115,4 @@ export const radioKeys =
   );
 
 // a choice of one of a few on keys of a plate (the latency, the channel of the MIDI)
-export const ChoiceKeys = radioKeys(Plate, Key);
+export const ChoiceKeys = radioKeys(ChoicePlate, ChoiceKey);

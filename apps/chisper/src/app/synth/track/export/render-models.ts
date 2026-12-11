@@ -4,7 +4,7 @@ import { inputController } from '../../common/modules/input-controller';
 import { lfos } from '../../common/modules/lfos';
 import { modulation } from '../../common/modules/modulation';
 import { noise } from '../../common/modules/noise';
-import { oscillator } from '../../common/modules/oscillator';
+import { oscillator, TableFrame } from '../../common/modules/oscillator';
 import { sub } from '../../common/modules/sub';
 import { synth } from '../../common/modules/synth';
 import type { SoundCore } from '../../common/modules/synth-core';
@@ -13,10 +13,13 @@ import { transport } from '../../common/modules/transport';
 import type { UnisonShape } from '../../common/wavetable/voice-options';
 import { filter } from '../../filter/modules/filter';
 import { fx } from '../../fx/modules/fx';
-import type { NoiseSample, Wavetable } from '../../services';
+import type { NoiseSample } from '../../services';
 
 // the table an oscillator plays (drawn or edited ones too) and the shape of its unison, which no snapshot keeps
-export interface RenderOscillator extends Wavetable {
+export interface RenderOscillator {
+  // the frames of its table as the page plays them (drawn ones too) and its morph
+  frames: readonly TableFrame[];
+  morph: boolean;
   unisonShape: UnisonShape;
 }
 

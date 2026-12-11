@@ -143,7 +143,7 @@ describe('oscillator', () => {
   it('gives the editors only the edits of the frame the position is on now', () => {
     const [{ $wave, $waveTable }, { setWaveTable, setPosition }] = createOscillator();
     setWaveTable([saw, square]);
-    const waves: number[][] = [];
+    const waves: ArrayLike<number>[] = [];
     const subscription = $wave.subscribe((wave) => waves.push(wave));
     setPosition(1);
     setPosition(0);
@@ -161,7 +161,7 @@ describe('oscillator', () => {
   it('gives the editors nothing for a step within the frame it is on', () => {
     const [{ $wave }, { setWaveTable, setPosition }] = createOscillator();
     setWaveTable([saw, square, saw], true);
-    const waves: number[][] = [];
+    const waves: ArrayLike<number>[] = [];
     const subscription = $wave.subscribe((wave) => waves.push(wave));
     waves.length = 0;
     // all nearest to its first frame (at 0 of the 256)
@@ -308,7 +308,8 @@ describe('oscillator', () => {
       expect(table()).toEqual([square]);
     });
 
-    it('keeps the edited waves when the same path is applied again', async () => {
+    // a preset keeps the path alone: the drawn table is not of it (the screen asked before replacing it)
+    it('gives the table as loaded when the same path is applied again over an edited one, not loading it again', async () => {
       const { model, load, resolve, table } = createLoading();
       await resolve('a.wav', [saw]);
       model.$waveTable.value[0].next(square);
@@ -317,7 +318,7 @@ describe('oscillator', () => {
       await flush();
 
       expect(load).toHaveBeenCalledTimes(1);
-      expect(table()).toEqual([square]);
+      expect(table()).toEqual([saw]);
       expect(model.$waveTableLoading.value).toBe(false);
     });
 
@@ -697,7 +698,7 @@ describe('oscillator', () => {
 
   describe('the wave of the chart', () => {
     const latest = (osc: ReturnType<typeof createOscillator>) => {
-      let wave: number[] = [];
+      let wave: ArrayLike<number> = [];
       osc[0].$playedWave.subscribe((value) => (wave = value)).unsubscribe();
       return wave;
     };
@@ -717,7 +718,7 @@ describe('oscillator', () => {
     it('stays whole while a table with a morph replaces the one it shows (a subscriber, as the chart)', () => {
       const osc = createOscillator();
       const errors: unknown[] = [];
-      const waves: number[][] = [];
+      const waves: ArrayLike<number>[] = [];
       const subscription = osc[0].$playedWave.subscribe({
         next: (wave) => waves.push(wave),
         error: (e) => errors.push(e),
@@ -740,7 +741,7 @@ describe('oscillator', () => {
       osc[1].setPosition(255);
       expect(latest(osc)).toEqual(square);
       osc[1].setPosition(1);
-      latest(osc).forEach((value, i) =>
+      Array.from(latest(osc)).forEach((value, i) =>
         expect(value).toBeCloseTo((254 / 256) * saw[i] + (2 / 256) * square[i])
       );
       // the voices get the share of the knob

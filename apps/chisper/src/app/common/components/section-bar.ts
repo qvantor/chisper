@@ -176,3 +176,55 @@ export const DirtyDot = styled.span`
   border-radius: 50%;
   background: ${theme.colors.secondAccent};
 `;
+
+// a section of the keys of the header (the clip, its files, its link): a plate of the gray of the bar a little
+// darker, its keys a line of the gray of the bar apart (as the groups of the strip on the screen). Empty (no .wav
+// outside the synth): none
+export const Segment = styled.div`
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 22px;
+  margin: 0 2px;
+  border-radius: 3px;
+  background: ${hexToRgba(theme.colors.primaryDark, 0.12)};
+
+  &:empty {
+    display: none;
+  }
+
+  /* a key in a tooltip's wrapper (a key that tells why it is off) */
+  & > span {
+    display: flex;
+  }
+
+  && > * + * {
+    border-left: 1px solid ${theme.colors.primaryLowContrast};
+  }
+
+  & button {
+    height: auto;
+    border-radius: 0;
+  }
+
+  /* lit over the plate (the light of a key of the bar would be the gray of the bar again) */
+  && button:hover:not(:disabled):not(:active) {
+    background: ${hexToRgba(WHITE, 0.3)};
+  }
+
+  & > :first-child,
+  & > :first-child > button {
+    border-top-left-radius: 3px;
+    border-bottom-left-radius: 3px;
+  }
+
+  & > :last-child,
+  & > :last-child > button {
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+  }
+
+  && .square {
+    width: 20px;
+  }
+`;

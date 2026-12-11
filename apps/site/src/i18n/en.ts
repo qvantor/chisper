@@ -142,7 +142,7 @@ export const en = {
         'Make wavetables of your own: draw a frame by hand, turn any audio file into a table, or load the WAV wavetables you already have from other synths and wavetable packs (their clm marker is read).',
       ],
       screenshotAlt: 'The wavetable editor of Chisper: the frames of a table and the one being drawn',
-      more: 'Import a WAV wavetable or make one from audio',
+      more: 'Wavetable editor: draw, import WAV, make from audio',
     },
     presets: {
       h2: 'Free community presets, shared by link',

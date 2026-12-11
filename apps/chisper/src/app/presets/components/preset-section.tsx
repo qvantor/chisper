@@ -8,6 +8,7 @@ import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { useApp } from '../../app';
 import { INIT_NAME, usePresets } from '../modules/presets';
 import { sharePreset } from '../services';
+import { useTableReplaceGuard } from '../../synth/wave-table-editor/edited-tables';
 import { SaveDialog } from './save-dialog';
 import { UsageReporter } from './usage-reporter';
 
@@ -108,6 +109,8 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
   const browserOpen = useBehaviorSubject($browserOpen);
   // (no tooltip of the name on a phone: a tap shows it over the header, kept while the browser is open)
   const isMobile = useIsMobile();
+  // another preset over a drawn table asks first
+  const { guard, dialog } = useTableReplaceGuard();
   const [saveOpen, setSaveOpen] = React.useState(false);
 
   // Cmd/Ctrl+S
@@ -127,7 +130,7 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
   return (
     <Section className={className}>
       <Row>
-        <IconButton aria-label='Previous preset' onClick={prev}>
+        <IconButton aria-label='Previous preset' onClick={() => guard(prev)}>
           <AiOutlineLeft />
         </IconButton>
         <Tooltip title={isMobile ? undefined : browserOpen ? 'Close the presets' : 'Browse presets'}>
@@ -140,11 +143,11 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
           </SectionName>
         </Tooltip>
         <Tooltip title='Init preset'>
-          <IconButton aria-label='Init preset' onClick={reset}>
+          <IconButton aria-label='Init preset' onClick={() => guard(reset)}>
             <AiOutlineReload />
           </IconButton>
         </Tooltip>
-        <IconButton aria-label='Next preset' onClick={next}>
+        <IconButton aria-label='Next preset' onClick={() => guard(next)}>
           <AiOutlineRight />
         </IconButton>
       </Row>
@@ -163,6 +166,7 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
       </Row>
       <SaveDialog open={saveOpen} onClose={() => setSaveOpen(false)} />
       <UsageReporter />
+      {dialog}
     </Section>
   );
 };

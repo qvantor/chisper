@@ -4,6 +4,7 @@ import { styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
 import { CLIP_BAR, CLIP_PPQ, ClipNote } from '@chisper/preset-schema';
 import { text12, theme, useCanvas, useElementSize } from '@chisper/ui-kit';
+import { modKey } from '../../../common/components';
 import { useTrack } from '../modules/track';
 import {
   addNote,
@@ -21,7 +22,6 @@ import { DRAG_SLOP, ERASE_CURSOR, releaseLost, RIGHT_BUTTON, RollCorner, RollGri
 import { RollKeys } from './roll-keys';
 import { RollOverview } from './roll-overview';
 import { RollRuler } from './roll-ruler';
-import { modKey } from './roll-shortcuts';
 import { useLoopEnd, useRollGrid } from './use-roll-grid';
 import { RollEditor } from './use-roll-editor';
 import { useRollView } from './use-roll-view';
