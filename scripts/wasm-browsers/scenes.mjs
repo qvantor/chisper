@@ -385,6 +385,36 @@ const OSC_SCENES = [
       }),
     ],
   }),
+  // S&H (lfo.rs: a level a step by a hash of the stream of the seed of a voice and the step, Smooth a raised cosine
+  // over a share of the cycle): retrig smoothed on the cutoff, free on the gain, two notes of seeds of their own, the
+  // second started again (its next seed); in every browser the bits of Node
+  oscScene('wavetable, LFOs S&H: retrig smoothed, free, two seeds', {
+    frames: OSC_RATE / 2,
+    tables: { a: [saw(2048, 200), saw(1024, 300, 0.7)] },
+    lfos: [
+      lfo('random', { random: true, smooth: 0.05, anchor: { time: 0, phase: 0, period: 0.05 } }),
+      lfo('random', { random: true, mode: 1, phase: 0.3, anchor: { time: 0, phase: 0, period: 0.07 } }),
+      lfo('triangle'),
+      lfo('saw-down'),
+    ],
+    voices: [0x6e4a1b2d, 0x9e3779b9].map((seed, k) =>
+      note(
+        [{ table: 'a', unison: 2, phase: 0.2 * k, phaseRand: 0 }, null],
+        { frequency: 110 * (k + 2), spread1: 10 },
+        // (HELD_AGAIN_GATE: held again, a start again of its envelopes and its LFOs)
+        k === 1 ? [[OSC_RATE / 4, 1.5]] : [],
+        {
+          seed,
+          envelopes: [ENV, FLAT, FLAT],
+          filter: { type: 'lowpass', cutoff: 1500, resonance: 4, gain: 0 },
+          routes: [
+            { source: 4, param: 'cutoff', amount: 2, min: 20, max: 16000, scale: 'log', bipolar: true },
+            { source: 5, param: 'gain1', amount: -0.5, min: 0, max: 1 },
+          ],
+        }
+      )
+    ),
+  }),
   // the warp (warp.rs: a division a sample in f32 lanes, the phases through it in 0.32): every mode, LFO 1 on a knob
   // of Bend + (its param a line over a segment) and of PWM (its edge a line), PWM at a high note (its levels up to
   // the top one), Bend - (its levels sample by sample) as LFO 2 moves its frames (they fade), LFO 3 on Bend +/-

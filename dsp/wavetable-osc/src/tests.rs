@@ -448,6 +448,7 @@ fn note() -> VoiceOptions {
         envelopes: vec![flat; 3],
         env_start: 0.0,
         phrase: 0.0,
+        seed: 0,
         routes: Vec::new(),
         filter: None,
         velocity: VoiceVelocity::default(),
@@ -1391,7 +1392,7 @@ fn a_note_that_takes_a_voice_over_reads_its_lfos_at_the_points_of_its_cut_filter
             lfo.point((frame + p) as f64, &shared.lfos[0], &[None; KNOBS]);
         }
     }
-    lfo.retrigger(256.0 + 70.0);
+    lfo.retrigger(256.0 + 70.0, 0);
     for p in [0, 32, 64, 69, 70, 102, 127] {
         let level = lfo.point(256.0 + p as f64, &shared.lfos[0], &[None; KNOBS]) as f32 as f64;
         let expected = 1000.0 * pow(2.0, level - 0.5);
@@ -1497,7 +1498,7 @@ fn a_note_that_takes_a_voice_over_works_the_knobs_of_its_lfos_out_at_the_points_
         for frame in [0, 128, 256] {
             if frame == 256 {
                 envelope.retrigger(326.0, 256.0);
-                lfo.retrigger(326.0);
+                lfo.retrigger(326.0, 0);
             }
             envelope.render(frame as f64, 0.0, 128.0);
             let block: &[usize] = if frame == 256 {

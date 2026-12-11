@@ -218,13 +218,14 @@ fn read_osc(reader: &mut Reader) -> Option<OscOptions> {
 
 // (one copy for osc_voice_new and osc_scope_on)
 #[inline(never)]
-// VoiceOptions: start, envStart, phrase; its sources in the order of their slots, each a block with whether it is on
+// VoiceOptions: start, envStart, phrase, the seed of its LFOs; its sources in the order of their slots, each a block with whether it is on
 // first (read_osc × 2, read_noise, read_sub; a new source after them); the envelopes (count, then 8 each: the stages and the
 // curves), the velocity (VELO, amp), the filter, the routes
 fn read_voice_options(reader: &mut Reader) -> VoiceOptions {
     let start = reader.next();
     let env_start = reader.next();
     let phrase = reader.next();
+    let seed = reader.next() as u32;
     let osc = core::array::from_fn(|_| read_osc(reader));
     let noise = read_noise(reader);
     let sub = read_sub(reader);
@@ -251,6 +252,7 @@ fn read_voice_options(reader: &mut Reader) -> VoiceOptions {
         envelopes,
         env_start,
         phrase,
+        seed,
         routes,
         filter,
         velocity,

@@ -35,6 +35,14 @@ export const hasVoiceNote = (tree) => {
   const file = path.join(tree, appDir(tree), 'src/app/synth/common/wavetable/voice-options.ts');
   return fs.existsSync(file) && /\bnote\?: VoiceNote;/.test(fs.readFileSync(file, 'utf8'));
 };
+// whether the options of a voice of a tree have the seed of its LFOs (`seed?: number` of its VoiceOptions, S&H): a tree
+// before it writes one value less of a voice (after its phrase) and its core reads one less
+export const hasVoiceSeed = (tree) => {
+  const file = path.join(tree, appDir(tree), 'src/app/synth/common/wavetable/voice-options.ts');
+  if (!fs.existsSync(file)) return false;
+  const options = fs.readFileSync(file, 'utf8').match(/interface VoiceOptions \{[\s\S]*?\n\}/)?.[0] ?? '';
+  return /\bseed\?: number;/.test(options);
+};
 // the modes of the warp of a tree (WARP_MODES of its preset schema, their indexes those of the cores; a tree before
 // the warp: none)
 export const warpModesOf = (tree) => {

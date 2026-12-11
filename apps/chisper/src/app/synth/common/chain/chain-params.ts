@@ -60,13 +60,16 @@ export const CHAIN_KEYS: Record<FxKind, readonly string[]> = {
 };
 // the most params a kind has in the core (units.rs)
 export const MAX_PARAMS = 16;
-// the values of a route, of a note (7, then 8 of each envelope, then its NOTE) and of a state of an LFO as the core
-// takes them, the levels of a shape of an LFO (modulation.rs; chain-layout.spec holds all of these to the core)
+// the values of a route, of a note (7, then 8 of each envelope, then its NOTE, the seed of its LFOs and the one its
+// voice started with) and of a state of an LFO as the core takes them, the levels of a shape of an LFO (modulation.rs;
+// chain-layout.spec holds all of these to the core)
 export const ROUTE = 7;
 export const ENVELOPES = 3;
 export const NOTE_LEVEL = 7 + ENVELOPES * 8;
-export const NOTE = NOTE_LEVEL + 1;
-export const LFO_STATE = 10;
+export const NOTE_SEED = NOTE_LEVEL + 1;
+export const NOTE_ORIGIN = NOTE_SEED + 1;
+export const NOTE = NOTE_ORIGIN + 1;
+export const LFO_STATE = 12;
 export const LFO_TABLE = 2049;
 
 // the params a chain is made with before it is told its own (a module that prewarms itself, a node made before the
@@ -174,7 +177,8 @@ export interface ChainRoute {
 }
 
 // the last note the knobs follow (FxNote of fx-modulation.ts): its envelopes, the seconds of the context they
-// started at and were released at (null: held), the levels they start their attacks from, its velocity, its NOTE
+// started at and were released at (null: held), the levels they start their attacks from, its velocity, its NOTE,
+// the seed of its LFOs (S&H)
 export interface ChainNote {
   envelopes: EnvelopeParams[];
   start: number;
@@ -182,6 +186,8 @@ export interface ChainNote {
   from?: number[];
   velo?: number;
   note?: number;
+  seed?: number;
+  origin?: number;
 }
 
 // a slot as the chain has it: the params of its effect by the keys of the core, its mix, whether it plays (in the

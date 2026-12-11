@@ -170,5 +170,7 @@ export interface SoundCore {
   clock: SynthClock;
   wavetables: WavetableEngine;
   chain: Chain;
+  // what its notes draw at random (a render: one seed, the same samples; none: the synth, at random)
+  seed?: number;
 }
 export type SoundCoreModule = readonly [SoundCore, ...unknown[]];

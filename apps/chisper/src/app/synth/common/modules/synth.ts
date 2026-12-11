@@ -42,6 +42,7 @@ import type { ParamAutomation, VoiceHandle, WavetableEngine } from '../wavetable
 import { after, SynthClock } from '../clock/synth-clock';
 import { NOTE_SOURCE } from '../chain/chain-params';
 import { attackRise, EnvelopeParams, envelopeValue } from '../envelope/envelope-curve';
+import { nextSeed, noteSeed } from '../lfo/lfo-curve';
 import { noteCurveLevel, noteX } from '../envelope/note-curve';
 import { velocityAmp, velocityLevel, velocityShare } from '../envelope/velocity';
 import {
@@ -308,12 +309,15 @@ const voiceRoutes = (
 // at the start of the phrase), the seconds of the context time they are scheduled at (the note on of its
 // first note: they don't start again) and those they started at (later when the first voice was processed
 // late: it starts them at its first sample, and tells it). In mono a note that starts them again on the voice
-// that sounds gives it a phrase of its own from then on, with the levels they start their attacks from
+// that sounds gives it a phrase of its own from then on, with the levels they start their attacks from. The seed of
+// the LFOs of its voices (S&H: the stream of each), of the count of the phrases of the synth: in legato its notes
+// step through the levels of its first one, as they share its envelopes
 interface Phrase {
   id: number;
   envelopes: EnvelopeParams[];
   start: number;
   started: number;
+  seed: number;
   from?: number[];
 }
 
@@ -433,7 +437,7 @@ interface VoiceConfig {
   // and its level (the curve of NOTE at its x)
   noteX: Glide;
   noteLevel: number;
-  // its envelopes (its own, in legato those of its phrase)
+  // its envelopes and the seed of its LFOs (its own, in legato those of its phrase)
   phrase: Phrase;
   // the routes of the modulation (to its params: voiceRoutes) and the filter (null: off)
   routes: ModRoute[];
@@ -482,7 +486,7 @@ const createVoiceHandle = ({
   velocity: { level, amp },
   noteX: x,
   noteLevel,
-  phrase: { id: phrase, envelopes, start: envStart },
+  phrase: { id: phrase, envelopes, start: envStart, seed },
   routes: modRoutes,
   filter,
   lfoRanges,
@@ -514,6 +518,7 @@ const createVoiceHandle = ({
       envelopes,
       envStart,
       phrase,
+      seed,
       routes,
       filter,
       velocity: { level, amp },
@@ -548,8 +553,8 @@ class Voice {
   // the key was released (null while it is held)
   private stopped: Stopped | null = null;
   // its starts again (a note took it over) until its processor tells where it started (null from then on, it tells
-  // every voice once): when, and whether its key was released then; processed late, they are worked out again from
-  // its first sample
+  // every voice once): when, and whether its key was released then; processed late, or any of them before its
+  // start, they are worked out again from its first sample (startFrom)
   private restarts: { at: number; stopped: Stopped | null }[] | null = [];
   // the routes its voice has (JSON): a change of the routes of other knobs sends nothing
   private routes: string;
@@ -565,6 +570,12 @@ class Voice {
   // again; the time it was set at (none: the value of the node)
   private heldGate = HELD_GATE;
   private heldAt = -Infinity;
+  // the value held its voice saw last (a release before its first sample hides those set before it): a flip from it
+  // is the next seed
+  private seenGate = HELD_GATE;
+  // the seed of its LFOs: of its phrase, the next one at every flip of its gate (its voice takes it there: S&H in
+  // Retrig plays the streams of it from there, the fx and the marks follow them)
+  lfoSeed: number;
   // the velocity it plays: of its note, in mono of the last note it took over
   velocity: NoteVelocity;
   // its NOTE: x of the key it plays (a glide to it, as its pitch) and its level; whether a route of its reads it, and
@@ -590,11 +601,15 @@ class Voice {
     this.velocity = config.velocity;
     this.noteX = config.noteX;
     this.noteLevel = config.noteLevel;
+    this.lfoSeed = config.phrase.seed;
     this.routes = JSON.stringify(routes);
     this.readsNote = readsNote(routes);
     handle.onStarted = (started, scheduled) => {
       if (__PERF__) config.onStarted?.({ started, scheduled });
-      if (started > scheduled) this.startLate(started / config.clock.sampleRate);
+      // (on time, a start again at its very start needs nothing: its voice starts again there too, by the gate it
+      // sees at its first sample)
+      if (started > scheduled || this.restarts?.some(({ at }) => at < config.start))
+        this.startFrom(started / config.clock.sampleRate);
       this.restarts = null;
     };
     handle.onEnded = () => config.onEnded(this);
@@ -620,16 +635,40 @@ class Voice {
     return this.handle.params.gate;
   }
 
-  // the engine node started it at `started` (seconds of the context), later than scheduled (its note on came
-  // late): its envelopes start there, the fx follow them (onLate). Its starts again before it are that start (it
-  // sees the gate at its first sample), those after it start from the levels they have then from there
-  private startLate(started: number) {
+  // the engine node started it at `started` (seconds of the context): later than scheduled (its note on came
+  // late), or on time after notes took it over before it (a note of the track sent ahead, keys pressed meanwhile).
+  // Its envelopes start there, the fx follow them (onLate). Its starts again before it are that start (it sees the
+  // gate at its first sample), those after it start from the levels they have then from there. The seed of its LFOs
+  // as its voice takes them: the next one wherever the value held it sees is not the one it saw last, at its first
+  // sample (its flips before it, one a time, an odd count; not a release: a key let go after the last of them, before
+  // it started, is released there, nothing starts again and the value it saw stays the one of its note on) and at
+  // every start again after it
+  private startFrom(started: number) {
     this.startedAt = started;
     if (this.restarts?.length) {
       this.current = { ...this.config.phrase, started };
-      for (const { at, stopped } of this.restarts) {
-        if (at > started) this.startAgain(at, stopped);
+      // (the stop after the last start again before it: the one the next start again was made under, else the last)
+      const after = this.restarts.find(({ at }) => at > started);
+      const stop = after ? after.stopped : this.stopped;
+      const released = stop !== null && stop.now <= started;
+      // (the value held as each start again left it, the one its voice saw last)
+      let [seed, gate, seen, flipped] = [this.config.phrase.seed, HELD_GATE, HELD_GATE, -Infinity];
+      const see = (value: number) => {
+        if (value !== seen) seed = nextSeed(seed);
+        seen = value;
+      };
+      for (const restart of this.restarts) {
+        if (restart === after && !released) see(gate);
+        if (restart.at !== flipped) gate = gate === HELD_GATE ? HELD_AGAIN_GATE : HELD_GATE;
+        flipped = restart.at;
+        if (restart.at > started) {
+          this.startAgain(restart.at, restart.stopped);
+          see(gate);
+        }
       }
+      if (!after && !released) see(gate);
+      this.lfoSeed = seed;
+      this.seenGate = seen;
     }
     this.config.onLate(started);
   }
@@ -696,6 +735,12 @@ class Voice {
     // at another value than its voice has seen: one set at this same time (two notes within a device buffer)
     // is replaced before it is seen, the value stays
     if (now !== this.heldAt) this.heldGate = this.heldGate === HELD_GATE ? HELD_AGAIN_GATE : HELD_GATE;
+    // (its voice takes the next seed where the value is not the one it saw last: after a release before its first
+    // sample that hid a flip from it, the value back is none)
+    if (this.heldGate !== this.seenGate) {
+      this.lfoSeed = nextSeed(this.lfoSeed);
+      this.seenGate = this.heldGate;
+    }
     this.heldAt = now;
     setParam(this.gate, this.heldGate, now);
     this.pressed = pressedAt(this.config.clock, at);
@@ -812,6 +857,8 @@ interface VoicingContext {
   setKnobs: WavetableEngine['setKnobs'];
   // the wavetable oscillator can play (its module is ready)
   isReady: () => boolean;
+  // the seed of a render (none: the synth): of the seeds of its notes (noteSeed)
+  seed?: number;
 
   $maxVoices: PrimitiveBS<number>;
   $legato: PrimitiveBS<boolean>;
@@ -843,8 +890,8 @@ interface VoicingContext {
 // (TRACK_LEAD ahead) wait in the synth, each until its time (sendFx)
 const FX_EARLY = 0.005;
 
-// the fx follow the same note: its envelopes from the same start, released at the same time, the same velocity and
-// NOTE
+// the fx follow the same note: its envelopes from the same start, released at the same time, the same velocity,
+// NOTE and seeds of the LFOs
 const sameFxNote = (a: FxNote | null, b: FxNote) =>
   a?.envelopes === b.envelopes &&
   a.start === b.start &&
@@ -852,7 +899,9 @@ const sameFxNote = (a: FxNote | null, b: FxNote) =>
   a.from === b.from &&
   a.velo === b.velo &&
   a.velocity === b.velocity &&
-  a.note === b.note;
+  a.note === b.note &&
+  a.seed === b.seed &&
+  a.origin === b.origin;
 
 class Voicing {
   private config: VoicingContext;
@@ -883,6 +932,9 @@ class Voicing {
   private waiting: string[] | null = null;
   // the velocity of each key held (or waiting): a key of the stack of mono given the voice back plays it again
   private velocities = new Map<string, number>();
+  // the phrases it has started, the seed of the LFOs of each by their count and the seed of a render (S&H: two renders
+  // of the same notes and seed alike, of another seed others)
+  private seeds = 0;
 
   constructor(config: VoicingContext) {
     this.voices = {};
@@ -925,6 +977,7 @@ class Voicing {
       envelopes: ENVELOPES.map((id) => envelopeSeconds($envelopes.value[id], tempo())),
       start: now,
       started: now,
+      seed: noteSeed(++this.seeds, this.config.seed),
     };
     const mono = $maxVoices.value === 1;
     const phrase = $legato.value && !mono ? (this.phrase ??= own) : own;
@@ -996,6 +1049,9 @@ class Voicing {
         velo,
         velocity,
         note: this.last.noteLevel,
+        seed: this.last.lfoSeed,
+        // (the seed its voice started with: Free plays its streams after a start again)
+        origin: this.last.phrase.seed,
       };
       // a note of the phrase, or a late voice that didn't move its start, changes nothing; a note that started
       // the envelopes again does (also at the same time), a note of another velocity too
@@ -1385,7 +1441,7 @@ class Voicing {
 }
 
 export const synth = ({
-  synthCore: [{ clock, wavetables }],
+  synthCore: [{ clock, wavetables, seed }],
   inputController: [{ $onPress, $onRelease, $bend }],
   transport: [{ $tempo }],
   envelopes: [{ $envelopes, $velocity, $note }],
@@ -1417,6 +1473,7 @@ export const synth = ({
       setNote: wavetables.setNote,
       setKnobs: wavetables.setKnobs,
       isReady: () => wavetables.$status.value === 'ready',
+      seed,
       $maxVoices,
       $legato,
       $portamento,

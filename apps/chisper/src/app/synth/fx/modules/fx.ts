@@ -123,10 +123,11 @@ export const chainRoutes = (
 };
 
 // the note the chain follows, without its velocity unless a route reads VELO, without its NOTE unless a route reads
-// NOTE: a note of a legato phrase at another velocity or key changes nothing for the others
+// NOTE, without the seeds of its LFOs unless a route reads an LFO: a note of a legato phrase at another velocity or key
+// or of another voice changes nothing for the others
 export const chainNote = (note: FxNote | null, routes: ChainRoute[]): ChainNote | null => {
   if (!note) return null;
-  const { envelopes, start, release, from, velo, note: level } = note;
+  const { envelopes, start, release, from, velo, note: level, seed, origin } = note;
   const reads = (source: number) => routes.some((route) => route.source === source);
   return {
     envelopes,
@@ -135,6 +136,8 @@ export const chainNote = (note: FxNote | null, routes: ChainRoute[]): ChainNote 
     ...(from && { from }),
     ...(reads(VELO) && velo !== undefined && { velo }),
     ...(reads(NOTE_SOURCE) && level !== undefined && { note: level }),
+    ...(routes.some((route) => isLfoSource(route.source)) &&
+      seed !== undefined && { seed, origin: origin ?? seed }),
   };
 };
 

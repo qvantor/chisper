@@ -12,19 +12,39 @@
 //! through the end and ended the pass), a route moves it within 0..1 (`moved_phase`: past 1 the pass is over). A note
 //! switched into ENV from another mode reads its pass from its Delay as if it had played it all along (over: its end
 //! at once); the wraps between two points are their cycles at the period of each anchor between them less what the
-//! phase moved (points far apart too)
+//! phase moved (points far apart too). S&H (the laws of the reference: lfo-sh.spec) reads no table: a level a cycle,
+//! each a hash of the stream of the note (the main thread's seed of it, `lfo_stream`) and of the number of the step
+//! (`step_value`: no state, so the voice, the chain and the TS give the same), its steps counted as the pass of ENV is
+//! (RETRIG from tD, ENV as RETRIG), on the clock (FREE, without a note) the whole cycles of the clock (`turns` of its
+//! anchor: every runner the same step whenever it began), its Phase as its routes move it, not wrapped (`UNWRAPPED`:
+//! across 0 its steps go on, every runner alike; its knob glides in a line), Smooth the
+//! share of the cycle a raised cosine glides to it over (no lag); its table (0) is the left point of Delay and Rise. In
+//! ENV the knobs keep the mode: a shape of ENV crossfades with it on its pass, held as it was
 
-use crate::finite;
+use crate::{finite, int32};
 use alloc::{vec, vec::Vec};
-use jsmath::{ceil, cos, exp, floor, max, min, round, PI};
+use jsmath::{ceil, cos, exp, floor, max, min, round, sqrt, PI};
 
 pub const LFOS: usize = 4;
 /// the levels of a cycle of a table (and the first one again)
 pub const TABLE: usize = 2048;
 /// seconds: a new Phase glides there (by the shortest arc, of ENV in a line), a new shape crossfades in
 pub const GLIDE: f64 = 0.01;
+pub const RETRIG: u32 = 0;
 pub const FREE: u32 = 1;
 pub const ENV: u32 = 2;
+/// seconds of Smooth at its top (S&H: the share of its travel is the share of the cycle of its glide)
+pub const SMOOTH_MAX: f64 = 0.5;
+/// the seed of the stream of the LFOs of no note (NOTELESS_SEED of the TS)
+pub const NOTELESS_SEED: u32 = 0x2545_f491;
+const GOLDEN: u32 = 0x9e37_79b9;
+// (another odd constant: the stream of LFO 1 is not the next seed)
+const STREAMS: u32 = 0x85eb_ca6b;
+const STEP_LEVELS: f64 = 16_777_216.0;
+// S&H: what its steps are counted on (none yet, the cycle from tD, on the clock its turns)
+const NO_STEPS: u8 = 0;
+const CYCLE: u8 = 1;
+const TURNS: u8 = 2;
 const ANCHORS: usize = 4;
 const SEGMENT: f64 = 32.0;
 const BLOCK: usize = 128;
@@ -41,11 +61,20 @@ pub fn frac(x: f64) -> f64 {
     x - floor(x)
 }
 
-/// the Phase a route moved to (`value`: the knob and the sum of the routes): around the cycle, or (`on_pass`: ENV) a
-/// place on the pass within 0..1, past its end the pass over (wrapped, a little more ended it at once or played it
-/// nearly whole)
-pub fn moved_phase(on_pass: bool, value: f64) -> f64 {
-    if !on_pass {
+/// how a route moves the Phase of an LFO (`LfoGlobal::phase_law`): around the cycle; a place on the pass of ENV
+/// (within 0..1); as it goes, not wrapped (S&H while it has a share: its steps go on across 0, every runner the same
+/// step at the same sources, whatever points it saw)
+pub const AROUND: u8 = 0;
+pub const ON_PASS: u8 = 1;
+pub const UNWRAPPED: u8 = 2;
+
+/// the Phase a route moved to (`value`: the knob and the sum of the routes) by a law: around the cycle, a place on
+/// the pass within 0..1 (ON_PASS: ENV), past its end the pass over (wrapped, a little more ended it at once or played
+/// it nearly whole), or as it is (UNWRAPPED: S&H)
+pub fn moved_phase(law: u8, value: f64) -> f64 {
+    if law == UNWRAPPED {
+        value
+    } else if law != ON_PASS {
         frac(value)
     } else if value > 1.0 {
         1.0
@@ -64,6 +93,46 @@ fn loopback_of(value: f64) -> f64 {
         0.0
     } else {
         1.0
+    }
+}
+
+/// a hash of 32 bits (lowbias32), mixBits of the TS
+pub fn mix_bits(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    x
+}
+
+/// the seed of the LFOs of a note that starts them again after `seed` (nextSeed)
+pub fn next_seed(seed: u32) -> u32 {
+    mix_bits(seed.wrapping_add(GOLDEN))
+}
+
+/// the stream of LFO `lfo` of a seed (lfoStream)
+pub fn lfo_stream(seed: u32, lfo: usize) -> u32 {
+    mix_bits(seed.wrapping_add(STREAMS.wrapping_mul(lfo as u32 + 1)))
+}
+
+/// S&H: the level of step k (a whole number, any sign) of a stream, 24 bits of its hash within 0..1 (stepValue; k
+/// as ToInt32 takes it, not saturated)
+pub fn step_value(stream: u32, k: f64) -> f64 {
+    (mix_bits(stream ^ mix_bits(int32(k) as u32)) >> 8) as f64 / STEP_LEVELS
+}
+
+/// S&H: the share of the cycle the glide of Smooth takes (its seconds: the share of its travel; stepShare)
+pub fn step_share(smooth: f64) -> f64 {
+    min(1.0, sqrt(sqrt(smooth / SMOOTH_MAX)))
+}
+
+/// S&H: the level at the share x of a step from `from` to `to`, the raised cosine over `share` of it (stepLevel)
+pub fn step_level(from: f64, to: f64, x: f64, share: f64) -> f64 {
+    if x < share {
+        from + (to - from) * ((1.0 - cos(PI * x / share)) / 2.0)
+    } else {
+        to
     }
 }
 
@@ -87,18 +156,21 @@ fn sine_table() -> Vec<f32> {
     table
 }
 
-/// at `time` (seconds) the cycle is at `phase` and lasts `period` seconds from there on
+/// at `time` (seconds) the cycle is at `phase` and lasts `period` seconds from there on, the whole cycles of the clock
+/// before it `turns` (the main thread's count: S&H without a note)
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Anchor {
     pub time: f64,
     pub phase: f64,
     pub period: f64,
+    pub turns: f64,
 }
 
 const FIRST_ANCHOR: Anchor = Anchor {
     time: 0.0,
     phase: 0.0,
     period: 0.5,
+    turns: 0.0,
 };
 
 // the anchors of a clock, the oldest first (the newest may be in the future)
@@ -137,10 +209,14 @@ impl Clock {
 }
 
 /// the knobs of an LFO from `at` on: Phase glides from `from` to `to` by the shortest arc in GLIDE (ENV in a line: no
-/// arc through the end of its pass)
+/// arc through the end of its pass; S&H too while it has a share: its knob never wraps, its steps are the knob's)
 #[derive(Clone, Copy)]
 pub struct Knobs {
+    /// (S&H plays ENV as RETRIG: its steps from tD, its Phase around the cycle; a shape of ENV it crossfades with on its
+    /// pass)
     pub mode: u32,
+    /// S&H
+    pub random: bool,
     pub delay: f64,
     pub rise: f64,
     pub smooth: f64,
@@ -162,6 +238,11 @@ impl Knobs {
         }
         frac(self.from + self.arc * ((t - self.at) / GLIDE))
     }
+
+    /// its Phase is a place on the pass of ENV (a route moves it within 0..1: `moved_phase`), not around the cycle
+    pub fn on_pass(&self) -> bool {
+        self.mode == ENV && !self.random
+    }
 }
 
 /// a state of an LFO (LfoWire): its knobs, the newest anchor of its clock, a new shape (in `incoming`)
@@ -173,13 +254,14 @@ pub struct LfoState {
     pub smooth: f64,
     pub phase: f64,
     pub loopback: f64,
+    pub random: bool,
     pub anchor: Option<Anchor>,
     pub table: bool,
 }
 
 /// the values of a state of an LFO in the buffers of both halves (LfoWire): mode, delay, rise, smooth, phase, the
-/// anchor (time, phase, period), a new table, the loopback point of ENV (1: none)
-pub const STATE: usize = 10;
+/// anchor (time, phase, period), a new table, the loopback point of ENV (1: none), S&H, the turns of the anchor
+pub const STATE: usize = 12;
 
 impl LfoState {
     /// a state of its STATE values: a value that is not finite is 0, a period that is not one keeps the clock as it
@@ -191,6 +273,7 @@ impl LfoState {
                 time: state[5],
                 phase: state[6],
                 period,
+                turns: finite(state[11]),
             });
         LfoState {
             mode: state[0] as u32,
@@ -199,6 +282,7 @@ impl LfoState {
             smooth: max(0.0, finite(state[3])),
             phase: frac(finite(state[4])),
             loopback: loopback_of(state[9]),
+            random: state[10] == 1.0,
             anchor,
             table: state[8] != 0.0,
         }
@@ -208,7 +292,7 @@ impl LfoState {
 /// createLfoGlobal: an LFO the voices of a scope share: its clock, its knobs and its shape (`table`, crossfaded in
 /// from `previous`, the shape it played at `fade_at`, in GLIDE; until `pending_at` the crossfade before goes on, so
 /// a shape to come waits in `pending_table` with the mix it starts from; a third one meanwhile takes the one
-/// waiting as played from now on)
+/// waiting as played from now on); the share of S&H in each of them (1: S&H, between them a mix)
 pub struct LfoGlobal {
     clock: Clock,
     current: Knobs,
@@ -219,10 +303,17 @@ pub struct LfoGlobal {
     pending_table: Vec<f32>,
     pending_previous: Vec<f32>,
     pending_at: Option<f64>,
+    random: f64,
+    previous_random: f64,
+    pending_random: f64,
+    pending_previous_random: f64,
     /// the levels of a new shape (TABLE + 1), until a state takes them
     pub incoming: Vec<f32>,
     /// every level of the newest shape is the same
     pub flat: bool,
+    /// the time from which on S&H has no share (Infinity: the newest shape is S&H; -Infinity: none ever): its steps
+    /// are worked out only before it
+    pub random_until: f64,
 }
 
 impl Default for LfoGlobal {
@@ -233,7 +324,8 @@ impl Default for LfoGlobal {
                 count: 1,
             },
             current: Knobs {
-                mode: 0,
+                mode: RETRIG,
+                random: false,
                 delay: 0.0,
                 rise: 0.0,
                 smooth: 0.0,
@@ -250,8 +342,13 @@ impl Default for LfoGlobal {
             pending_table: sine_table(),
             pending_previous: sine_table(),
             pending_at: None,
+            random: 0.0,
+            previous_random: 0.0,
+            pending_random: 0.0,
+            pending_previous_random: 0.0,
             incoming: sine_table(),
             flat: false,
+            random_until: f64::NEG_INFINITY,
         }
     }
 }
@@ -279,6 +376,12 @@ impl LfoGlobal {
 
     pub fn period(&self, t: f64) -> f64 {
         self.clock.anchor(t).period
+    }
+
+    /// the whole cycles of the clock at t: the turns of its anchor and those since (the same for every runner)
+    pub fn turns(&self, t: f64) -> f64 {
+        let anchor = self.clock.anchor(t);
+        anchor.turns + floor(anchor.phase + (t - anchor.time) / anchor.period)
     }
 
     /// the cycles of the clock from `from` to t (from ≤ t), each anchor's time at its period, as `clock` reads them:
@@ -332,6 +435,32 @@ impl LfoGlobal {
         a + (table_level(table, x) - a) * w
     }
 
+    /// the share of S&H at t
+    pub fn random(&self, t: f64) -> f64 {
+        let (previous, random, fade_at) = match self.pending_at {
+            Some(at) if t >= at => (self.pending_previous_random, self.pending_random, at),
+            _ => (self.previous_random, self.random, self.fade_at),
+        };
+        let w = Self::weight(fade_at, t);
+        if w == 1.0 {
+            return random;
+        }
+        previous + (random - previous) * w
+    }
+
+    /// how a route moves its Phase at t (`moved_phase`): as it goes while S&H plays (its knobs, or a share of it in a
+    /// crossfade: no wrap where it fades out), else a place on the pass of ENV or around the cycle
+    pub fn phase_law(&self, t: f64) -> u8 {
+        let knobs = self.knobs(t);
+        if knobs.random || (self.random_until > t && self.random(t) > 0.0) {
+            UNWRAPPED
+        } else if knobs.on_pass() {
+            ON_PASS
+        } else {
+            AROUND
+        }
+    }
+
     // the time the newest shape crossfades in from
     fn newest_fade_at(&self) -> f64 {
         self.pending_at.unwrap_or(self.fade_at)
@@ -372,15 +501,18 @@ impl LfoGlobal {
         } else {
             self.knobs(at).phase(at)
         };
+        let mode = state.mode;
         let knobs = Knobs {
-            mode: state.mode,
+            mode,
+            random: state.random,
             delay: state.delay,
             rise: state.rise,
             smooth: state.smooth,
             loopback: state.loopback,
             from,
             to: state.phase,
-            arc: if state.mode == ENV {
+            // (S&H, or one that has a share at `at` or later: in a line, its steps the knob's)
+            arc: if mode == ENV || state.random || self.random_until > at {
                 state.phase - from
             } else {
                 frac(state.phase - from + 0.5) - 0.5
@@ -399,18 +531,25 @@ impl LfoGlobal {
             self.next = Some(knobs);
         }
         if state.table {
+            let share = if state.random { 1.0 } else { 0.0 };
             if instantly {
                 self.previous.copy_from_slice(&self.incoming);
                 core::mem::swap(&mut self.table, &mut self.incoming);
                 self.fade_at = f64::NEG_INFINITY;
                 self.pending_at = None;
+                self.previous_random = share;
+                self.random = share;
             } else {
                 if let Some(pending_at) = self.pending_at.take() {
                     core::mem::swap(&mut self.table, &mut self.pending_table);
                     core::mem::swap(&mut self.previous, &mut self.pending_previous);
+                    self.random = self.pending_random;
+                    self.previous_random = self.pending_previous_random;
                     self.fade_at = pending_at;
                 }
                 // the shape at `at`: the mix of the crossfade playing then (the TS: mixAt)
+                self.pending_previous_random = self.random(at);
+                self.pending_random = share;
                 let w = Self::weight(self.fade_at, at);
                 if w == 1.0 {
                     self.pending_previous.copy_from_slice(&self.table);
@@ -433,7 +572,28 @@ impl LfoGlobal {
                 &self.table
             };
             let first = newest[0];
-            self.flat = newest.iter().all(|value| *value == first);
+            // (S&H moves on a table of one level)
+            self.flat = !state.random && newest.iter().all(|value| *value == first);
+            // (a crossfade with a share of S&H in it: until its end; the newest shape S&H: for ever)
+            let newest_random = if self.pending_at.is_some() {
+                self.pending_random
+            } else {
+                self.random
+            };
+            self.random_until = if newest_random != 0.0 {
+                f64::INFINITY
+            } else {
+                let mut until = f64::NEG_INFINITY;
+                if self.random != 0.0 || self.previous_random != 0.0 {
+                    until = self.fade_at + GLIDE;
+                }
+                if let Some(pending_at) = self.pending_at {
+                    if self.pending_random != 0.0 || self.pending_previous_random != 0.0 {
+                        until = max(until, pending_at + GLIDE);
+                    }
+                }
+                until
+            };
         }
     }
 }
@@ -460,6 +620,7 @@ pub struct LfoBlock {
     // no note runs it (free())
     noteless: bool,
     env_pass: EnvPass,
+    steps: Steps,
     coefficients: [Coefficient; 3],
     next_coefficient: usize,
     flat_until: f64,
@@ -519,6 +680,42 @@ impl EnvPass {
     }
 }
 
+// S&H: its steps (the TS runner: stream, nextStream, counting, stepTurns, stepWrap, stepAt, stepPhase, stepK, stepFrom,
+// stepTo)
+#[derive(Clone, Copy)]
+struct Steps {
+    // the stream of the note, the one a retrigger brings (RETRIG takes it there)
+    stream: u32,
+    next_stream: u32,
+    // what they are counted on (NO_STEPS: from tD again at the next point), the whole cycles counted (on the clock its
+    // turns), the phase at the last point that counted them and its time
+    counting: u8,
+    turns: f64,
+    wrap: f64,
+    at: f64,
+    // the last step (NaN: none) and its levels from and to
+    k: f64,
+    from: f64,
+    to: f64,
+}
+
+impl Steps {
+    // its steps from tD again, of a stream
+    fn new(stream: u32) -> Steps {
+        Steps {
+            stream,
+            next_stream: stream,
+            counting: NO_STEPS,
+            turns: 0.0,
+            wrap: 0.0,
+            at: 0.0,
+            k: f64::NAN,
+            from: 0.0,
+            to: 0.0,
+        }
+    }
+}
+
 // what its points carry from one to the next (point()): a block cut at a retrigger runs its points again from it
 #[derive(Clone, Copy)]
 struct Carried {
@@ -530,6 +727,7 @@ struct Carried {
     out: f64,
     last: f64,
     env_pass: EnvPass,
+    steps: Steps,
 }
 
 impl LfoBlock {
@@ -545,6 +743,7 @@ impl LfoBlock {
             last: f64::NAN,
             noteless: false,
             env_pass: EnvPass::new(false),
+            steps: Steps::new(0),
             coefficients: [Coefficient {
                 smooth: f64::NAN,
                 frames: f64::NAN,
@@ -579,6 +778,7 @@ impl LfoBlock {
             out: self.out,
             last: self.last,
             env_pass: self.env_pass,
+            steps: self.steps,
         }
     }
 
@@ -591,9 +791,11 @@ impl LfoBlock {
         self.out = carried.out;
         self.last = carried.last;
         self.env_pass = carried.env_pass;
+        self.steps = carried.steps;
     }
 
-    /// it starts at `frame` (the envelopes of a voice processed late, of a note of a phrase), nothing run yet
+    /// it starts at `frame` (the envelopes of a voice processed late, of a note of a phrase), nothing run yet, of the
+    /// stream it has (`seed`)
     pub fn start_at(&mut self, frame: f64) {
         self.start = frame / self.rate;
         self.restart = f64::INFINITY;
@@ -603,11 +805,26 @@ impl LfoBlock {
         self.last = f64::NAN;
         self.noteless = false;
         self.env_pass = EnvPass::new(false);
+        self.steps = Steps::new(self.steps.stream);
         self.flat_until = f64::NEG_INFINITY;
     }
 
-    /// no note: on the clock, its Delay and Rise passed, the pass of ENV too (the knobs of the effects without a note)
-    pub fn free(&mut self) {
+    /// S&H: the stream of its steps from now on (a note; the last one at the same start: their steps are counted alike).
+    /// The stream a retrigger brought already is no other one (FREE keeps its own after it, RETRIG takes it at its
+    /// time: a release of that note, sent with its seed again, changes neither)
+    pub fn seed(&mut self, stream: u32) {
+        if stream != self.steps.next_stream {
+            self.steps.stream = stream;
+            self.steps.next_stream = stream;
+            self.steps.k = f64::NAN;
+            self.flat_until = f64::NEG_INFINITY;
+        }
+    }
+
+    /// no note: on the clock, its Delay and Rise passed, the pass of ENV too (the knobs of the effects without a note),
+    /// S&H of `stream` (of NOTELESS_SEED)
+    pub fn free(&mut self, stream: u32) {
+        self.steps = Steps::new(stream);
         self.start = f64::NEG_INFINITY;
         self.restart = f64::INFINITY;
         self.t_d = f64::NEG_INFINITY;
@@ -626,9 +843,10 @@ impl LfoBlock {
     }
 
     /// it starts again at `frame` (mono: the envelopes start again there): its Delay and Rise again, retrig its
-    /// phase too, ENV its pass, the smoothing goes on
-    pub fn retrigger(&mut self, frame: f64) {
+    /// phase too, ENV its pass, the smoothing goes on; S&H in RETRIG the steps of `stream` from there
+    pub fn retrigger(&mut self, frame: f64, stream: u32) {
         self.restart = frame / self.rate;
+        self.steps.next_stream = stream;
         self.flat_until = f64::NEG_INFINITY;
     }
 
@@ -673,6 +891,7 @@ impl LfoBlock {
             self.t_d = f64::INFINITY;
             if knobs.mode != FREE {
                 self.delta = 0.0;
+                self.steps = Steps::new(self.steps.next_stream);
             }
             self.env_pass.again();
         }
@@ -709,8 +928,16 @@ impl LfoBlock {
                 }
             }
         }
+        // the share of S&H (none out of a crossfade with it), whether it had one at the point before (a hold of ENV it
+        // leaves takes the level of its end at the first point without it)
+        let since = if previous < t { previous } else { t };
+        let (random, left) = if lfo.random_until > since {
+            (lfo.random(t), lfo.random(previous) > 0.0)
+        } else {
+            (0.0, false)
+        };
         // (held: the phase a route of Rate adds goes on, as a loopback or another mode later reads it)
-        if self.held(&knobs) {
+        if self.held(&knobs, random) && !left {
             self.last = f;
             return self.out;
         }
@@ -720,8 +947,16 @@ impl LfoBlock {
             Some(phase) => phase,
             None => knobs.phase(t),
         };
+        // (while S&H plays a route moves Phase as it goes, its steps read it so: the shapes and the pass of ENV read it
+        // where the law of its knobs puts it; else it is there already)
+        let placed = if knobs.random || random > 0.0 {
+            moved_phase(if knobs.on_pass() { ON_PASS } else { AROUND }, phase)
+        } else {
+            phase
+        };
         let clock = lfo.clock(t);
-        let theta = if self.noteless || knobs.mode == FREE {
+        let on_clock = self.noteless || knobs.mode == FREE;
+        let theta = if on_clock {
             clock + self.delta
         } else {
             clock - self.phase_d + self.delta
@@ -735,22 +970,35 @@ impl LfoBlock {
             let mut u = t;
             let at = if env {
                 let looping = self.env_pass.looping;
-                let at = self.pass(lfo, t, clock, phase, knobs.loopback);
-                if self.held(&knobs) {
+                let at = self.pass(lfo, t, clock, placed, knobs.loopback);
+                // (its pass held: of a shape that crossfades with S&H too, its Rise as far as it went)
+                if self.held(&knobs, 0.0) {
                     u = self.env_pass.end;
-                    settled = looping;
+                    settled = (looping || left) && random == 0.0;
                 }
                 at
             } else {
-                frac(theta + phase)
+                frac(theta + placed)
             };
-            let y = lfo.shape(at, t);
             let r = if rise > 0.0 {
                 min(1.0, (u - self.t_d) / rise)
             } else {
                 1.0
             };
-            x = c + (y - c) * r;
+            if random > 0.0 {
+                // (S&H alone reads no table: its table is 0; its Rise from tD, as RETRIG plays it)
+                let y = if random == 1.0 { 0.0 } else { lfo.shape(at, t) };
+                let level = self.step(lfo, t, clock, phase, on_clock, smooth);
+                let rising = if rise > 0.0 {
+                    min(1.0, (t - self.t_d) / rise)
+                } else {
+                    1.0
+                };
+                x = c + (y - c) * r + random * level * rising;
+            } else {
+                let y = lfo.shape(at, t);
+                x = c + (y - c) * r;
+            }
         }
         if self.out.is_nan() || (recount && self.env_pass.ended) || settled {
             // (ENV whose pass is over at its first point, a point late, or at the point a switch into ENV counts it
@@ -759,9 +1007,15 @@ impl LfoBlock {
             // So out of its loop into its hold: the level of the end, wherever the loop was)
             self.out = if env && self.env_pass.ended { x } else { c };
         }
-        if smooth > 0.0 {
+        // (S&H has no lag: in a crossfade with it the lag of the other shape lets go as its share comes in, and takes
+        // hold as it goes, no jump)
+        if smooth > 0.0 && random < 1.0 {
             let frames = if self.last.is_nan() { 0.0 } else { f - self.last };
-            self.out += (x - self.out) * self.coefficient(smooth, frames);
+            let mut k = self.coefficient(smooth, frames);
+            if random > 0.0 {
+                k += (1.0 - k) * random;
+            }
+            self.out += (x - self.out) * k;
         } else {
             self.out = x;
         }
@@ -770,13 +1024,15 @@ impl LfoBlock {
     }
 
     // ENV of a note whose pass is over without a loopback: its level held as the pass left it, nothing of it runs (one
-    // whose loopback is taken away on its loop: from the point that leaves the loop, `looping`)
-    fn held(&self, knobs: &Knobs) -> bool {
+    // whose loopback is taken away on its loop: from the point that leaves the loop, `looping`); not while S&H has a
+    // share (`random`: its steps go on)
+    fn held(&self, knobs: &Knobs, random: f64) -> bool {
         knobs.mode == ENV
             && self.env_pass.ended
             && !self.env_pass.looping
             && knobs.loopback >= 1.0
             && !self.noteless
+            && random == 0.0
     }
 
     // ENV: the share of the cycle read at t (past tD): from Phase on to the end of the cycle once (the phase of the
@@ -836,6 +1092,50 @@ impl LfoBlock {
         max(loopback, loopback + (q - length * floor(q / length)))
     }
 
+    // S&H: its level at t (past tD): RETRIG (ENV as it) the whole cycles counted at the points as the pass of ENV
+    // counts them, from tD, from the last point that counted them (a point of another shape leaves them as they are:
+    // they go on from there); on the clock (FREE, without a note: `on_clock`) the turns of the clock (its anchor's:
+    // every runner the same step whenever it began, a voice from its note, the chain from a start again of it or a
+    // route set late, the marks); the phase a route of Rate adds and Phase as its routes move it (UNWRAPPED: across 0
+    // neither a step back nor one more, the same step in every runner at the same sources, whatever points it saw);
+    // the levels of the step and of the one before (one hash a step), the glide of Smooth between them. A function of its own (`wasm-opt` inlines it into `point`, its one
+    // caller: measured, the other shapes pay nothing for it there)
+    #[inline(never)]
+    fn step(&mut self, lfo: &LfoGlobal, t: f64, clock: f64, phase: f64, on_clock: bool, smooth: f64) -> f64 {
+        let steps = &mut self.steps;
+        let counting = if on_clock { TURNS } else { CYCLE };
+        let w = if on_clock {
+            clock
+        } else {
+            frac(clock - self.phase_d)
+        };
+        if steps.counting != counting {
+            steps.counting = counting;
+            steps.turns = 0.0;
+            steps.at = self.t_d;
+            steps.wrap = 0.0;
+        }
+        if on_clock {
+            steps.turns = lfo.turns(t);
+        } else {
+            steps.turns += round(lfo.cycles(steps.at, t) - w + steps.wrap);
+            steps.wrap = w;
+            steps.at = t;
+        }
+        let u = steps.turns + w + self.delta + phase;
+        let k = floor(u);
+        if k != steps.k {
+            steps.from = if k == steps.k + 1.0 {
+                steps.to
+            } else {
+                step_value(steps.stream, k - 1.0)
+            };
+            steps.to = step_value(steps.stream, k);
+            steps.k = k;
+        }
+        step_level(steps.from, steps.to, u - k, step_share(smooth))
+    }
+
     // the frame its flat level lasts until from frame `end` on (after a flat block), smoothed to it, before a state or
     // a shape of the LFO that takes over later: past its Delay on a flat shape for ever (not while a route moves
     // Rate: it adds to the phase meanwhile); in its Delay (no route moves it) until the Delay ends, on a flat shape
@@ -847,17 +1147,26 @@ impl LfoBlock {
             return f64::NEG_INFINITY;
         }
         // ENV past its Delay: held until its knobs change (no shape read); without a note over at the level of its end,
-        // once smoothed to it, while nothing it reads changes; else its pass or its loop runs (its cycles counted)
+        // once smoothed to it, while nothing it reads changes; else its pass or its loop runs (its cycles counted). Not
+        // while S&H has a share (it plays ENV as RETRIG: its steps go on)
         let knobs = lfo.knobs(t);
         if knobs.mode == ENV && self.t_d != f64::INFINITY {
+            let last = self.last / rate;
+            let since = if last < t { last } else { t };
+            if lfo.random_until > since && (lfo.random(t) > 0.0 || lfo.random(last) > 0.0) {
+                return f64::NEG_INFINITY;
+            }
             // (another mode at the last point: its next point counts its pass again)
             if !self.env_pass.counted && !self.noteless {
                 return f64::NEG_INFINITY;
             }
             // (not while a route moves Rate: the phase it adds goes on in the hold, point by point)
-            if self.held(knobs) {
+            // (a crossfade with S&H to come: until it starts, its share moves the level)
+            if self.held(knobs, 0.0) {
                 return if rate_moved {
                     f64::NEG_INFINITY
+                } else if lfo.random_until > t {
+                    floor(lfo.still_until(t) * rate)
                 } else {
                     floor(lfo.knobs_until(t) * rate)
                 };
@@ -1035,6 +1344,7 @@ mod tests {
             smooth: 0.0,
             phase: 0.0,
             loopback: 1.0,
+            random: false,
             anchor: Some(FIRST_ANCHOR),
             table: false,
         };
@@ -1171,6 +1481,7 @@ mod tests {
                 time: 0.0,
                 phase: 0.3,
                 period: 0.25,
+                turns: 0.0,
             })
         });
         let mut block = LfoBlock::new(RATE_48, 1000.0);
@@ -1188,6 +1499,7 @@ mod tests {
                 time: 0.0,
                 phase: 0.3,
                 period: 0.25,
+                turns: 0.0,
             });
         });
         let mut first = LfoBlock::new(RATE_48, 0.0);
@@ -1415,7 +1727,7 @@ mod tests {
         let render = |cut: Option<f64>| {
             let mut block = LfoBlock::new(RATE_48, 0.0);
             block.render(0.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], None);
-            block.retrigger(198.0);
+            block.retrigger(198.0, 0);
             block.render(128.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], cut);
             let (values, levels) = (block.values.clone(), block.cut.clone());
             assert!(!block.constant);
@@ -1433,7 +1745,7 @@ mod tests {
         for p in points {
             one_by_one.point(p as f64, &lfo, &NONE);
         }
-        one_by_one.retrigger(198.0);
+        one_by_one.retrigger(198.0, 0);
         for p in [0, 32, 64, 69, 70, 102, 127] {
             let level = one_by_one.point(128.0 + p as f64, &lfo, &NONE) as f32;
             assert_eq!(cut[p], level, "{p}");
@@ -1456,7 +1768,7 @@ mod tests {
             block.point(f, &lfo, &NONE);
             f += 32.0;
         }
-        block.retrigger(6000.0);
+        block.retrigger(6000.0, 0);
         assert_eq!(block.point(6000.0, &lfo, &NONE), 0.0);
         let free = lfo_of(|s| {
             s.mode = FREE;
@@ -1467,7 +1779,7 @@ mod tests {
         });
         let mut block = LfoBlock::new(RATE_48, 0.0);
         block.point(0.0, &free, &NONE);
-        block.retrigger(6000.0);
+        block.retrigger(6000.0, 0);
         let level = block.point(6000.0, &free, &NONE);
         assert!((level - sine(frac(0.125 / 0.25))).abs() < 1e-6);
     }
@@ -1599,7 +1911,7 @@ mod tests {
         let mut block = LfoBlock::new(RATE_48, 0.0);
         points(&lfo, &mut block, 0, 24000);
         assert!(block.constant && block.value == 1.0);
-        block.retrigger(24000.0 + 64.0);
+        block.retrigger(24000.0 + 64.0, 0);
         for (f, level) in points(&lfo, &mut block, 24000, 48000) {
             let t = (f - 24064.0) / RATE_48;
             let expected = if t < 0.0 { 1.0 } else { min(1.0, t / 0.25) };
@@ -1733,13 +2045,13 @@ mod tests {
         let lfo = env_lfo(0.005, ramp, 1.0, |s| s.loopback = 0.5);
         let mut block = LfoBlock::new(RATE_48, 0.0);
         block.render(0.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], None);
-        block.retrigger(198.0);
+        block.retrigger(198.0, 0);
         block.render(128.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], Some(70.0));
         let mut one_by_one = LfoBlock::new(RATE_48, 0.0);
         for p in [0, 32, 64, 96, 127] {
             one_by_one.point(p as f64, &lfo, &NONE);
         }
-        one_by_one.retrigger(198.0);
+        one_by_one.retrigger(198.0, 0);
         for p in [0, 32, 64, 69, 70, 102, 127] {
             let level = one_by_one.point(128.0 + p as f64, &lfo, &NONE) as f32;
             assert_eq!(block.cut[p], level, "{p}");
@@ -1750,14 +2062,14 @@ mod tests {
     fn env_without_a_note_is_at_its_end_or_on_its_loop() {
         let lfo = env_lfo(1.0, looped, 0.8, |_| {});
         let mut block = LfoBlock::new(RATE_48, 0.0);
-        block.free();
+        block.free(0);
         assert!(points(&lfo, &mut block, 0, 1280)
             .iter()
             .all(|(_, level)| (level - 0.8).abs() < 1e-6));
         assert_eq!(block.flat_until(), f64::INFINITY);
         let lfo = env_lfo(1.0, looped, 0.8, |s| s.loopback = 0.5);
         let mut block = LfoBlock::new(RATE_48, 0.0);
-        block.free();
+        block.free(0);
         for (f, level) in points(&lfo, &mut block, 0, 96000) {
             // by the phase of the clock alone
             let x = 0.5 + (f / RATE_48) % 0.5;
@@ -1768,7 +2080,7 @@ mod tests {
         for (loopback, loops) in [(0.25, 1.0), (0.7, 3.0)] {
             let lfo = env_lfo(1.0, looped, 0.8, |s| s.loopback = loopback);
             let mut block = LfoBlock::new(RATE_48, 0.0);
-            block.free();
+            block.free(0);
             for (f, level) in points(&lfo, &mut block, 0, 3 * 48000) {
                 let share = frac(loops * frac(f / RATE_48));
                 // (at the jump of the loop the rounding of the clock decides which side a point is on)
@@ -1787,7 +2099,7 @@ mod tests {
         // the pass from the phase of the clock was held at its start)
         let lfo = env_lfo(1.0, looped, 0.8, |s| s.loopback = 0.5);
         let mut block = LfoBlock::new(RATE_48, 0.0);
-        block.free();
+        block.free(0);
         let slow = [0.25f32];
         let mut moved: [Option<&[f32]>; KNOBS] = [None; KNOBS];
         moved[RATE] = Some(&slow[..]);
@@ -1922,20 +2234,23 @@ mod tests {
 
     #[test]
     fn a_moved_phase_wraps_around_the_cycle_but_env_keeps_it_on_its_pass() {
-        assert_eq!(moved_phase(false, 1.25), 0.25);
-        assert_eq!(moved_phase(false, -0.25), 0.75);
-        assert_eq!(moved_phase(true, 0.4), 0.4);
-        assert_eq!(moved_phase(true, 1.25), 1.0);
-        assert_eq!(moved_phase(true, -0.25), 0.0);
-        assert_eq!(moved_phase(true, f64::NAN), 0.0);
+        assert_eq!(moved_phase(AROUND, 1.25), 0.25);
+        assert_eq!(moved_phase(AROUND, -0.25), 0.75);
+        assert_eq!(moved_phase(ON_PASS, 0.4), 0.4);
+        assert_eq!(moved_phase(ON_PASS, 1.25), 1.0);
+        assert_eq!(moved_phase(ON_PASS, -0.25), 0.0);
+        assert_eq!(moved_phase(ON_PASS, f64::NAN), 0.0);
+        // (S&H: as it goes)
+        assert_eq!(moved_phase(UNWRAPPED, 1.25), 1.25);
+        assert_eq!(moved_phase(UNWRAPPED, -0.25), -0.25);
         // a route that moves Phase of ENV past the end: the pass over at once, its end held; a little under it: a
         // short pass
         let lfo = env_lfo(1.0, ramp, 1.0, |s| s.phase = 0.9);
         let mut mods = NONE;
-        mods[PHASE] = Some(moved_phase(true, 1.05));
+        mods[PHASE] = Some(moved_phase(ON_PASS, 1.05));
         let mut block = LfoBlock::new(RATE_48, 0.0);
         assert_eq!(block.point(0.0, &lfo, &mods), 1.0);
-        mods[PHASE] = Some(moved_phase(true, 0.95));
+        mods[PHASE] = Some(moved_phase(ON_PASS, 0.95));
         let mut block = LfoBlock::new(RATE_48, 0.0);
         assert!((block.point(0.0, &lfo, &mods) - 0.95).abs() < 1e-6);
         assert_eq!(block.point(4800.0, &lfo, &mods), 1.0);
@@ -1956,6 +2271,7 @@ mod tests {
                     time: 0.1,
                     phase: 0.1,
                     period: 0.1,
+                    turns: 0.0,
                 });
             }),
             false,
@@ -1976,6 +2292,7 @@ mod tests {
                     time: 0.25,
                     phase: 0.5,
                     period: 1.0,
+                    turns: 0.0,
                 });
             }),
             false,
@@ -2069,6 +2386,7 @@ mod tests {
                         time: 0.0123,
                         phase,
                         period,
+                        turns: 0.0,
                     });
                 });
                 for k in 1..=8 {
@@ -2090,6 +2408,574 @@ mod tests {
                         "{period} {phase} {k}: {jumped} {level}"
                     );
                 }
+            }
+        }
+    }
+
+    // S&H of `period` from 0 (its table 0), retrig
+    fn sh_lfo(period: f64, change: impl FnOnce(&mut LfoState)) -> LfoGlobal {
+        let mut lfo = LfoGlobal::default();
+        lfo.incoming.fill(0.0);
+        lfo.set(
+            0.0,
+            &state(|s| {
+                s.random = true;
+                s.table = true;
+                s.anchor = Some(Anchor {
+                    period,
+                    ..FIRST_ANCHOR
+                });
+                change(s);
+            }),
+            true,
+        );
+        lfo
+    }
+
+    // a runner of the stream of LFO 1 of `seed` from `start`
+    fn sh_block(start: f64, seed: u32) -> LfoBlock {
+        let mut block = LfoBlock::new(RATE_48, start);
+        block.seed(lfo_stream(seed, 0));
+        block
+    }
+
+    #[test]
+    fn the_steps_of_s_and_h_are_the_bits_of_the_ts() {
+        // lowbias32 (mixBits of the TS: lfo-sh.spec)
+        assert_eq!([mix_bits(1), mix_bits(0xdead_beef)], [0x6889_90c0, 0xe628_c683]);
+        let stream = lfo_stream(7, 0);
+        // a step as ToUint32 takes it: -1 is 2^32 - 1
+        assert_eq!(step_value(stream, -1.0), step_value(stream, 4_294_967_295.0));
+        assert_eq!(step_value(stream, 3.0), step_value(stream, 3.0 + 4_294_967_296.0));
+        for k in -50..50 {
+            let value = step_value(stream, k as f64);
+            assert!((0.0..1.0).contains(&value) && value as f32 as f64 == value);
+        }
+        // the next seed is no stream of the seed
+        assert_ne!(next_seed(7), lfo_stream(7, 0));
+        // half its glide: half the way
+        assert!((step_level(0.2, 0.8, 0.25, 0.5) - 0.5).abs() < 1e-12);
+        assert_eq!(step_share(SMOOTH_MAX), 1.0);
+    }
+
+    #[test]
+    fn s_and_h_retrig_steps_from_its_delay_a_level_a_cycle_held_by_the_blocks() {
+        let lfo = sh_lfo(0.01, |s| s.delay = 0.005);
+        let stream = lfo_stream(3, 0);
+        let mut block = sh_block(1000.0, 3);
+        let levels = points(&lfo, &mut block, 1000, 1000 + 128 * 40);
+        for (f, level) in levels {
+            let t = (f - 1000.0) / RATE_48;
+            let share = (t - 0.005) / 0.01;
+            if t < 0.005 {
+                assert_eq!(level, 0.0, "{f}");
+            } else if (share - round(share)).abs() > 1e-9 {
+                assert_eq!(level, step_value(stream, floor(share)) as f32 as f64, "{f}");
+            }
+        }
+        // its blocks within a step are one value
+        let mut block = sh_block(0.0, 3);
+        block.render(0.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], None);
+        block.render(256.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], None);
+        assert!(block.constant);
+    }
+
+    #[test]
+    fn s_and_h_in_blocks_is_its_points_one_by_one_smoothed_moved_and_late() {
+        for change in [
+            (|s: &mut LfoState| s.smooth = 0.05) as fn(&mut LfoState),
+            |s| {
+                s.mode = FREE;
+                s.phase = 0.4;
+            },
+            |s| {
+                s.mode = ENV;
+                s.rise = 0.02;
+                s.smooth = 0.2;
+            },
+        ] {
+            let lfo = sh_lfo(0.013, change);
+            let rates = [80.0f32];
+            let moved: [Option<&[f32]>; KNOBS] = [Some(&rates), None, None, None, None];
+            let mut mods = NONE;
+            mods[RATE] = Some(80.0);
+            let (mut blocks, mut every) = (sh_block(300.0, 9), sh_block(300.0, 9));
+            let played = points_moved(&lfo, &mut blocks, 384, 24064, &moved);
+            assert_eq!(played, every_point(&lfo, &mut every, 384, 24064, &mods));
+            // a point late (a hidden tab, the chain from a route set late) as the points one by one
+            let mut late = sh_block(300.0, 9);
+            assert_eq!(late.point(240_000.0, &lfo, &NONE), stepped_sh(&lfo, 240_000.0));
+        }
+    }
+
+    // the points of S&H of LFO 1 of seed 9 from 300 every 32 samples to `frame`
+    fn stepped_sh(lfo: &LfoGlobal, frame: f64) -> f64 {
+        let mut block = sh_block(300.0, 9);
+        let mut f = 300.0;
+        while f < frame {
+            block.point(f, lfo, &NONE);
+            f += 32.0;
+        }
+        block.point(frame, lfo, &NONE)
+    }
+
+    #[test]
+    fn s_and_h_starts_again_on_the_stream_a_retrigger_brings_in_retrig_free_goes_on() {
+        let next = lfo_stream(next_seed(5), 0);
+        for (mode, takes) in [(0, true), (FREE, false)] {
+            let lfo = sh_lfo(0.01, |s| s.mode = mode);
+            let mut block = sh_block(0.0, 5);
+            let mut plain = sh_block(0.0, 5);
+            block.retrigger(5000.0, next);
+            for f in (0..20000).step_by(32) {
+                // (a release of the note that started it again: its seed again, before its time too)
+                if f == 3200 || f == 10016 {
+                    block.seed(next);
+                }
+                let (level, before) = (
+                    block.point(f as f64, &lfo, &NONE),
+                    plain.point(f as f64, &lfo, &NONE),
+                );
+                let share = (f as f64 - 5000.0) / 480.0;
+                if f < 5000 || !takes {
+                    assert_eq!(level, before, "{mode} {f}");
+                } else if (share - round(share)).abs() > 1e-9 {
+                    assert_eq!(level, step_value(next, floor(share)), "{f}");
+                }
+            }
+        }
+        // cut at a retrigger: its points again from the state of the block, the steps of the next stream
+        let lfo = sh_lfo(0.003, |s| s.smooth = 0.1);
+        let mut block = sh_block(0.0, 5);
+        block.render(0.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], None);
+        block.retrigger(198.0, next);
+        block.render(128.0, 0.0, 128.0, 128, &lfo, &[None; KNOBS], Some(70.0));
+        let mut one_by_one = sh_block(0.0, 5);
+        for p in [0.0, 32.0, 64.0, 96.0, 127.0] {
+            one_by_one.point(p, &lfo, &NONE);
+        }
+        one_by_one.retrigger(198.0, next);
+        for p in [0, 32, 64, 69, 70, 102, 127] {
+            let level = one_by_one.point(128.0 + p as f64, &lfo, &NONE) as f32;
+            assert_eq!(block.cut[p], level, "{p}");
+        }
+    }
+
+    #[test]
+    fn a_crossfade_with_s_and_h_lets_the_lag_of_the_other_shape_go_without_a_jump() {
+        // a sine of 100 ms smoothed 0.2 s into S&H at 0.33 s, back at 0.63 s
+        let anchor = Some(Anchor {
+            period: 0.1,
+            ..FIRST_ANCHOR
+        });
+        let mut lfo = lfo_of(|s| {
+            s.smooth = 0.2;
+            s.anchor = anchor;
+        });
+        lfo.incoming.fill(0.0);
+        lfo.set(
+            0.33,
+            &state(|s| {
+                s.random = true;
+                s.table = true;
+                s.smooth = 0.2;
+                s.anchor = anchor;
+            }),
+            false,
+        );
+        lfo.incoming.copy_from_slice(&sine_table());
+        lfo.set(
+            0.63,
+            &state(|s| {
+                s.table = true;
+                s.smooth = 0.2;
+                s.anchor = anchor;
+            }),
+            false,
+        );
+        let mut block = sh_block(0.0, 3);
+        let levels = points(&lfo, &mut block, 0, 33600);
+        let most = |from: f64, to: f64| {
+            levels
+                .windows(2)
+                .filter(|pair| pair[1].0 >= from * RATE_48 && pair[1].0 < to * RATE_48)
+                .fold(0.0, |most: f64, pair| max(most, (pair[1].1 - pair[0].1).abs()))
+        };
+        // what a lag gone at once jumped across: from the lagged sine to the sine itself at the switch
+        let before = levels
+            .iter()
+            .rev()
+            .find(|(f, _)| *f < 15840.0)
+            .map_or(0.0, |(_, level)| *level);
+        let gap = (sine(0.3) - before).abs();
+        assert!(gap > 0.1, "{gap}");
+        assert!(
+            most(0.33, 0.33 + GLIDE) < gap / 3.0,
+            "{} {gap}",
+            most(0.33, 0.33 + GLIDE)
+        );
+        assert!(
+            most(0.63, 0.63 + GLIDE) < gap / 3.0,
+            "{} {gap}",
+            most(0.63, 0.63 + GLIDE)
+        );
+        // S&H once there: its glide, no lag
+        let stream = lfo_stream(3, 0);
+        for &(f, level) in levels.iter().filter(|(f, _)| *f >= 16384.0 && *f < 30000.0) {
+            let share = f / 4800.0;
+            let k = floor(share);
+            let glided = step_level(
+                step_value(stream, k - 1.0),
+                step_value(stream, k),
+                share - k,
+                step_share(0.2),
+            );
+            assert_eq!(level, glided as f32 as f64, "{f}");
+        }
+    }
+
+    #[test]
+    fn a_route_on_the_phase_of_s_and_h_around_0_moves_its_steps_on_never_two_levels_in_turn() {
+        let stream = lfo_stream(3, 0);
+        let lfo = sh_lfo(0.1, |_| ());
+        assert_eq!(lfo.phase_law(0.0), UNWRAPPED);
+        let mut block = sh_block(0.0, 3);
+        let mut mods = NONE;
+        let (mut changes, mut before) = (0, f64::NAN);
+        // Phase 0.995 and 1.005 at every other point (a route of a fast LFO around 0, as it goes: UNWRAPPED)
+        for (n, f) in (0..4 * 4800).step_by(32).enumerate() {
+            let phase = if n % 2 == 0 { 0.995 } else { 1.005 };
+            mods[PHASE] = Some(moved_phase(UNWRAPPED, phase));
+            let level = block.point(f as f64, &lfo, &mods);
+            let share = f as f64 / 4800.0 + phase;
+            if (share - round(share)).abs() > 1e-9 {
+                assert_eq!(level, step_value(stream, floor(share)), "{f}");
+            }
+            if level != before {
+                changes += 1;
+            }
+            before = level;
+        }
+        // the first level, then at each of its 4 wraps 3 at most (a point either side of it within the route), not
+        // one at every point
+        assert!(changes <= 13, "{changes}");
+    }
+
+    #[test]
+    fn every_runner_plays_the_same_step_of_s_and_h_at_the_same_phase_whatever_points_it_saw() {
+        // a cycle of 0.5 s; Phase moved by a route 0.1 → 0.7 in steps of 0.1 a block of 128 from 0.1 s, then 0.9 →
+        // 1.1 across 0 from 0.6 s (UNWRAPPED: as it goes)
+        let phase_at = |f: f64| {
+            let t = f / RATE_48;
+            if t < 0.6 {
+                min(0.7, 0.1 + floor(max(0.0, t - 0.1) * RATE_48 / 128.0) * 0.1)
+            } else {
+                min(1.1, 0.9 + floor((t - 0.6) * RATE_48 / 128.0) * 0.05)
+            }
+        };
+        let mods_at = |f: f64| {
+            let mut mods = NONE;
+            mods[PHASE] = Some(phase_at(f));
+            mods
+        };
+        let frames: Vec<f64> = (0..48000).step_by(32).map(|f| f as f64).collect();
+        for mode in [RETRIG, FREE] {
+            let lfo = sh_lfo(0.5, |s| s.mode = mode);
+            let stream = lfo_stream(3, 0);
+            // a runner at every point, one that idled through the moves (none from 0.1 s to 0.8 s) and, on the clock, one
+            // that started at 0.7 s (the chain after a stolen voice, a route set late)
+            let (mut every, mut idle, mut late) =
+                (sh_block(0.0, 3), sh_block(0.0, 3), sh_block(0.7 * RATE_48, 3));
+            for &f in &frames {
+                let t = f / RATE_48;
+                let level = every.point(f, &lfo, &mods_at(f));
+                let share = t / 0.5 + phase_at(f);
+                if (share - round(share)).abs() > 1e-9 {
+                    assert_eq!(level, step_value(stream, floor(share)), "{mode} {f}");
+                }
+                if !(0.1..0.8).contains(&t) {
+                    assert_eq!(idle.point(f, &lfo, &mods_at(f)), level, "{mode} idle {f}");
+                }
+                if mode == FREE && t >= 0.7 {
+                    assert_eq!(late.point(f, &lfo, &mods_at(f)), level, "late {f}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_phase_moved_by_half_a_cycle_in_turn_plays_two_steps_of_s_and_h_at_most() {
+        // a cycle of 2 s, a square of 10 Hz on Phase: 0 and 0.5 in turn; over 1 s
+        let lfo = sh_lfo(2.0, |_| ());
+        let mut block = sh_block(0.0, 3);
+        let mut levels: Vec<f64> = Vec::new();
+        for f in (0..48000).step_by(32) {
+            let mut mods = NONE;
+            mods[PHASE] = Some(if (f / 2400) % 2 == 0 { 0.0 } else { 0.5 });
+            let level = block.point(f as f64, &lfo, &mods);
+            if !levels.contains(&level) {
+                levels.push(level);
+            }
+        }
+        assert!(levels.len() <= 2, "{levels:?}");
+    }
+
+    #[test]
+    fn a_turn_of_phase_glides_s_and_h_in_a_line_its_step_the_knobs() {
+        let stream = lfo_stream(3, 0);
+        let mut lfo = sh_lfo(0.1, |s| s.phase = 0.9);
+        // at 0.12 s (step 2: 1.2 cycles + 0.9) Phase to 0.3, in a line in GLIDE (not across 0): back to 1.5
+        lfo.set(
+            0.12,
+            &state(|s| {
+                s.random = true;
+                s.phase = 0.3;
+                s.anchor = None;
+            }),
+            false,
+        );
+        let mut block = sh_block(0.0, 3);
+        let levels = points(&lfo, &mut block, 0, 9600);
+        for &(f, level) in &levels {
+            let t = f / RATE_48;
+            let glide = min(1.0, max(0.0, (t - 0.12) / GLIDE));
+            let share = t / 0.1 + 0.9 - 0.6 * glide;
+            if (share - round(share)).abs() > 1e-9 {
+                assert_eq!(level, step_value(stream, floor(share)) as f32 as f64, "{f}");
+            }
+        }
+        // past the glide the steps of Phase 0.3 from the start
+        let there = points(&sh_lfo(0.1, |s| s.phase = 0.3), &mut sh_block(0.0, 3), 0, 9600);
+        let after = |levels: &[(f64, f64)]| -> Vec<(f64, f64)> {
+            levels
+                .iter()
+                .filter(|(f, _)| *f >= 0.13 * RATE_48)
+                .copied()
+                .collect()
+        };
+        assert_eq!(after(&levels), after(&there));
+        assert_eq!(levels, every_point(&lfo, &mut sh_block(0.0, 3), 0, 9600, &NONE));
+    }
+
+    #[test]
+    fn s_and_h_has_no_share_once_its_crossfade_out_is_over() {
+        // S&H, a sine from 0.2 s, a ramp from 0.5 s: its steps worked out until 0.21 s, not after
+        let mut lfo = sh_lfo(0.1, |_| ());
+        assert_eq!(lfo.random_until, f64::INFINITY);
+        lfo.incoming.copy_from_slice(&sine_table());
+        lfo.set(0.2, &state(|s| s.table = true), false);
+        assert_eq!(lfo.random_until, 0.2 + GLIDE);
+        assert_eq!(lfo.phase_law(0.205), UNWRAPPED);
+        assert_eq!(lfo.phase_law(0.2 + GLIDE), AROUND);
+        lfo.incoming.copy_from_slice(&sine_table());
+        lfo.set(0.5, &state(|s| s.table = true), false);
+        assert_eq!(lfo.random_until, 0.2 + GLIDE);
+        // a crossfade into S&H to come: until its end for ever
+        lfo.incoming.fill(0.0);
+        lfo.set(
+            0.7,
+            &state(|s| {
+                s.random = true;
+                s.table = true;
+            }),
+            false,
+        );
+        assert_eq!(lfo.random_until, f64::INFINITY);
+        assert_eq!(lfo.phase_law(0.6), AROUND);
+        assert_eq!(lfo.phase_law(0.7), UNWRAPPED);
+    }
+
+    #[test]
+    fn s_and_h_from_env_on_a_held_note_holds_its_pass_through_the_crossfade_and_back() {
+        // ENV of a ramp (its end 1) of 50 ms, its pass long over at 0.21 s: S&H (ENV), at 0.41 s ENV again (no step
+        // of S&H within the crossfades: its steps at 0.05 s, 0.1 s …), each state sent 10 ms before its time
+        let anchor = Some(Anchor {
+            period: 0.05,
+            ..FIRST_ANCHOR
+        });
+        let ramp: Vec<f32> = (0..=TABLE).map(|i| i as f32 / TABLE as f32).collect();
+        let zeros = vec![0.0f32; TABLE + 1];
+        let env = |random: bool| {
+            state(|s| {
+                s.mode = ENV;
+                s.random = random;
+                s.table = true;
+                s.anchor = anchor;
+            })
+        };
+        let states = [(0.21, true), (0.41, false)];
+        let start = || {
+            let mut lfo = LfoGlobal::default();
+            lfo.incoming.copy_from_slice(&ramp);
+            lfo.set(0.0, &env(false), true);
+            lfo
+        };
+        let next = |lfo: &mut LfoGlobal, (at, random): (f64, bool)| {
+            lfo.incoming.copy_from_slice(if random { &zeros } else { &ramp });
+            lfo.set(at, &env(random), false);
+        };
+        let mut lfo = start();
+        let (mut block, mut every) = (sh_block(0.0, 3), sh_block(0.0, 3));
+        let (mut levels, mut each) = (Vec::new(), Vec::new());
+        for (from, to, state) in [
+            (0, 9600, Some(states[0])),
+            (9600, 19200, Some(states[1])),
+            (19200, 24064, None),
+        ] {
+            levels.extend(points(&lfo, &mut block, from, to));
+            each.extend(every_point(&lfo, &mut every, from, to, &NONE));
+            if let Some(state) = state {
+                next(&mut lfo, state);
+                block.wake();
+                every.wake();
+            }
+        }
+        // its blocks as its points one by one (flat in a hold, never while S&H has a share or just had one)
+        assert_eq!(levels, each);
+        // so with both states sent at once (the knobs of the first from before its time: held until it starts)
+        let mut ahead = start();
+        states.into_iter().for_each(|state| next(&mut ahead, state));
+        assert_eq!(
+            points(&ahead, &mut sh_block(0.0, 3), 0, 24064),
+            every_point(&ahead, &mut sh_block(0.0, 3), 0, 24064, &NONE)
+        );
+        let stream = lfo_stream(3, 0);
+        // the most a point moves from the one before over the frames from..to
+        let most = |from: f64, to: f64| {
+            levels
+                .windows(2)
+                .filter(|pair| pair[1].0 >= from * RATE_48 && pair[1].0 < to * RATE_48)
+                .fold(0.0, |most: f64, pair| max(most, (pair[1].1 - pair[0].1).abs()))
+        };
+        // a step of the crossfade: 32 samples of its 480, of a level within 0..1
+        let fade = 32.0 / (GLIDE * RATE_48) + 1e-6;
+        for (switch, other) in [(0.21, step_value(stream, 4.0)), (0.41, step_value(stream, 8.0))] {
+            let moved = most(switch, switch + GLIDE + 0.001);
+            assert!(moved <= fade * (1.0 - other).abs(), "{switch}: {moved}");
+        }
+        for &(f, level) in &levels {
+            let t = f / RATE_48;
+            if t < 0.21 && t > 0.06 || t >= 0.42 + 32.0 / RATE_48 {
+                // the end of its pass held
+                assert_eq!(level, 1.0, "{f}");
+            } else if (0.22 + 32.0 / RATE_48..0.41).contains(&t) {
+                // S&H as RETRIG plays it: from tD (the note on)
+                assert_eq!(level, step_value(stream, floor(t / 0.05)) as f32 as f64, "{f}");
+            }
+        }
+    }
+
+    #[test]
+    fn s_and_h_without_a_note_steps_on_the_turns_of_the_clock_whenever_a_runner_began() {
+        // a cycle of 0.1 s, a new period at 0.5 s (its anchor 5 turns on, half a cycle in), 0.07 s from there
+        let mut lfo = sh_lfo(0.1, |_| ());
+        lfo.set(
+            0.5,
+            &state(|s| {
+                s.random = true;
+                s.anchor = Some(Anchor {
+                    time: 0.5,
+                    phase: 0.0,
+                    period: 0.07,
+                    turns: 5.0,
+                });
+            }),
+            false,
+        );
+        let stream = lfo_stream(NOTELESS_SEED, 0);
+        let (mut early, mut late, mut paused) = (
+            LfoBlock::new(RATE_48, 0.0),
+            LfoBlock::new(RATE_48, 0.0),
+            sh_block(0.0, 3),
+        );
+        early.free(stream);
+        late.free(stream);
+        let (from, to) = (12_800, 48_000);
+        points(&lfo, &mut early, 0, from);
+        // (a note, then none: a preset switch paused it)
+        points(&lfo, &mut paused, 0, 7_680);
+        paused.free(stream);
+        let levels = points(&lfo, &mut early, from, to);
+        assert_eq!(levels, points(&lfo, &mut late, from, to));
+        assert_eq!(levels, points(&lfo, &mut paused, from, to));
+        for &(f, level) in &levels {
+            let t = f / RATE_48;
+            let share = if t < 0.5 { t / 0.1 } else { 5.0 + (t - 0.5) / 0.07 };
+            if (share - round(share)).abs() > 1e-9 {
+                assert_eq!(level, step_value(stream, floor(share)) as f32 as f64, "{f}");
+                assert_eq!(floor(share), lfo.turns(t), "{f}");
+            }
+        }
+    }
+
+    #[test]
+    fn free_s_and_h_steps_on_the_turns_of_the_clock_whenever_a_runner_began() {
+        // a cycle of 0.1 s from 0.6 of it, a new period at 0.5 s (its anchor 5 turns on, as the main thread keeps
+        // them), Phase 0.3, Smooth, Delay and Rise
+        let knobs = |s: &mut LfoState| {
+            s.mode = FREE;
+            s.random = true;
+            s.phase = 0.3;
+            s.smooth = 0.02;
+            s.delay = 0.01;
+            s.rise = 0.02;
+        };
+        let mut lfo = sh_lfo(0.1, |s| {
+            knobs(s);
+            s.anchor = Some(Anchor {
+                phase: 0.6,
+                period: 0.1,
+                ..FIRST_ANCHOR
+            });
+        });
+        lfo.set(
+            0.5,
+            &state(|s| {
+                knobs(s);
+                s.anchor = Some(Anchor {
+                    time: 0.5,
+                    phase: 0.6,
+                    period: 0.07,
+                    turns: 5.0,
+                });
+            }),
+            false,
+        );
+        let stream = lfo_stream(5, 0);
+        // a voice from 300 stolen at 9000 (Free: its stream and its steps go on), what the chain takes of it then (a
+        // runner from there: it never saw its note), a note at 14000 of the same stream
+        let mut voice = sh_block(300.0, 5);
+        voice.retrigger(9000.0, lfo_stream(next_seed(5), 0));
+        let (mut follower, mut late) = (sh_block(9000.0, 5), sh_block(14000.0, 5));
+        let played = points(&lfo, &mut voice, 0, 48000);
+        let from = |levels: &[(f64, f64)], frame: f64| -> Vec<(f64, f64)> {
+            levels.iter().filter(|(f, _)| *f >= frame).copied().collect()
+        };
+        assert_eq!(
+            from(&played, 9000.0),
+            from(&points(&lfo, &mut follower, 8960, 48000), 9000.0)
+        );
+        // (past its Delay and Rise)
+        let risen = 14000.0 + 0.03 * RATE_48 + 32.0;
+        assert_eq!(
+            from(&played, risen),
+            from(&points(&lfo, &mut late, 13952, 48000), risen)
+        );
+        // the steps of the clock: its turns, the phase in the cycle and Phase
+        let share = step_share(0.02);
+        for &(f, level) in &from(&played, risen) {
+            let t = f / RATE_48;
+            let cycles = if t < 0.5 {
+                0.6 + t / 0.1
+            } else {
+                5.6 + (t - 0.5) / 0.07
+            };
+            let u = cycles + 0.3;
+            if (u - round(u)).abs() > 1e-9 {
+                let k = floor(u);
+                let expected = step_level(step_value(stream, k - 1.0), step_value(stream, k), u - k, share);
+                assert!((level - expected).abs() < 1e-6, "{f}: {level} {expected}");
+                assert_eq!(k, lfo.turns(t) + floor(lfo.clock(t) + 0.3), "{f}");
             }
         }
     }

@@ -6,7 +6,7 @@ use alloc::{vec, vec::Vec};
 use crate::chain::*;
 use crate::modulation::{
     Bases, Modulation, KEYS, LFO_SOURCE, LFO_STATE, LFO_TARGET, LINE_EQ, LINE_FB, LINE_PAN, LINE_TIME,
-    MACRO_SOURCE, MIX_KEY, NOTE,
+    MACRO_SOURCE, MIX_KEY, NOTE, NOTE_LEVEL,
 };
 use crate::units::*;
 use crate::{delay, eq, fxfilter};
@@ -433,7 +433,11 @@ fn a_rest_is_the_blocks_it_skipped() {
 fn lfo_states(mode: f64, phase: f64, periods: [f64; 4], loopback: f64) -> Vec<f64> {
     let states: Vec<f64> = periods
         .into_iter()
-        .flat_map(|period| [mode, 0.0, 0.0, 0.0, phase, 0.0, 0.0, period, 0.0, loopback])
+        .flat_map(|period| {
+            [
+                mode, 0.0, 0.0, 0.0, phase, 0.0, 0.0, period, 0.0, loopback, 0.0, 0.0,
+            ]
+        })
         .collect();
     assert_eq!(states.len(), 4 * LFO_STATE);
     states
@@ -1419,7 +1423,7 @@ fn note_moves_a_knob_of_a_unit_by_the_level_of_the_last_note() {
     write(&mut chain, &routes);
     chain.written(routes.len()).0.set_routes(&routes);
     let mut played = note(0.0, 0.01, 1.0);
-    played[NOTE - 1] = 0.75;
+    played[NOTE_LEVEL] = 0.75;
     write(&mut chain, &played);
     chain.written(NOTE).0.set_note(true, &played);
     let out = render(&mut chain, &input, |_, _| {});
@@ -2058,5 +2062,269 @@ fn the_chain_renders_at_the_rates_of_an_export() {
         );
         assert!(sounds(&out), "at {rate}");
         assert!(out[0].iter().all(|value| value.abs() <= 1.0), "at {rate}");
+    }
+}
+
+// S&H of the last note on a knob of a unit: the steps of the streams its voice plays (`lfo_stream`), a note of the same
+// start (another voice of a chord) its own from its block, one that starts its voice again (mono) RETRIG the steps of
+// its seed from there, FREE those of the seed its voice started with on the turns of the clock (the steps of its voice,
+// whenever the chain took it); so does its voice started again at its start (two notes in a block into mono: a note of
+// the same start) and a voice of another one started again before the chain took it (a steal: FREE the steps its voice
+// played since its start, not from the start again); the knob set once a block, at its first point
+#[test]
+fn sample_and_hold_steps_on_the_streams_its_voice_plays() {
+    use crate::modulation::{NOTE_ORIGIN, NOTE_SEED};
+    use dsp_core::lfo::{lfo_stream, next_seed, step_value, FREE, RETRIG, TABLE};
+    let rate = 48000.0;
+    let level = distortion::LEVEL;
+    let seeded = |start: f64, origin: u32, seed: u32| {
+        let mut values = note(start, 0.01, 1.0);
+        values[3] = if seed != origin { 1.0 } else { 0.0 };
+        values[NOTE_SEED] = seed as f64;
+        values[NOTE_ORIGIN] = origin as f64;
+        values
+    };
+    let (first, chord, mono, other) = (0x1234_5678, 0x9abc_def0, 0x0f1e_2d3c, 0x4b5a_6978);
+    let block_frame = |block: usize| (block * BLOCK) as f64;
+    let (restart, mono_start, other_start) = (block_frame(24), block_frame(32), block_frame(44));
+    for mode in [RETRIG, FREE] {
+        let mut modulation = Modulation::new(rate);
+        modulation.grow(BLOCK);
+        let mut routes = Vec::new();
+        route(
+            &mut routes,
+            DISTORTION as usize * KEYS + level,
+            LFO_SOURCE,
+            -12.0,
+            -24.0,
+            12.0,
+        );
+        modulation.set_routes(&routes);
+        // LFO 1 S&H (its table 0) of 500 frames
+        modulation.lfo_table(0, &vec![0.0; TABLE + 1]);
+        let mut states = lfo_states(mode as f64, 0.0, [500.0 / rate, 0.5, 0.5, 0.5], 1.0);
+        states[8] = 1.0;
+        states[10] = 1.0;
+        modulation.set_lfos(0.0, true, &states);
+        let params = params();
+        let mix = [1.0; SLOTS];
+        let (on, mixes) = ([true; SLOTS], [true; SLOTS]);
+        let mut knob = f64::NAN;
+        modulation.set_note(true, &seeded(0.0, first, first));
+        for block in 0..52 {
+            match block {
+                16 => modulation.set_note(true, &seeded(0.0, chord, chord)),
+                20 => modulation.set_note(true, &seeded(restart / rate, chord, next_seed(chord))),
+                30 => modulation.set_note(true, &seeded(mono_start / rate, mono, mono)),
+                34 => modulation.set_note(true, &seeded(mono_start / rate, mono, next_seed(mono))),
+                40 => modulation.set_note(true, &seeded(other_start / rate, other, next_seed(other))),
+                _ => {}
+            }
+            let bases = Bases {
+                params: &params,
+                mix: &mix,
+                on: &on,
+                mixes: &mixes,
+            };
+            let frame = block_frame(block);
+            modulation.block(frame, BLOCK, &bases, &mut |slot, key, value| {
+                if slot == DISTORTION as usize && key == level {
+                    knob = value;
+                }
+            });
+            // (the seed of the streams and the start of the count: RETRIG from the start of the note or the start
+            // again, FREE the turns of the clock)
+            let (seed, from) = match (block, mode == FREE) {
+                (0..16, _) => (first, 0.0),
+                (16..24, _) | (24..32, true) => (chord, 0.0),
+                (24..32, false) => (next_seed(chord), restart),
+                (32..34, _) | (34..44, true) => (mono, mono_start),
+                (34..44, false) => (next_seed(mono), mono_start),
+                (_, true) => (other, other_start),
+                (_, false) => (next_seed(other), other_start),
+            };
+            let step = if mode == FREE {
+                jsmath::floor(frame / 500.0)
+            } else {
+                jsmath::floor((frame - from) / 500.0)
+            };
+            let expected = params[DISTORTION as usize][level] - 12.0 * step_value(lfo_stream(seed, 0), step);
+            assert!(
+                (knob - expected).abs() < 1e-12,
+                "mode {mode}, block {block}: {knob} {expected}"
+            );
+        }
+    }
+}
+
+// a voice stolen in poly (its envelopes started again on a note while another voice played the last one: `origin` of
+// another phrase) starts the LFOs again as a voice started again in mono does: from where they are, the smoothing
+// going on, the offset a route on Rate moved in FREE kept; not from their starts as a new note does. The knobs the bits
+// of either origin, the knob of a smoothed LFO with no jump there
+#[test]
+fn a_stolen_voice_starts_the_lfos_again_from_where_they_are() {
+    use crate::modulation::{LFO_KEYS, NOTE_ORIGIN, NOTE_SEED};
+    use dsp_core::lfo::{next_seed, FREE};
+    let rate = 48000.0;
+    let (level, drive) = (distortion::LEVEL, distortion::DRIVE);
+    let noted = |block: usize, origin: u32, restarted: bool| {
+        let mut values = note((block * BLOCK) as f64 / rate, 0.01, 1.0);
+        values[3] = if restarted { 1.0 } else { 0.0 };
+        values[NOTE_SEED] = (if restarted { next_seed(origin) } else { origin }) as f64;
+        values[NOTE_ORIGIN] = origin as f64;
+        values
+    };
+    // A from block 0, B (another voice) from block 20, then at block 40 the voice of `origin` started again (1: of A,
+    // stolen; 2: of B, as mono), or a new note of it (not `restarted`)
+    let run = |origin: u32, restarted: bool| {
+        let mut modulation = Modulation::new(rate);
+        modulation.grow(BLOCK);
+        let mut routes = Vec::new();
+        route(
+            &mut routes,
+            DISTORTION as usize * KEYS + level,
+            LFO_SOURCE,
+            -12.0,
+            -24.0,
+            12.0,
+        );
+        route(
+            &mut routes,
+            DISTORTION as usize * KEYS + drive,
+            LFO_SOURCE + 1,
+            10.0,
+            0.0,
+            40.0,
+        );
+        // ENV 1 on Rate of LFO 2, log: an octave at 1
+        route(&mut routes, LFO_TARGET + LFO_KEYS + RATE, 0, 1.0, 0.01, 100.0);
+        routes[2 * 7 + 5] = 1.0;
+        modulation.set_routes(&routes);
+        // LFO 1 retrig of 0.2 s smoothed over 50 ms (its Smooth), LFO 2 free of 0.13 s; their tables the default one
+        let mut states = lfo_states(0.0, 0.0, [0.2, 0.13, 0.5, 0.5], 1.0);
+        states[3] = 0.05;
+        states[LFO_STATE] = FREE as f64;
+        modulation.set_lfos(0.0, true, &states);
+        let params = params();
+        let mix = [1.0; SLOTS];
+        let (on, mixes) = ([true; SLOTS], [true; SLOTS]);
+        let (mut a, mut b) = (f64::NAN, f64::NAN);
+        let mut knobs = Vec::new();
+        modulation.set_note(true, &noted(0, 1, false));
+        for block in 0..64 {
+            match block {
+                20 => modulation.set_note(true, &noted(20, 2, false)),
+                40 => modulation.set_note(true, &noted(40, origin, restarted)),
+                _ => {}
+            }
+            let bases = Bases {
+                params: &params,
+                mix: &mix,
+                on: &on,
+                mixes: &mixes,
+            };
+            modulation.block((block * BLOCK) as f64, BLOCK, &bases, &mut |slot, key, value| {
+                if slot == DISTORTION as usize && key == level {
+                    a = value;
+                } else if slot == DISTORTION as usize && key == drive {
+                    b = value;
+                }
+            });
+            knobs.push((a, b));
+        }
+        knobs
+    };
+    let (stolen, mono, new) = (run(1, true), run(2, true), run(1, false));
+    for (block, (x, y)) in stolen.iter().zip(&mono).enumerate() {
+        assert!(
+            x.0.to_bits() == y.0.to_bits() && x.1.to_bits() == y.1.to_bits(),
+            "block {block}: {x:?} {y:?}"
+        );
+    }
+    // (the smoothing at 5 % a block: under a dB; a new note jumps to its start, the offset of Rate gone)
+    assert!(
+        (stolen[40].0 - stolen[39].0).abs() < 1.0,
+        "{} {}",
+        stolen[39].0,
+        stolen[40].0
+    );
+    assert!((40..64).any(|block| (stolen[block].0 - new[block].0).abs() > 0.01));
+    assert!((40..64).any(|block| (stolen[block].1 - new[block].1).abs() > 0.01));
+}
+
+// S&H without a note on a knob of a unit: the whole cycles of the clock of its LFO (the turns of its anchor and since),
+// the same steps for a chain whose runners began late and for one whose note went (a preset switch), as the marks of
+// the main thread count them (fx-modulation.spec)
+#[test]
+fn sample_and_hold_without_a_note_steps_on_the_turns_of_the_clock_whenever_its_runner_began() {
+    use crate::modulation::NOTE_SEED;
+    use dsp_core::lfo::{lfo_stream, step_value, NOTELESS_SEED, TABLE};
+    let rate = 48000.0;
+    let level = distortion::LEVEL;
+    let params = params();
+    let mix = [1.0; SLOTS];
+    let (on, mixes) = ([true; SLOTS], [true; SLOTS]);
+    // LFO 1 S&H (its table 0) of 500 frames, retrig, its anchor 7 turns on at 0
+    let made = || {
+        let mut modulation = Modulation::new(rate);
+        modulation.grow(BLOCK);
+        let mut routes = Vec::new();
+        route(
+            &mut routes,
+            DISTORTION as usize * KEYS + level,
+            LFO_SOURCE,
+            -12.0,
+            -24.0,
+            12.0,
+        );
+        modulation.set_routes(&routes);
+        modulation.lfo_table(0, &vec![0.0; TABLE + 1]);
+        let mut states = lfo_states(0.0, 0.0, [500.0 / rate, 0.5, 0.5, 0.5], 1.0);
+        states[8] = 1.0;
+        states[10] = 1.0;
+        states[11] = 7.0;
+        modulation.set_lfos(0.0, true, &states);
+        modulation
+    };
+    // the knob as the unit has it after the block (set when it moves)
+    let knob = |modulation: &mut Modulation, block: usize, knob: &mut f64| {
+        let bases = Bases {
+            params: &params,
+            mix: &mix,
+            on: &on,
+            mixes: &mixes,
+        };
+        modulation.block((block * BLOCK) as f64, BLOCK, &bases, &mut |slot, key, value| {
+            if slot == DISTORTION as usize && key == level {
+                *knob = value;
+            }
+        });
+        *knob
+    };
+    let (mut early, mut late, mut paused) = (made(), made(), made());
+    let mut knobs = [f64::NAN; 3];
+    let mut seeded = note(0.0, 0.01, 1.0);
+    seeded[NOTE_SEED] = 0x1234_5678 as f64;
+    paused.set_note(true, &seeded);
+    for block in 0..20 {
+        knob(&mut early, block, &mut knobs[0]);
+        knob(&mut paused, block, &mut knobs[2]);
+    }
+    paused.set_note(false, &[]);
+    let stream = lfo_stream(NOTELESS_SEED, 0);
+    for block in 23..60 {
+        let frame = (block * BLOCK) as f64;
+        let expected = params[DISTORTION as usize][level]
+            - 12.0 * step_value(stream, 7.0 + jsmath::floor(frame / 500.0));
+        for (modulation, last) in [&mut early, &mut late, &mut paused]
+            .into_iter()
+            .zip(knobs.iter_mut())
+        {
+            let value = knob(modulation, block, last);
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "block {block}: {value} {expected}"
+            );
+        }
     }
 }

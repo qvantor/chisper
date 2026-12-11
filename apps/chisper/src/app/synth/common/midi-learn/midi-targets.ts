@@ -43,6 +43,7 @@ import { SUB_PRECISION, SubModule, SubNumeric } from '../modules/sub';
 import type { EnvelopesModule } from '../modules/envelopes';
 import {
   DIVISION_KEYS,
+  isSampleAndHold,
   LFO_KNOB_DEFS,
   lfoDivision,
   LfoModule,
@@ -444,11 +445,21 @@ const lfoTargets = ([{ $lfos }, actions]: LfoModule, [{ $tempo }]: TransportModu
     });
     return [
       ...LFO_KNOB_KEYS.map(knob),
+      // S&H or a shape (its keys LFO and S&H)
+      {
+        id: `${id}.sh`,
+        kind: 'switch',
+        name: named(`${section} S&H`),
+        get: () => isSampleAndHold(lfo()),
+        set: (on) => actions.setSampleAndHold(id, on),
+      },
+      // (S&H shows no shape)
       {
         id: `${id}.shape`,
         kind: 'choice',
         name: named(`${section} Shape`),
         options: LFO_SHAPE_LABELS,
+        enabled: () => !isSampleAndHold(lfo()),
         get: () => {
           const shape = shapeOptionOf(lfo());
           return shape === CUSTOM_SHAPE ? -1 : LFO_SHAPE_OPTIONS.findIndex((option) => option.id === shape);

@@ -16,6 +16,7 @@ import {
   ChainMessage,
   LFO_KEYS,
   LFO_KNOBS,
+  LFO_SOURCE,
   LFO_TARGET,
   MIX_KEY,
   NEUTRAL_PARAMS,
@@ -1826,6 +1827,23 @@ describe('fx', () => {
         expect(chainNote({ ...note(1), note: 0.4 }, noted)).toEqual({ ...note(1), note: 0.4 });
         expect(chainNote({ ...note(1), note: 0 }, [...env, ...noted])).toEqual({ ...note(1), note: 0 });
         expect(chainNote({ ...note(1), velo: 0.5, note: 0.4 }, velo)).toEqual({ ...note(1), velo: 0.5 });
+      });
+
+      it('the seeds of its LFOs only while a route reads an LFO, a seed of 0 included; without the one its voice started with its seed', () => {
+        const lfo = [{ ...velo[0], source: LFO_SOURCE + 2 }];
+        expect(chainNote({ ...note(1), seed: 7, origin: 5 }, lfo)).toEqual({
+          ...note(1),
+          seed: 7,
+          origin: 5,
+        });
+        expect(chainNote({ ...note(1), seed: 0 }, [...env, ...lfo])).toEqual({
+          ...note(1),
+          seed: 0,
+          origin: 0,
+        });
+        const unread = chainNote({ ...note(1), seed: 7, origin: 5 }, env);
+        expect(unread).not.toHaveProperty('seed');
+        expect(unread).not.toHaveProperty('origin');
       });
     });
   });

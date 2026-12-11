@@ -27,6 +27,7 @@ export {
   PulseIcon,
   QuantizeIcon,
   RoundRectIcon,
+  SampleHoldIcon,
   SawIcon,
   SelectIcon,
   SineIcon,

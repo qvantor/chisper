@@ -10,11 +10,11 @@
 //! detune within the bounds of its routes: the range of the knob from its value), so is the pitch of the noise. The
 //! knobs of the LFOs are params too (a Modulation of their own in the voice, every source but the LFOs): the times
 //! by a share of their travel (pow: the knob is max · share⁴), Phase around the cycle (not clamped), of an LFO in ENV
-//! within 0..1, a place on its pass (`BaseOf::on_pass`, `lfo::moved_phase`)
+//! within 0..1, a place on its pass, of S&H as it goes (`BaseOf::phase_law`, `lfo::moved_phase`)
 
 use crate::envelope::EnvelopeBlock;
 use crate::glided::{glide_length, Glided};
-use crate::lfo::{moved_phase, LfoBlock, PHASE};
+use crate::lfo::{moved_phase, LfoBlock, AROUND, PHASE};
 use crate::macros::Macros;
 use crate::note::NoteLevel;
 use crate::targets::{self, CUTOFF, FILTER, FILTER_EXTRA, FILTER_GAIN, LFO_KNOBS, TARGETS, WARP};
@@ -32,23 +32,23 @@ pub const fn lfo_target(lfo: usize, knob: usize) -> usize {
 pub trait BaseOf {
     fn base(&self, module: usize, instance: usize, knob: usize) -> &[f32];
 
-    /// the Phase of LFO `instance` at frame `f` (of the context) is a place on its pass (ENV), not on a circle: its
-    /// routes move it within 0..1 (`moved_phase`); its mode at f, as the LFO reads its knobs there
-    fn on_pass(&self, _instance: usize, _f: f64) -> bool {
-        false
+    /// how the routes move the Phase of LFO `instance` at frame `f` (of the context): around the cycle, a place on
+    /// its pass (ENV) within 0..1, or as they go (S&H) (`lfo::phase_law`, `moved_phase`); as the LFO reads its knobs
+    /// and its shape there
+    fn phase_law(&self, _instance: usize, _f: f64) -> u8 {
+        AROUND
     }
 }
 
-// the value of a target in the frames first..=last: a place on the pass of an LFO in ENV (its Phase), or not (around
-// the cycle, any other knob); None where the mode of its LFO changes between them (a state that takes over in the
-// block)
-fn pass_of<B: BaseOf>(bases: &B, target: &Target, (first, last): (f64, f64)) -> Option<bool> {
+// the law of the value of a target in the frames first..=last (`phase_law`: its Phase, around the cycle any other
+// knob); None where it changes between them (a state that takes over in the block, a crossfade of S&H that ends)
+fn law_of<B: BaseOf>(bases: &B, target: &Target, (first, last): (f64, f64)) -> Option<u8> {
     if !target.wrap {
-        return Some(false);
+        return Some(AROUND);
     }
-    let on_pass = bases.on_pass(target.instance, first);
-    if bases.on_pass(target.instance, last) == on_pass {
-        Some(on_pass)
+    let law = bases.phase_law(target.instance, first);
+    if bases.phase_law(target.instance, last) == law {
+        Some(law)
     } else {
         None
     }
@@ -236,9 +236,9 @@ struct Target {
     scale: u32,
     // the Phase of an LFO: around the cycle, not clamped (of ENV within 0..1: `on_pass`)
     wrap: bool,
-    // its one value is a Phase on the pass of an LFO in ENV (a state that switches the mode in no new block of the
-    // routes works it out again)
-    on_pass: bool,
+    // the law of its one value, a Phase (`phase_law`: a state that switches it in no new block of the routes works it
+    // out again)
+    law: u8,
     // read only at the points the routes work out (a..b by SEGMENT, from a, and b - 1; of the knobs of the filter
     // where a retrigger cuts its spans, those of a..r and of r..b: `filter::point`): the cutoff and the gain of the
     // filter, which reads them at the end of each of its spans (and at a the start of the first span of a note); the
@@ -439,7 +439,7 @@ impl Modulation {
                         max: route.max,
                         scale,
                         wrap,
-                        on_pass: false,
+                        law: AROUND,
                         sparse: (module == FILTER && (knob == CUTOFF || knob == FILTER_GAIN))
                             || module == WARP,
                         values,
@@ -628,7 +628,7 @@ impl Modulation {
                 let base = bases.base(target.module, target.instance, target.knob);
                 base[0] as f64 == target.base
                     && is_constant(base)
-                    && pass_of(bases, target, span) == Some(target.on_pass)
+                    && law_of(bases, target, span) == Some(target.law)
             });
             if still {
                 return;
@@ -640,14 +640,14 @@ impl Modulation {
             let (min_value, max_value, scale, wrap, sparse) =
                 (target.min, target.max, target.scale, target.wrap, target.sparse);
             let base = bases.base(target.module, target.instance, target.knob);
-            // (a Phase of an LFO whose mode changes in the block: a value a point)
-            let on_pass = pass_of(bases, target, span);
+            // (a Phase of an LFO whose law changes in the block: a value a point)
+            let law = law_of(bases, target, span);
             // (128 equal values in Firefox are one value too: the per-sample path cost +19% of a voice there)
-            let mut constant = is_constant(base) && on_pass.is_some();
+            let mut constant = is_constant(base) && law.is_some();
             let mut same = constant
                 && base[0] as f64 == target.base
                 && target.current == Current::One
-                && on_pass == Some(target.on_pass);
+                && law == Some(target.law);
             for route in &target.routes {
                 let envelope = source(sources, route.source);
                 if !envelope.constant || route.step != 0.0 || route.offset_step != 0.0 {
@@ -669,13 +669,13 @@ impl Modulation {
                 }
                 let x = base[0] as f64;
                 let value = moved_value(scale, x, sum, max_value);
-                let on_pass = on_pass == Some(true);
+                let law = law.unwrap_or(AROUND);
                 target.one[0] = if wrap {
-                    moved_phase(on_pass, value)
+                    moved_phase(law, value)
                 } else {
                     min(max_value, max(min_value, value))
                 } as f32;
-                target.on_pass = on_pass;
+                target.law = law;
                 target.base = x;
                 target.current = Current::One;
                 continue;
@@ -723,7 +723,7 @@ impl Modulation {
                 let value = moved_value(scale, x, sum, max_value);
                 values[p as usize] = if wrap {
                     moved_phase(
-                        on_pass.unwrap_or_else(|| bases.on_pass(target.instance, frame + p)),
+                        law.unwrap_or_else(|| bases.phase_law(target.instance, frame + p)),
                         value,
                     )
                 } else if value < min_value {
@@ -1257,6 +1257,7 @@ mod tests {
                 smooth: 0.0,
                 phase: 0.0,
                 loopback: 1.0,
+                random: false,
                 anchor: None,
                 table: false,
             },

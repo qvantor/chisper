@@ -22,7 +22,8 @@ use dsp_core::envelope::{envelope_value, EnvelopeParams};
 use dsp_core::finite;
 use dsp_core::glided::glide_length;
 use dsp_core::lfo::{
-    moved_phase, LfoBlock, LfoGlobal, LfoState, ENV, KNOBS, LFOS, PHASE, RATE, STATE, TABLE,
+    lfo_stream, moved_phase, LfoBlock, LfoGlobal, LfoState, FREE, KNOBS, LFOS, NOTELESS_SEED, PHASE, RATE,
+    STATE, TABLE,
 };
 use dsp_core::macros::{levels_of, Macros};
 // the sources: ENV 1–3, VELO, LFO 1–4, MACRO 1–4, NOTE (those of the voices: MOD_SOURCES of the app)
@@ -48,9 +49,12 @@ pub const LFO_KEYS: usize = 8;
 pub const ROUTE: usize = 7;
 /// the values of a note: start, release (seconds of the context; NaN: held), velo, whether it starts its
 /// envelopes from levels, those levels, then attack, hold, decay, sustain, release and three curves of each, then
-/// its NOTE (the level of its key through the curve of NOTE)
-pub const NOTE: usize = NOTE_LEVEL + 1;
-const NOTE_LEVEL: usize = 7 + ENVELOPES * 8;
+/// its NOTE (the level of its key through the curve of NOTE), the seed of its LFOs (S&H) and the one its voice started
+/// with
+pub const NOTE: usize = NOTE_ORIGIN + 1;
+pub const NOTE_LEVEL: usize = 7 + ENVELOPES * 8;
+pub const NOTE_SEED: usize = NOTE_LEVEL + 1;
+pub const NOTE_ORIGIN: usize = NOTE_SEED + 1;
 /// the values of a state of an LFO (`lfo::STATE`)
 pub const LFO_STATE: usize = STATE;
 
@@ -137,6 +141,10 @@ struct Note {
     from: [f64; ENVELOPES],
     velo: f64,
     note: f64,
+    // the seed of its LFOs (the streams of S&H, `lfo_stream`; the next one at every start again of its voice) and the
+    // one its voice started with (the streams FREE keeps after a start again)
+    seed: u32,
+    origin: u32,
 }
 
 // the routes of one knob: `count` of them from `start` on
@@ -298,11 +306,20 @@ fn level_of(note: &Note, source: usize, t: f64) -> f64 {
     }
 }
 
+// S&H: the stream of LFO `lfo` the voice of a note plays from its start: FREE the one of the seed it started with (a
+// start again leaves it), another mode the one of its seed (that of its last start again: there at its first point).
+// Out of line: a call a runner of a note, inlined into each it was 0.2 KB of gzip of the core
+#[inline(never)]
+fn stream_of(note: &Note, global: &LfoGlobal, lfo: usize) -> u32 {
+    let free = global.knobs(note.start).mode == FREE;
+    lfo_stream(if free { note.origin } else { note.seed }, lfo)
+}
+
 impl Modulation {
     pub fn new(sample_rate: f64) -> Modulation {
         let mut runners: [LfoBlock; LFOS] = core::array::from_fn(|_| LfoBlock::new(sample_rate, 0.0));
-        for runner in runners.iter_mut() {
-            runner.free();
+        for (lfo, runner) in runners.iter_mut().enumerate() {
+            runner.free(lfo_stream(NOTELESS_SEED, lfo));
         }
         Modulation {
             rate: sample_rate,
@@ -512,6 +529,8 @@ impl Modulation {
             }),
             velo: finite(values[2]),
             note: finite(values[NOTE_LEVEL]),
+            seed: finite(values[NOTE_SEED]) as u32,
+            origin: finite(values[NOTE_ORIGIN]) as u32,
         }));
     }
 
@@ -595,22 +614,35 @@ impl Modulation {
         }
     }
 
-    // the note the LFOs run from: a new start starts them (again on a voice that sounds: from where they are)
+    // the note the LFOs run from: a new start starts them, one that starts the envelopes of a voice again (mono, a
+    // voice stolen in poly) starts them again there, from where they are; S&H on the streams its voice plays from its
+    // start (`stream_of`: a voice of another note than the one before, stolen, FREE on the seed it started with). A
+    // note of the same start takes its streams from now on: another voice of a chord, its voice started again there
+    // (two notes in a block into mono: FREE keeps its own, as the voice), a seed a route reads only now (follow of
+    // fx-modulation.ts)
     fn follow(&mut self, next: Option<Note>) {
-        let same = match (&next, &self.note) {
-            (Some(next), Some(note)) => next.start == note.start,
-            (None, None) => true,
-            _ => false,
-        };
-        if !same {
-            for runner in self.runners.iter_mut() {
-                match &next {
-                    None => runner.free(),
-                    Some(next) if self.note.is_some() && next.restarted => {
-                        runner.retrigger(next.start * self.rate)
+        let rate = self.rate;
+        let runners = self.runners.iter_mut().zip(&self.globals).enumerate();
+        match (&next, &self.note) {
+            (None, None) => {}
+            (None, Some(_)) => {
+                runners.for_each(|(lfo, (runner, _))| runner.free(lfo_stream(NOTELESS_SEED, lfo)))
+            }
+            (Some(next), note) => {
+                // (one loop: what a runner is told once in the core)
+                let same = note.is_some_and(|note| next.start == note.start);
+                let again = !same && next.restarted && note.is_some();
+                let seeded = !again || note.is_some_and(|note| next.origin != note.origin);
+                runners.for_each(|(lfo, (runner, global))| {
+                    if again {
+                        runner.retrigger(next.start * rate, lfo_stream(next.seed, lfo));
+                    } else if !same {
+                        runner.start_at(next.start * rate);
                     }
-                    Some(next) => runner.start_at(next.start * self.rate),
-                }
+                    if seeded {
+                        runner.seed(stream_of(next, global, lfo));
+                    }
+                })
             }
         }
         self.note = next;
@@ -648,7 +680,7 @@ impl Modulation {
             }
             let value = moved_by(base, sum, &routes[0]);
             mods[knob] = Some(if knob == PHASE {
-                moved_phase(knobs.mode == ENV, value)
+                moved_phase(global.phase_law(t), value)
             } else {
                 clamp_to(value, &routes[0])
             });

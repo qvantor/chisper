@@ -158,7 +158,9 @@ time).
   order), `MOD_SOURCES` (the index of a source in both cores: 0–2 ENV, 3 VELO, 4–7 LFO, 8–11 MACRO, 12 NOTE;
   `dsp-core/src/sources.rs` for both, `isLfoSource`/`isMacroSource` of `chain-params.ts`), `CHAIN_EVENT`
   (`SET_STAGE` 9 last; `CLIPPER` of `units.rs` is the kind after `LIMITER`, `UNIT.clipper`),
-  the modes of an LFO (`LFO_MODES` of the schema: RETRIG 0, FREE 1, ENV 2 of `lfo.rs` and `lfo-curve.ts`).
+  the modes of an LFO (`LFO_MODES` of the schema: RETRIG 0, FREE 1, ENV 2 of `lfo.rs` and `lfo-curve.ts`), its
+  shapes (`LFO_SHAPES`: `random`, S&H, last; the values of its state, `lfoStateValues`, a new one after the turns of
+  the anchor).
 - **Analytics** (`common/services/analytics.ts`: PostHog Cloud EU, its slim SDK bundled, through `ANALYTICS_PATH`
   rewritten by `netlify.toml`): `feature_used` only from what a user does (a handler of the UI or an action it calls,
   never a state set by `applySnap`, a preset, an undo or a restore: `analytics-features.spec`); a failure the user
@@ -712,14 +714,50 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
   points, however late a point tells it) and nothing of it worked out, its blocks flat: the Audio Unit freezes them too; the end level is the last level of the table of Env, of the points at x 1 or
   the first one, a mode into or out of Env sends a table. A loopback point, `loop` of the snapshot an index of the
   points (a right click in Env, a ring, the part shaded), loops the part from its x to the end; it goes as `loopback`
-  in the state, `LFO_STATE` 10, 1 none. One set in the hold loops as if from the end of the pass (its cycles from the
+  in the state (its 10th value, 1 none). One set in the hold loops as if from the end of the pass (its cycles from the
   last point that counted them, `at` of `EnvPass`; a route of Rate goes on in the hold), one taken away on the loop
   holds the end at once (`looping`): whenever a runner began, the same level. Its Phase is a place on the pass: a new one glides there in a line (by the
   shortest arc across 0 it ended the pass), a route moves it within 0..1, past the end the pass over (`moved_phase`;
-  the voices know the mode at a point by `BaseOf::on_pass`); a note switched into Env from another mode reads its
-  pass from its Delay as if it had played it all along (over: its end at once, `counted`); a first point after the
+  the voices know the law of its Phase at a point by `BaseOf::phase_law`); a note switched into Env from another
+  mode reads its pass from its Delay as if it had played it all along (over: its end at once, `counted`); a first point after the
   pass (the chain from a route set late) starts its smoothing at the end. Without a note the end, or the loop by the
-  phase of the clock alone, a whole number of loops a cycle, the nearest to a note's: no jump where the clock wraps),
+  phase of the clock alone, a whole number of loops a cycle, the nearest to a note's: no jump where the clock wraps.
+  S&H, `random` (measured on the host of `scripts/renders` by a stand, not a job of it: no file of
+  `dsp/measurements`, its laws held by `lfo-sh.spec.ts`), a uniform level a cycle, its table 0 (Delay at 0, Rise from 0), the flag after `loopback` in the
+  state, then the whole cycles of the clock before its anchor (`turns` of `LfoAnchor`, `nextAnchor` keeps them, a
+  host's anchor the cycles of the transport, a locate onto the same phase too; `LFO_STATE` 12; a shape of points of
+  its own is no S&H, `isSampleAndHold`): no draws, a hash of the stream and the step (`stepValue`: lowbias32, `mixBits`), a stream an LFO
+  of a seed (`lfoStream`); its steps in Retrig counted at the points as the wraps of Env (`cycles`, from the note on),
+  in Free and without a note the turns of the clock (`turns` of the global: a voice, the chain and the marks the same
+  step however late each began, a voice stolen after its start, a preset switch too), its Phase as its routes move
+  it, not wrapped (`UNWRAPPED` of `phase_law`, while S&H has a share: across 0 neither a step back nor one more, every
+  runner the same step whatever points it saw; its knob glides in a line, its step the knob's), a hash a step, Smooth a raised cosine over its share of the cycle (`stepShare`: the travel of the
+  knob, `SMOOTH_MAX` the whole cycle) and no one-pole (in a crossfade with another shape the one-pole of that one
+  lets go as the share of S&H comes in: no jump). Env plays as Retrig (its steps from the end of the Delay, its Phase
+  around the cycle: `Knobs::on_pass`/`onPass`), its mode kept: a shape of Env it crossfades with on a note reads its
+  pass, held as it was (its Rise frozen too), never a hold while S&H has a share, and the first point without it
+  takes the end of the pass again (`left`: no level of the crossfade frozen; the blocks of a hold flat only until a
+  crossfade with S&H starts, `still_until`; none of it worked out once a crossfade out of S&H is over,
+  `random_until`). The seed of a voice is its phrase's (`noteSeed` of the count of the phrases of the synth and of
+  the seed of a render, `seed` of `SoundCore`: in legato its notes alike, a WAV of another seed other steps), the next one (`nextSeed`) at every flip of its
+  gate, in the core as it retriggers (`Voice::retrigger`); the chain and the marks of the knobs follow the seeds of
+  the last note (`NOTE_SEED` and `NOTE_ORIGIN` of the note values of the chain, the seed its voice started with,
+  `origin` of `FxNote`; sent while a route reads an LFO): the streams its voice plays from its start, Free those of
+  the seed it started with, another mode those of its seed (`stream_of`/`streamOf`); a note of the same start (a voice
+  of a chord, its voice retriggered at its start: two notes in a block into mono, a seed a route reads only now) its
+  streams from its block, a retrigger of the voice followed its next from its frame in Retrig, Free its own (the seed
+  of a retrigger sent again, `seed` of a runner, is no other stream), a retrigger of another voice (one stolen in
+  poly: `origin` of another phrase) a retrigger too, its runners from where they are (smoothed on, the offset of a
+  route on Rate kept, as before S&H), Free on the seed that voice started with, any other note a voice of its own from
+  its start (its Delay and Rise from there; Free the steps of the turns, those its voice plays), without a note
+  `NOTELESS_SEED`. No shape of the list: the keys LFO and S&H beside it (`setSampleAndHold`, MIDI `lfo<n>.sh`; S&H
+  keeps the shape, points and loopback point it takes the place of, `kept` of the model, no preset's: LFO gives them
+  back, none kept the default shape; a preset forgets them). Its chart its last steps (`StepHistory`: those of 8 s at
+  its Rate, 4..32, `historySteps`, a canvas; `step-history.ts`: an axis of the cycles played, a step one, the one that
+  plays ending at the right edge; told the step of the runner, its `k` and `stream`, every frame while the LFO is
+  heard: a step after the one before goes on, those a frame skipped whole of the stream, another stream, a new note,
+  starts where it is; between notes they stay, at the glide of the knob; none yet an example), the dot at their end,
+  no points),
   `modulation.ts` (routes `<source>:<knob>`, targets in `modulation-targets.ts`, at most 64 routes and 4 per knob;
   the levels of MACRO 1–4 of the preset, `$macros` (snapshot, dirty, Save, WAV, what MIDI Learn reads),
   `setMacro(id, level, at?, source?)`: every move with its time in `$macroMoves`, the moves of a task in one list

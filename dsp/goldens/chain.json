@@ -27,6 +27,20 @@
       1.3317865033002363e-8
     ]
   },
+  "a voice stolen in poly: the LFOs started again from where they are, smoothed on": {
+    "sha256": "55bd1a256c738610a0d4ccfb9656bdcbacca2b300a4a44c6b68d27342f12fc0c",
+    "at": 114,
+    "head": [
+      1.3491444289873145e-12,
+      2.6370547412390977e-10,
+      1.4130289993641298e-10,
+      1.0168502484475539e-8,
+      -3.86370979654771e-9,
+      2.1915248282766697e-8,
+      -2.410690846943453e-8,
+      3.911992862981606e-8
+    ]
+  },
   "another order, without the limiter": {
     "sha256": "05899f152e33162fa77fbcc7ca80ab1741720976dce29ad79652d510c5729423",
     "at": 2,

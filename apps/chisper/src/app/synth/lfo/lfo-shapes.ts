@@ -4,11 +4,12 @@ import type { LfoParams } from '../common/modules/lfos';
 // the shapes the LFO section offers, by category: the shapes of an LFO (Basic) and points of its own (the others:
 // the preset keeps the points, a change of this list doesn't change a sound). Levels 0..1, the left point is the
 // level of the cycle at its start (and during Delay); a sidechain shape is 0 at the kick and back at 1 after it, a
-// gate 1 while it lets through
+// gate 1 while it lets through. S&H (random) is none of them: its keys beside them choose it (a random level each
+// cycle, its own of each note)
 export type LfoShapeGroup = 'Basic' | 'Sidechain' | 'Rhythm' | 'Steps';
 
 export type LfoShapeOption = { id: string; name: string; group: LfoShapeGroup } & (
-  { shape: LfoShape } | { points: LfoPoint[] }
+  { shape: PointsShape } | { points: LfoPoint[] }
 );
 
 // points of its own that are none of the list (a preset made by hand)
@@ -120,8 +121,10 @@ export const LFO_SHAPE_OPTIONS: LfoShapeOption[] = [
 // then concave, the falling half the same way); 1.7 keeps the table within 0.022 of the sine
 const SINE_K = 1.7;
 // the shapes of an LFO as points: what the editor shows and edits (Custom from the first change on). The table
-// never reads x 1: a point there ends the last segment, no wrap to the first one
-const BASIC_POINTS: Record<LfoShape, readonly LfoPoint[]> = {
+// never reads x 1: a point there ends the last segment, no wrap to the first one. S&H has none (its chart draws its
+// steps, no editor)
+export type PointsShape = Exclude<LfoShape, 'random'>;
+const BASIC_POINTS: Record<PointsShape, readonly LfoPoint[]> = {
   sine: [
     [0, 0, -SINE_K],
     [0.25, 0.5, SINE_K],
@@ -145,7 +148,7 @@ const BASIC_POINTS: Record<LfoShape, readonly LfoPoint[]> = {
     [0.5, 0],
   ]),
 };
-export const shapePoints = (shape: LfoShape) => BASIC_POINTS[shape];
+export const shapePoints = (shape: PointsShape) => BASIC_POINTS[shape];
 
 // a preset keeps 4 significant digits: its points are those of a shape of the list within this
 const TOLERANCE = 1e-4;

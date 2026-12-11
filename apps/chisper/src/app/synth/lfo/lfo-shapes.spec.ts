@@ -1,14 +1,16 @@
 import { LFO_POINTS_MAX, LFO_SHAPES, normalizePreset } from '@chisper/preset-schema';
 import { lfoTable } from '../common/lfo/lfo-curve';
-import { CUSTOM_SHAPE, LFO_SHAPE_OPTIONS, shapeOptionOf, shapePoints } from './lfo-shapes';
+import { CUSTOM_SHAPE, LFO_SHAPE_OPTIONS, PointsShape, shapeOptionOf, shapePoints } from './lfo-shapes';
 
 const OF_POINTS = LFO_SHAPE_OPTIONS.flatMap((option) => ('points' in option ? [option] : []));
+// the shapes the editor shows as points (S&H: none, its chart draws its steps)
+const AS_POINTS = LFO_SHAPES.filter((shape): shape is PointsShape => shape !== 'random');
 const at = (id: string) => OF_POINTS.find((option) => option.id === id)?.points ?? [];
 // the level of points at the share x of the cycle
 const level = (id: string, x: number) => lfoTable('sine', at(id))[Math.round(x * 2048)];
 
 describe('LFO shapes', () => {
-  it('has the shapes of an LFO, then the sidechain, the rhythms and the steps as points', () => {
+  it('has the shapes of an LFO but S&H (its own keys), then the sidechain, the rhythms and the steps as points', () => {
     expect([...new Set(LFO_SHAPE_OPTIONS.map(({ group }) => group))]).toEqual([
       'Basic',
       'Sidechain',
@@ -22,6 +24,7 @@ describe('LFO shapes', () => {
       'saw-down',
       'square',
     ]);
+    expect(LFO_SHAPE_OPTIONS.find(({ id, name }) => id === 'random' || name === 'S&H')).toBeUndefined();
     expect(new Set(LFO_SHAPE_OPTIONS.map(({ id }) => id)).size).toBe(LFO_SHAPE_OPTIONS.length);
   });
 
@@ -56,7 +59,7 @@ describe('LFO shapes', () => {
     expect(level('pump-hard', 0.275)).toBeLessThan(0.5);
   });
 
-  it.each(LFO_SHAPES.filter((shape) => shape !== 'sine'))('%s as points plays as the shape', (shape) => {
+  it.each(AS_POINTS.filter((shape) => shape !== 'sine'))('%s as points plays as the shape', (shape) => {
     expect(lfoTable('sine', shapePoints(shape))).toEqual(lfoTable(shape));
   });
 
@@ -69,7 +72,7 @@ describe('LFO shapes', () => {
     expect(table[1024]).toBe(1);
   });
 
-  it.each(LFO_SHAPES)('%s as points is Custom, a preset keeps them', (shape) => {
+  it.each(AS_POINTS)('%s as points is Custom, a preset keeps them', (shape) => {
     const points = shapePoints(shape);
     expect(shapeOptionOf({ shape, points: [...points] })).toBe(CUSTOM_SHAPE);
     expect(normalizePreset({ lfo: { l1: { points: [...points] } } }).lfo.l1.points).toEqual(points);

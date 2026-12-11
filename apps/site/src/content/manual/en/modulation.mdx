@@ -178,6 +178,18 @@ The select under the chart has ready shapes in four groups:
 - **Rhythm**: Gate ×4, Gate ×8, Gate ×16, Offbeat, Dotted 3-3-2, Trance A, Trance B, Stutter, Pluck ×4.
 - **Steps**: Up ×4, Down ×4, Up-down, Random ×8.
 
+The two keys left of the select choose between **LFO**, which plays a shape, and **S&H** (sample and hold), which
+jumps to a new random level at the start of every cycle and holds it until the next one. Every note has levels of its
+own: the notes of a chord move apart. With **Legato**, a note played over held ones goes on with the levels of the
+first of them. In **Retrig** and in **Env** the jumps start with the note, a new level every cycle; in **Free** the
+jumps of all notes fall together, on the cycle of the LFO. For one random level a note, choose **Retrig** and turn
+**Rate** all the way left (32 s). **Smooth** turns the jumps into glides: on S&H it shows the share of the cycle a
+glide takes, up to 100 %, where the LFO is always on its way to the next level. During **Delay** S&H stays at 0. S&H
+has no shape and no points to edit: its chart shows the levels it played, the newest at the right edge, moving left a
+cycle at a time as notes play: those of about the last 8 seconds, at least 4 and at most 32, so a slow **Rate** shows
+fewer and wider steps; between notes they stay. Before the first note it shows an example. Press **LFO** to get back
+the shape the LFO had before.
+
 ### How do I draw my own LFO shape?
 
 Every shape is a line through points, and you can edit any of them; the select then says *Custom*.
@@ -205,7 +217,7 @@ Every shape is a line through points, and you can edit any of them; the select t
 | Rate | 10 ms to 32 s | 0.5 s | How long one cycle takes (shown as a time; 0.5 s is 2 Hz). Right is faster. |
 | Delay | 0 to 32 s | 0 | How long the LFO waits after the note starts, at the level of its first point |
 | Rise | 0 to 32 s | 0 | How long it takes to fade in from that level to the full shape |
-| Smooth | 0 to 0.5 s | 0 | Rounds off the steps of the shape |
+| Smooth | 0 to 0.5 s | 0 | Rounds off the steps of the shape; on S&H the share of the cycle a jump glides over (0 to 100 %) |
 | Phase | 0° to 360° | 0° | Where in the shape it starts |
 
 ### Tempo sync and MIDI Clock

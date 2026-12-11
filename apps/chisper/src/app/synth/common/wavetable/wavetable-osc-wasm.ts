@@ -568,6 +568,7 @@ const writeVoiceOptions = (
   command[at++] = options.start;
   command[at++] = options.envStart;
   command[at++] = options.phrase;
+  command[at++] = options.seed ?? 0;
   for (let index = 0; index < 2; index++)
     at = writeOsc(scope, command, at, options.osc[index] ?? null, random);
   at = writeNoise(scope, command, at, options.noise ?? null, random);

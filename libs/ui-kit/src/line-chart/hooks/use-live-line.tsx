@@ -1,5 +1,6 @@
 import React from 'react';
 import { styled } from 'styled-components';
+import hexToRgba from 'hex-to-rgba';
 import { useCanvas } from '../../common/hooks/use-canvas';
 import { IDENTITY } from '../services/path';
 import { useLineChartContext } from './use-line-chart-context';
@@ -46,7 +47,11 @@ export const tracePath = (
 
 // strokes the path with the miter of an svg stroke: a spike of a wave ends as it did on the path (a canvas's goes
 // 10 widths out)
-export const strokePath = (context: CanvasRenderingContext2D, stroke: string, width: number) => {
+export const strokePath = (
+  context: CanvasRenderingContext2D,
+  stroke: string | CanvasGradient,
+  width: number
+) => {
   context.lineWidth = width;
   context.miterLimit = SVG_MITER_LIMIT;
   context.strokeStyle = stroke;
@@ -60,6 +65,9 @@ export interface LiveLineStyle {
   // area down to y0; at fillOpacity
   fill?: 'closed' | 'area';
   fillOpacity?: number;
+  // the share of the width of the chart from its left over which the line and its fill come in from transparent (a
+  // hex stroke): what is older on a chart of a history
+  fadeIn?: number;
 }
 
 // a coordinate to 0.1 px, as sharp as a line is drawn (a step of a knob often moves no point that much: nothing is
@@ -71,8 +79,12 @@ const toPx = (value: number) => {
 
 // a line of a chart on its canvas (useLiveCanvas): `draw` maps `count` points (xs, ys) by the scales x and y and
 // draws them, only when a point moved by 0.1 px (or the canvas was cleared by a new size)
-export const useLiveLine = ({ stroke, width, fill, fillOpacity = 1 }: LiveLineStyle, testId?: string) => {
+export const useLiveLine = (
+  { stroke, width, fill, fillOpacity = 1, fadeIn = 0 }: LiveLineStyle,
+  testId?: string
+) => {
   const [element, begin] = useLiveCanvas(testId);
+  const { scaleX } = useLineChartContext();
   // the points drawn, the bottom of their area and the canvas they were drawn on
   const drawn = React.useMemo(
     () => ({
@@ -105,6 +117,13 @@ export const useLiveLine = ({ stroke, width, fill, fillOpacity = 1 }: LiveLineSt
       drawn.begin = begin;
       const context = begin();
       if (!context || count === 0) return;
+      let paint: string | CanvasGradient = stroke;
+      if (fadeIn > 0) {
+        const [left, right] = scaleX.range();
+        paint = context.createLinearGradient(left, 0, left + (right - left) * fadeIn, 0);
+        paint.addColorStop(0, hexToRgba(stroke, 0));
+        paint.addColorStop(1, stroke);
+      }
       tracePath(context, count, drawn.xs, drawn.ys);
       if (fill) {
         if (fill === 'area') {
@@ -113,15 +132,15 @@ export const useLiveLine = ({ stroke, width, fill, fillOpacity = 1 }: LiveLineSt
           context.closePath();
         }
         context.globalAlpha = fillOpacity;
-        context.fillStyle = stroke;
+        context.fillStyle = paint;
         context.fill();
         context.globalAlpha = 1;
         // the line over its fill, not along the edges of the area
         if (fill === 'area') tracePath(context, count, drawn.xs, drawn.ys);
       }
-      strokePath(context, stroke, width);
+      strokePath(context, paint, width);
     },
-    [drawn, begin, stroke, width, fill, fillOpacity]
+    [drawn, begin, stroke, width, fill, fillOpacity, fadeIn, scaleX]
   );
   return [element, draw] as const;
 };

@@ -152,7 +152,10 @@ export const loadDsp = async (source = root, name) => {
       return [facade, [create, ...present].join(', ')];
     }),
     ...(instantiate ? [[WASM_CORE, 'instantiateCore']] : []),
-    ...(fs.existsSync(path.join(app, `${LFO_CURVE}.ts`)) ? [[LFO_CURVE, 'lfoTable']] : []),
+    // (the seed of the LFOs of a note: a tree before S&H has none)
+    ...(fs.existsSync(path.join(app, `${LFO_CURVE}.ts`))
+      ? [[LFO_CURVE, ['lfoTable', ...(exports(LFO_CURVE, 'noteSeed') ? ['noteSeed'] : [])].join(', ')]]
+      : []),
     ...(fs.existsSync(path.join(app, `${NOISE_LEVELS}.ts`)) ? [[NOISE_LEVELS, 'buildNoiseLevels']] : []),
     ...(fs.existsSync(path.join(app, `${SUB_SHAPES}.ts`)) ? [[SUB_SHAPES, 'subShapeFrame']] : []),
     // (the types of the filter of a voice: a tree before them has none)
@@ -195,7 +198,8 @@ const TABLE_256 = { frames: 256, harmonics: [1], lengths: [8], offsets: [0], len
 const CHUNK = new Float32Array(262144);
 
 // the LFOs of a shared or a node: sines of `period` seconds, retrig, at once with their tables (the lfoTable of the
-// app of `dsp`); `change` other knobs of each (`mode` 2: Env, its table ends at the end of the cycle)
+// app of `dsp`); `change` other knobs of each (`mode` 2: Env, its table ends at the end of the cycle; `random`: S&H,
+// its table of 0; a tree without it plays the sine)
 export const lfoStateOf = (dsp, period, change = {}) => ({
   at: 0,
   instantly: true,
@@ -207,7 +211,7 @@ export const lfoStateOf = (dsp, period, change = {}) => ({
     phase: 0,
     anchor: { time: 0, phase: 0, period },
     ...change,
-    table: dsp.lfoTable('sine', undefined, undefined, change.mode === 2),
+    table: dsp.lfoTable(change.random ? 'random' : 'sine', undefined, undefined, change.mode === 2),
   })),
 });
 
@@ -673,6 +677,15 @@ const createCases = (dsp) => {
             : []),
       };
       const still = { ...options, routes: [] };
+      // (`seeded`: each voice the seed of a note of its own, as the synth gives them: S&H its own stream, its own
+      // cutoff and design every span; a tree before the seeds has none)
+      const voiceOptions = notes.map((_, voice) =>
+        !routes(voice)
+          ? still
+          : moves?.seeded && dsp.noteSeed
+            ? { ...options, seed: dsp.noteSeed(voice + 1) }
+            : options
+      );
       return () => {
         if (block % ATTACK === 0) {
           voices?.free();
@@ -682,7 +695,7 @@ const createCases = (dsp) => {
             notes.map((params, voice) => ({
               kind: 'on',
               voice,
-              options: routes(voice) ? options : still,
+              options: voiceOptions[voice],
               params: Object.fromEntries(Object.entries(params).map(([k, [v]]) => [k, v])),
             }))
           );
@@ -725,6 +738,13 @@ const createCases = (dsp) => {
   // coefficients of the voices at rest. Against a tree without Env the LFO is Retrig all along: the shift is what
   // the held part saves
   const ENV_PASS = { envelopes: scopeOptions.envelopes, period: 0.05, lfo: { mode: 2 } };
+  // LFO 1 S&H of 100 ms on the cutoff (±1 octave), each voice of the chord on the stream of a note of its own (its own
+  // steps: a cutoff and a design of its own, none shared): a step a cycle, the blocks between them of one level (their
+  // points still worked out: S&H is never flat); smoothed, a cosine glide over all its cycle (Smooth at its top): each
+  // voice a design every span. Against a tree without S&H the LFO is the sine of the same period (the voices in phase:
+  // one design a span for all of them)
+  const SH = { envelopes: scopeOptions.envelopes, period: 0.1, lfo: { random: true }, seeded: true };
+  const SH_SMOOTH = { ...SH, lfo: { random: true, smooth: 0.5 } };
   const resFast = (type) => ({ type, cutoff: 1000, resonance: 12, gain: 0, drive: 0, variation: 0 });
   // LFO 1 of 100 Hz on the cutoff, ±1 octave: a line of about half an octave a span, over FINE (its saturating
   // sections worked out at every sample: the fine loops; a voice alone: `fine_line`)
@@ -1252,6 +1272,11 @@ const createCases = (dsp) => {
         'scope chord lfo cutoff, no filter': scopeChordLfoOf(false, true),
         'scope chord filter': scopeChordLfoOf(true, false),
         'scope chord lfo env cutoff': scopeChordLfoOf(true, true, undefined, ENV_PASS),
+        'scope chord lfo sh cutoff': scopeChordLfoOf(true, true, undefined, SH),
+        'scope chord lfo sh smooth cutoff': scopeChordLfoOf(true, true, undefined, SH_SMOOTH),
+        // (the LFO alone, no design of a filter: S&H against a sine of its period, what its runner costs)
+        'scope chord lfo sh cutoff, no filter': scopeChordLfoOf(false, true, undefined, SH),
+        'scope chord lfo sh smooth cutoff, no filter': scopeChordLfoOf(false, true, undefined, SH_SMOOTH),
         // the model types of the filter (a tree that has them): Low 12 next to the lowpass it replaces, Low 24, Ladder
         // 24 with Drive and FAT; at rest and under the LFO (their design every 32 samples). Low 12 at Res 60: its
         // resonance saturates, four voices in one loop at rest (`interleaves` of filter.rs)

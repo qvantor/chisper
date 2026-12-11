@@ -43,6 +43,7 @@ describe('midi targets', () => {
       'bend.up',
       'bend.down',
       'lfo4.shape',
+      'lfo4.sh',
       'lfo1.bpm',
       'macro1',
       'macro4',
@@ -184,6 +185,19 @@ describe('midi targets', () => {
     rate.set(steps?.[0] ?? -1);
     expect(lfos[0].$lfos.value.lfo1.div).toBe(steps?.[0]);
     expect(LFO_DEFAULTS.bpm).toBe(false);
+  });
+
+  it('switches an LFO to S&H and back to its shape; its shape not while it is S&H', () => {
+    const { target, lfos } = setup();
+    const sh = target<SwitchTarget>('lfo2.sh');
+    const shape = target<ChoiceTarget>('lfo2.shape');
+    shape.set(shape.options.indexOf('Square'));
+    expect([sh.name(), sh.get(), shape.enabled?.()]).toEqual(['LFO 2 S&H', false, true]);
+    sh.set(true);
+    expect(lfos[0].$lfos.value.lfo2.shape).toBe('random');
+    expect([sh.get(), shape.enabled?.(), shape.options.includes('S&H')]).toEqual([true, false, false]);
+    sh.set(false);
+    expect(lfos[0].$lfos.value.lfo2.shape).toBe('square');
   });
 
   it('sets a time of an envelope in BPM by its divisions', () => {

@@ -83,6 +83,62 @@
       0.0009578095050528646
     ]
   },
+  "S&H: LFO 1 on the cutoff smoothed, a free LFO 2 on the gain, started again (mono) on the next seed": {
+    "sha256": "ed6674e7f0477ff9fc0454cb8500cfc006e33d983a9dc76cfa9ccf1544714b29",
+    "at": 1,
+    "head": [
+      0.0000014286139276009635,
+      0.000013546385162044317,
+      0.000050532875320641324,
+      0.0001254202361451462,
+      0.0002505470474716276,
+      0.0004371337709017098,
+      0.000695437949616462,
+      0.0010345379123464227
+    ]
+  },
+  "S&H: LFO 1 on the cutoff smoothed, a free LFO 2 on the gain, started again (mono) on the next seed: the sum of one node": {
+    "sha256": "1e717edc7a02c4003e76c0318d45a90e4a530383afe7b04a2d1a0e8f12403a60",
+    "at": 1,
+    "head": [
+      0.0000014286139276009635,
+      0.000013546385162044317,
+      0.000050532875320641324,
+      0.0001254202361451462,
+      0.0002505470474716276,
+      0.0004371337709017098,
+      0.000695437949616462,
+      0.0010345379123464227
+    ]
+  },
+  "S&H: a free LFO 1 on a chord that starts late, one of its voices started again (a steal), across a new Rate": {
+    "sha256": "8caa5aa0d5894599e4c78a97fe27d5899829b277f6f3e11e785cc25d626961eb",
+    "at": 56,
+    "head": [
+      -2.994938433157265e-17,
+      0.1329251080751419,
+      0.10215853154659271,
+      0.11689288169145584,
+      0.10644487291574478,
+      0.1109083965420723,
+      0.10706153512001038,
+      0.10681626945734024
+    ]
+  },
+  "S&H: a free LFO 1 on a chord that starts late, one of its voices started again (a steal), across a new Rate: the sum of one node": {
+    "sha256": "6b90da96642239c951149409213d0cb586eb52fd7e65badcfcf156e35801deda",
+    "at": 3000,
+    "head": [
+      -3.2804411450689227e-17,
+      0.13968820869922638,
+      0.13359276950359344,
+      0.19260913133621216,
+      0.24192193150520325,
+      0.3180304169654846,
+      0.39389899373054504,
+      0.47794267535209656
+    ]
+  },
   "VELO on the cutoff, the wave and the gain: one value for the note": {
     "sha256": "2c0d03d9532a6b82cfa6d7da98057a4c2ac1e00d0af11d474756ba81e21b8f0e",
     "at": 1,

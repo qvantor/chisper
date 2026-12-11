@@ -48,6 +48,7 @@ import {
   nextAnchor,
   phaseAt,
   RETRIG,
+  turnsAt,
 } from '../lfo/lfo-curve';
 import { LFO_KNOBS, ModScale } from '../modulation/modulation-targets';
 import type { SoundCoreModule } from './synth-core';
@@ -227,7 +228,13 @@ const samePhase = (a: number, b: number) => {
 
 // the table of a shape: in env its last level is the one at its end (the level a pass holds)
 const tableOf = ({ shape, points, mode }: LfoParams) => lfoTable(shape, points, undefined, mode === 'env');
-// (points that aren't edited keep their array: a change of a knob compares no points)
+// S&H: its steps, not a table (points of its own are a shape of points)
+export const isSampleAndHold = ({ shape, points }: Pick<LfoParams, 'shape' | 'points'>) =>
+  shape === 'random' && !(points && points.length >= 2);
+// the shape S&H took the place of
+type KeptShape = Pick<LfoParams, 'shape' | 'points' | 'loop'>;
+// (points that aren't edited keep their array: a change of a knob compares no points; S&H comes and goes with its
+// table)
 const sameShape = (a: LfoParams, b: LfoParams) =>
   a.shape === b.shape &&
   (a.mode === 'env') === (b.mode === 'env') &&
@@ -244,16 +251,18 @@ const MODES: Record<LfoMode, number> = { retrig: RETRIG, free: FREE, env: ENV };
 // its own, the phase goes on); a free one with HOST is on the grid of the beats (its phase the share of its
 // division since beat 0: a new Rate may step it), in HZ it takes the position of the transport where it moves (a
 // MIDI Start). `globals` are the LFOs as they run on the main thread, `$ranges` the bounds of the routes to their
-// knobs in BPM. The tab of the section (`$selected`) is the state of the UI, not in the preset
+// knobs in BPM. The tab of the section (`$selected`) is the state of the UI, not in the preset, and so are the shapes
+// S&H took the place of (`kept`: its key LFO gives them back)
 export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport] }: Deps) =>
   rxModel(() => {
     const $lfos = new ObjectBS<Lfos>(lfosFrom({}));
     const $selected = new BehaviorSubject<LfoId>(LFOS[0]);
     const globals = Object.fromEntries(LFOS.map((id) => [id, createLfoGlobal()])) as Record<LfoId, LfoGlobal>;
     const $ranges = new BehaviorSubject<LfoRanges>(lfoRanges($lfos.value, transport.$tempo.value));
-    return { $lfos, $selected, globals, $ranges };
+    const kept: Partial<Record<LfoId, KeptShape>> = {};
+    return { $lfos, $selected, globals, $ranges, kept };
   })
-    .actions(({ $lfos, $selected }) => {
+    .actions(({ $lfos, $selected, kept }) => {
       // an edit of an LFO by the user (every action but select)
       const put = (id: LfoId, lfo: Lfos[LfoId]) => {
         featureUsed('lfo', id);
@@ -272,6 +281,25 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
           const { points: _, loop: __, ...lfo } = $lfos.value[id];
           const valid = pointsFrom(points);
           put(id, valid ? { ...lfo, points: valid, ...lfoLoop(valid, loop) } : lfo);
+        },
+        // S&H or a shape (the keys LFO and S&H): S&H keeps the shape it takes the place of (its points and their
+        // loopback point), which a shape again gives back (none kept, as a preset of S&H: the default shape)
+        setSampleAndHold: (id: LfoId, on: boolean) => {
+          const lfo = $lfos.value[id];
+          if (isSampleAndHold(lfo) === on) return;
+          const { shape, points, loop, ...rest } = lfo;
+          if (on) {
+            kept[id] = { shape, points, loop };
+            put(id, { ...rest, shape: 'random' });
+            return;
+          }
+          const before = kept[id] ?? { shape: LFO_DEFAULTS.shape };
+          delete kept[id];
+          put(id, {
+            ...rest,
+            shape: before.shape,
+            ...(before.points && { points: before.points, ...lfoLoop(before.points, before.loop) }),
+          });
         },
         setMode: (id: LfoId, mode: LfoMode) => update(id, { mode }),
         // BPM: each knob of a time takes the division nearest to its seconds at the tempo (Rate of its steps
@@ -320,19 +348,28 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
       let previous: Lfos | null = null;
       const tables = {} as Record<LfoId, Float32Array>;
       // the anchor of the clock of an LFO from `at` on at `period`: a free one with HOST in BPM on the grid of the
-      // beats of the division it plays (the newest one if it is there already), in HZ from the position of the
-      // transport when it moved (locate); else the newest one at the same period, or one where the phase goes on
+      // beats of the division it plays (the newest one if it is there already, its turns those of the transport too: a
+      // locate onto the same phase starts them again), in HZ from the position of the transport when it moved
+      // (locate), its turns the whole cycles of the transport; else the newest one at the same period, or one where the
+      // phase and the turns go on
       const anchorOf = (lfo: LfoParams, global: LfoGlobal, at: number, period: number, locate: boolean) => {
         const { anchors } = global;
         const newest = anchors[anchors.length - 1];
         if (lfo.mode === 'free' && lfo.host && (lfo.bpm || locate)) {
           const beat = transport.beatAt(at);
           const tempo = transport.tempoAt(at);
-          const phase = lfo.bpm
-            ? frac(beat / TEMPO_DIVISIONS[lfoDivision(lfo, tempo)].quarters)
-            : frac((beat * 60) / tempo / period);
-          if (newest.period === period && samePhase(phaseAt(anchors, at), phase)) return newest;
-          return { time: at, phase, period } as LfoAnchor;
+          const cycles = lfo.bpm
+            ? beat / TEMPO_DIVISIONS[lfoDivision(lfo, tempo)].quarters
+            : (beat * 60) / tempo / period;
+          const phase = frac(cycles);
+          const clock = phaseAt(anchors, at);
+          if (
+            newest.period === period &&
+            samePhase(clock, phase) &&
+            Math.round(turnsAt(anchors, at) + clock - cycles) === 0
+          )
+            return newest;
+          return { time: at, phase, period, turns: Math.floor(cycles) } as LfoAnchor;
         }
         return period === newest.period ? newest : nextAnchor(anchors, at, period);
       };
@@ -354,6 +391,7 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
             smooth: lfo.smooth,
             phase: lfo.phase,
             loopback: loopbackX(lfo.points, lfo.loop),
+            ...(isSampleAndHold(lfo) && { random: true }),
             anchor,
             ...(changed && { table: tables[id] }),
           };
@@ -391,7 +429,11 @@ export const lfos = ({ synthCore: [{ clock, wavetables }], transport: [transport
         // trip, dot, host, delayDiv, riseDiv }
         modelToSnap: ({ $lfos }) =>
           Object.fromEntries(LFOS.map((id) => [LFO_KEYS[id], $lfos.value[id]])) as Record<string, LfoParams>,
-        applySnap: (snap, { $lfos }) => $lfos.next(lfosFrom(snap)),
+        // (a preset forgets the shapes S&H took the place of)
+        applySnap: (snap, { $lfos, kept }) => {
+          LFOS.forEach((id) => delete kept[id]);
+          $lfos.next(lfosFrom(snap));
+        },
       })
     );
 

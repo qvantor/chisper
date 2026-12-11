@@ -16,12 +16,16 @@ import {
   LfoPoints,
   LfosState,
   lfoTable,
+  lfoStream,
   lfoTableFrom,
   LfoWire,
   nextAnchor,
+  nextSeed,
+  noteSeed,
   RETRIG,
 } from '../lfo/lfo-curve';
 import { createTestBiquad } from '../../../../test-utils/biquad';
+import { createNoteLfos } from '../../fx/effects/fx-modulation';
 import { withCurves } from '../../../../test-utils/envelopes';
 import { seeded, VOICE_DEFAULTS } from '../../../../test-utils/voice-dsp';
 import { wasmCore } from '../../../../test-utils/wasm';
@@ -222,8 +226,9 @@ interface RenderOptions {
   envelope?: EnvelopeParams;
   envStart?: number;
   envelopes?: EnvelopeParams[];
-  // its phrase (0 by default: a render has its own shared)
+  // its phrase (0 by default: a render has its own shared), the seed of its LFOs (0 by default)
   phrase?: number;
+  seed?: number;
   routes?: VoiceRoute[];
   filter?: VoiceFilterOptions | null;
   // its velocity (none: no VELO, the amp 1), its NOTE (none: 0)
@@ -251,6 +256,7 @@ const render = ({
   envStart = start,
   envelopes = [FLAT, FLAT],
   phrase = 0,
+  seed,
   routes = [],
   filter = null,
   velocity,
@@ -269,6 +275,7 @@ const render = ({
       envelopes: [envelope, ...envelopes],
       envStart,
       phrase,
+      ...(seed !== undefined && { seed }),
       routes,
       filter,
       ...(velocity && { velocity }),
@@ -2792,7 +2799,8 @@ describe('the wavetable voice', () => {
         true
       );
     // the levels of LFO `lfo` of a note from frame `start` at the points of its blocks, as the TS runs it: the states
-    // of `schedule` taken before their blocks, started again at the frames of `restarts`
+    // of `schedule` taken before their blocks, started again at the frames of `restarts` (its gate flipped) and of
+    // `kept` (held again at its value after a release: its seed kept)
     const runnerLevels = (
       schedule: Scheduled[],
       frames: number,
@@ -2800,23 +2808,35 @@ describe('the wavetable voice', () => {
         start = 0,
         lfo = 0,
         restarts = [] as number[],
+        kept = [] as number[],
         mods,
+        seed = 0,
       }: {
         start?: number;
         lfo?: number;
         restarts?: number[];
+        kept?: number[];
         mods?: (frame: number) => LfoMods | undefined;
+        seed?: number;
       } = {}
     ) => {
       const global = createLfoGlobal();
       const runner = createLfoRunner(RATE);
+      // (a voice takes the next seed at every start again)
+      let streamSeed = seed;
+      runner.seed(lfoStream(seed, lfo));
       runner.start(start);
       const levels = new Map<number, number>();
       for (let block = 0; block < frames; block += BLOCK) {
         schedule
           .filter(({ frame }) => frame === block)
           .forEach(({ state }) => global.set(state.at, state.lfos[lfo], state.instantly));
-        restarts.filter((f) => f >= block && f < block + BLOCK).forEach((f) => runner.retrigger(f));
+        for (const f of [...restarts, ...kept]
+          .filter((frame) => frame >= block && frame < block + BLOCK)
+          .sort((a, b) => a - b)) {
+          if (!kept.includes(f)) streamSeed = nextSeed(streamSeed);
+          runner.retrigger(f, lfoStream(streamSeed, lfo));
+        }
         const a = Math.max(0, start - block);
         if (a >= BLOCK) continue;
         for (let p = a; ; p = Math.min(p + 32, BLOCK - 1)) {
@@ -2854,10 +2874,10 @@ describe('the wavetable voice', () => {
     const gainAgainstRunner = (
       schedule: Scheduled[],
       frames: number,
-      options: Partial<RenderOptions> & { lfo?: number; restarts?: number[] } = {}
+      options: Partial<RenderOptions> & { lfo?: number; restarts?: number[]; kept?: number[] } = {}
     ) => {
       const { store } = core.storeWith({ a: [saw] });
-      const { lfo = 0, restarts, start = 0, ...rest } = options;
+      const { lfo = 0, restarts, kept, start = 0, ...rest } = options;
       const shared = core.createVoiceShared();
       const routed = render({
         store,
@@ -2870,7 +2890,10 @@ describe('the wavetable voice', () => {
         ...rest,
         params: { frequency: 220, gain1: 0, ...rest.params },
       });
-      const gain = between(runnerLevels(schedule, frames, { start, lfo, restarts }), frames);
+      const gain = between(
+        runnerLevels(schedule, frames, { start, lfo, restarts, kept, seed: rest.seed }),
+        frames
+      );
       const direct = render({
         store,
         frames,
@@ -3080,6 +3103,209 @@ describe('the wavetable voice', () => {
       for (let i = 0; i < 2400; i++) expect(gain[i]).toBe(1);
       expect(gain[3008]).toBeCloseTo(frac(3008 / RATE / 0.1 + 0.05), 4);
       for (let i = 4544; i < frames; i++) expect(gain[i]).toBe(1);
+    });
+
+    describe('S&H', () => {
+      const sh = (change: Partial<LfoWire> = {}): Partial<LfoWire> => ({
+        random: true,
+        table: lfoTable('random'),
+        anchor: { time: 0, phase: 0, period: 0.05 },
+        ...change,
+      });
+      const seed = noteSeed(7);
+
+      it('steps on the stream of the seed of its note, as the TS: retrig from the note on, Smooth, Delay and Rise', () => {
+        [
+          sh(),
+          sh({ smooth: 0.5 * 0.6 ** 4 }),
+          sh({ delay: 0.02, rise: 0.05, smooth: 0.5 }),
+          sh({ mode: ENV, phase: 0.3, smooth: 0.01 }),
+        ].forEach((lfo) => {
+          const { routed, direct, gain } = gainAgainstRunner([first([lfo])], 16384, { start: 1000, seed });
+          expectClose(routed.left, direct.left);
+          expectClose(routed.right, direct.right);
+          // a level a cycle (2400 frames)
+          const levels = new Set([1500, 3900, 6300, 8700].map((i) => gain[i + (lfo.delay ?? 0) * RATE]));
+          expect(levels.size).toBe(4);
+        });
+        const { gain } = gainAgainstRunner([first([sh()])], 8192, { start: 1000, seed });
+        // its table is 0 at the note on, its first step there
+        expect(gain[1000]).toBeGreaterThan(0);
+      });
+
+      it('free: on the clock; starts again: retrig on the next seed, free on its steps (mono)', () => {
+        const gate = {
+          frequency: 220,
+          gain1: 0,
+          gate: (frame: number) => (frame < 6000 ? 1 : HELD_AGAIN_GATE),
+        };
+        [sh({ mode: FREE, anchor: { time: 0, phase: 0.3, period: 0.05 } }), sh({ smooth: 0.1 })].forEach(
+          (lfo) => {
+            const { routed, direct } = gainAgainstRunner([first([lfo])], 16384, {
+              start: 300,
+              seed,
+              params: gate,
+              restarts: [6000],
+            });
+            expectClose(routed.left, direct.left);
+          }
+        );
+      });
+
+      it('released, then held again at the same gate (the hold that cancels its release came late): retrig from there on the seed it has, as the fx follow it', () => {
+        const [release, again] = [4000, 6000];
+        // (a release of a second: it sounds on meanwhile)
+        const envelope: EnvelopeParams = { attack: 0, hold: 0, decay: 0, sustain: 1, release: 1 };
+        const gate = (frame: number) => (frame >= release && frame < again ? RELEASE_GATE : 1);
+        [sh({ smooth: 0.1 }), sh({ mode: FREE, anchor: { time: 0, phase: 0.3, period: 0.05 } })].forEach(
+          (lfo) => {
+            const { routed, direct, gain } = gainAgainstRunner([first([lfo])], 16384, {
+              start: 300,
+              seed,
+              envelope,
+              params: { frequency: 220, gain1: 0, gate },
+              kept: [again],
+            });
+            expectClose(routed.left, direct.left);
+            // the fx: the note, then the same note started again there on the same seed (the main thread flipped no gate)
+            const fx = createNoteLfos(RATE);
+            fx.setLfos(first([lfo]).state);
+            const note = { envelopes: [], release: null, origin: seed, seed };
+            fx.follow({ ...note, start: sec(300) });
+            fx.follow({ ...note, start: sec(again), from: [1, 0, 0] });
+            for (let block = again + 16; block < 16384; block += BLOCK)
+              for (const p of [0, 32, 64, 96, 127])
+                expect(Math.fround(fx.level(0, block + p))).toBe(gain[block + p]);
+          }
+        );
+      });
+
+      it('started again at its start (two notes in a block into mono): retrig on the next seed, free on the one it started with, as the fx follow it', () => {
+        const start = 300;
+        [sh({ mode: FREE, anchor: { time: 0, phase: 0.3, period: 0.05 } }), sh()].forEach((lfo) => {
+          const { routed, direct, gain } = gainAgainstRunner([first([lfo])], 8192, {
+            start,
+            seed,
+            params: { frequency: 220, gain1: 0, gate: () => HELD_AGAIN_GATE },
+            restarts: [start],
+          });
+          expectClose(routed.left, direct.left);
+          // the fx: the note, then the note that started its voice again there
+          const fx = createNoteLfos(RATE);
+          fx.setLfos(first([lfo]).state);
+          const note = { envelopes: [], start: sec(start), release: null, origin: seed };
+          fx.follow({ ...note, seed });
+          fx.follow({ ...note, from: [0, 0, 0], seed: nextSeed(seed) });
+          // (points of the voice within steps)
+          [1580, 3980, 6380].forEach((frame) => expect(Math.fround(fx.level(0, frame))).toBe(gain[frame]));
+        });
+      });
+
+      it('stolen after its start (a key of another voice): the fx that take it there play its steps, free on the turns of the clock across a new Rate, retrig on the next seed', () => {
+        const restart = 6000;
+        const anchor = { time: 0, phase: 0.3, period: 0.05 };
+        // a new Rate at 0.07 s (the anchor the main thread sends: the phase there, the turns of the clock)
+        const rated = nextAnchor([anchor], 0.07, 0.03);
+        [
+          { mode: FREE, phase: 0.3, smooth: 0.1 },
+          { mode: FREE, delay: 0.01, rise: 0.02, smooth: 0.5 },
+          { smooth: 0.1, rise: 0.02 },
+        ].forEach((knobs) => {
+          const schedule = [
+            first([sh({ ...knobs, anchor })]),
+            at(3328, [sh({ ...knobs, anchor: rated })], 0.07),
+          ];
+          const { routed, direct, gain } = gainAgainstRunner(schedule, 16384, {
+            start: 300,
+            seed,
+            params: {
+              frequency: 220,
+              gain1: 0,
+              gate: (frame: number) => (frame < restart ? 1 : HELD_AGAIN_GATE),
+            },
+            restarts: [restart],
+          });
+          expectClose(routed.left, direct.left);
+          // the fx: the note that stole it, from there (they never saw its note)
+          const fx = createNoteLfos(RATE);
+          schedule.forEach(({ state }) => fx.setLfos(state));
+          fx.follow({
+            envelopes: [],
+            start: sec(restart),
+            release: null,
+            from: [0, 0, 0],
+            seed: nextSeed(seed),
+            origin: seed,
+          });
+          // at the points of the voice from the start again on
+          for (let block = 6016; block < 16384; block += BLOCK)
+            for (const p of [0, 32, 64, 96, 127])
+              expect(Math.fround(fx.level(0, block + p))).toBe(gain[block + p]);
+        });
+      });
+
+      it('crossfades in from another shape and out in 10 ms, as the TS (the lag of the other one too)', () => {
+        const anchor = { time: 0, phase: 0, period: 0.05 };
+        [0, 0.05].forEach((smooth) => {
+          const schedule = [
+            first([{ anchor, smooth }]),
+            at(4096, [sh({ anchor, smooth })], sec(4200)),
+            at(12288, [{ anchor, smooth, table: lfoTable('triangle') }], sec(12300)),
+          ];
+          const { routed, direct } = gainAgainstRunner(schedule, 16384, { seed });
+          expectClose(routed.left, direct.left);
+        });
+      });
+
+      it('Phase turned back and forth across 0: its steps on, never back (unwrapped), as the TS', () => {
+        const anchor = { time: 0, phase: 0, period: 0.05 };
+        const schedule = [
+          first([sh({ anchor, phase: 0.9 })]),
+          ...[2048, 4096, 6144, 8192, 10240].map((frame, i) =>
+            at(frame, [sh({ anchor, phase: i % 2 === 0 ? 0.1 : 0.9 })], sec(frame + 100))
+          ),
+        ];
+        const { routed, direct } = gainAgainstRunner(schedule, 12288, { seed });
+        expectClose(routed.left, direct.left);
+        expectClose(routed.right, direct.right);
+      });
+
+      it('from Env on a held note into S&H and back: the end of its pass held through the crossfades, as the TS', () => {
+        const anchor = { time: 0, phase: 0, period: 0.05 };
+        const env = { mode: ENV, anchor, table: lfoTable('saw-up', undefined, undefined, true) };
+        // its pass over at 0.05 s; S&H (Env) at 0.21 s, Env again at 0.41 s (no step of S&H within the crossfades)
+        const schedule = [first([env]), at(9984, [sh({ mode: ENV, anchor })], 0.21), at(19584, [env], 0.41)];
+        const { routed, direct, gain } = gainAgainstRunner(schedule, 24576, { seed });
+        expectClose(routed.left, direct.left);
+        expectClose(routed.right, direct.right);
+        const end = gain[0.1 * RATE];
+        expect(end).toBeGreaterThan(0.9);
+        // a step of the crossfade a point: 32 samples of its 480, over the 32 samples between two points
+        [0.21, 0.41].forEach((t) => {
+          expect(maxStep(gain, t * RATE, (t + 0.011) * RATE)).toBeLessThanOrEqual(1 / 480 + 1e-6);
+        });
+        expect(gain[0.2 * RATE]).toBe(end);
+        expect(gain[0.45 * RATE]).toBe(end);
+      });
+
+      it('two voices of other seeds step through other levels', () => {
+        const { store } = core.storeWith({ a: [saw] });
+        const voice = (of: number) => {
+          const shared = core.createVoiceShared();
+          shared.setLfos(first([sh()]).state);
+          return render({
+            store,
+            shared,
+            frames: 8192,
+            seed: of,
+            routes: [lfoRoute('gain1')],
+            params: { frequency: 220, gain1: 0 },
+          }).left;
+        };
+        const [a, b] = [voice(noteSeed(1)), voice(noteSeed(2))];
+        expect(a.some((value, i) => value !== b[i])).toBe(true);
+        expect(voice(noteSeed(1))).toEqual(a);
+      });
     });
 
     it('starts again with the envelopes (mono): retrig from 0, the Delay again', () => {

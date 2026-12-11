@@ -41,6 +41,7 @@ export const createRenderCore = ({
     clock: time.clock,
     chain,
     wavetables,
+    seed: options.seed,
     time,
     engine,
     destroy: () => {

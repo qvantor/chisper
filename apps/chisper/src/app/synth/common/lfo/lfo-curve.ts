@@ -17,7 +17,15 @@ import { curveShape } from '../envelope/envelope-curve';
 // again; its Phase a place on the pass, not on a circle (a new one glides there in a line, a route moves it within
 // 0..1: movedPhase). A note switched into Env from another mode reads its pass from its Delay as if it had played it
 // all along (over: its end at once); the whole cycles between two points far apart are counted at the period of each
-// anchor between them. Times in seconds of the context, the frames of the voices at their rate
+// anchor between them. S&H (the shape `random`, the laws of the reference: lfo-sh.spec): no table but a level a cycle,
+// each a hash of the stream of the note (`lfoStream` of its seed, the main thread's) and of the number of the step
+// (`stepValue`: the same bits everywhere, none drawn: the voice, the chain and the marks give the same), Smooth a
+// glide to it of the raised cosine over a share of the cycle (the share of its travel), its table the left point (0)
+// of Delay and Rise. Retrig counts its steps from the end of the Delay (Env plays as Retrig: a shape of Env crossfades
+// with it on its pass, held as it was), on the clock (free, without a note) the whole cycles of the clock (`turns` of
+// its anchor: a voice, the chain and the marks the same step whenever each began; free a retrigger leaves its steps and
+// its stream as they go); its Phase unwrapped (across 0 its steps go on). Times in seconds of the context, the frames
+// of the voices at their rate
 
 export const LFO_TABLE_SIZE = 2048;
 // seconds: a new Phase glides there by the shortest arc (of Env in a line), a new shape crossfades in
@@ -38,18 +46,24 @@ const MAX_STEPS = 512;
 export const RETRIG = 0;
 export const FREE = 1;
 export const ENV = 2;
+// S&H: what its steps are counted on (none yet, the cycle from tD, on the clock its turns)
+const NO_STEPS = 0;
+const CYCLE = 1;
+const TURNS = 2;
 // the loopback point of Env (a share of the cycle) when there is none
 export const NO_LOOPBACK = 1;
 
-export type LfoShapeName = 'sine' | 'triangle' | 'saw-up' | 'saw-down' | 'square';
+export type LfoShapeName = 'sine' | 'triangle' | 'saw-up' | 'saw-down' | 'square' | 'random';
 // x (share of the cycle, from 0 up), y (level 0..1), k (the curve of the segment to the next point: curveShape)
 export type LfoPoints = readonly (readonly [number, number, number])[];
 
-// at `time` (seconds) the cycle is at `phase` (0..1) and lasts `period` seconds from there on
+// at `time` (seconds) the cycle is at `phase` (0..1) and lasts `period` seconds from there on; the whole cycles of the
+// clock before it (none: 0; S&H without a note counts its steps by them)
 export interface LfoAnchor {
   time: number;
   phase: number;
   period: number;
+  turns?: number;
 }
 
 // an LFO as the main thread sends it to the engine node: its knobs, the newest anchor of its
@@ -63,6 +77,8 @@ export interface LfoWire {
   phase: number;
   // Env: the share of the cycle its pass goes back to at the end (absent or NO_LOOPBACK: none, it holds)
   loopback?: number;
+  // S&H: its levels are steps of the stream of a note, its table (all 0, sent with it) the left point
+  random?: boolean;
   anchor: LfoAnchor;
   table?: Float32Array;
 }
@@ -76,7 +92,8 @@ export interface LfosState {
 }
 
 // the values of an LFO in the buffers of both halves of the core (LFO_STATE of chain-params.ts, STATE of lfo.rs): its
-// knobs, its anchor, whether a new table comes with it, the loopback point of Env
+// knobs, its anchor, whether a new table comes with it, the loopback point of Env, whether it is S&H, the turns of the
+// anchor
 export const lfoStateValues = ({
   mode,
   delay,
@@ -84,6 +101,7 @@ export const lfoStateValues = ({
   smooth,
   phase,
   loopback = NO_LOOPBACK,
+  random = false,
   anchor,
   table,
 }: LfoWire) => [
@@ -97,7 +115,62 @@ export const lfoStateValues = ({
   anchor.period,
   table ? 1 : 0,
   loopback,
+  random ? 1 : 0,
+  anchor.turns ?? 0,
 ];
+
+// S&H: the seconds of Smooth at its top (LFO_SMOOTH_MAX of the schema, which a worklet doesn't import): the share of
+// the cycle its glide takes is the share of the travel of the knob (pow: smooth = top · share⁴)
+export const LFO_SMOOTH_TOP = 0.5;
+// the stream of the LFOs of no note (the fx and the marks without one)
+export const NOTELESS_SEED = 0x2545f491;
+const GOLDEN = 0x9e3779b9;
+// (another odd constant: the stream of LFO 1 is not the next seed)
+const STREAMS = 0x85ebca6b;
+const STEP_LEVELS = 16777216;
+
+// a hash of 32 bits (lowbias32: each bit of the input flips half of the output), in the u32 of the core (mix_bits of
+// lfo.rs)
+export const mixBits = (value: number) => {
+  let x = value;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x7feb352d);
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x846ca68b);
+  x ^= x >>> 16;
+  return x >>> 0;
+};
+
+// the seed of the LFOs of the n-th note of a synth (its numbers from 1) of the seed of a render (`seed`: none, 0, the
+// same notes alike on every page; mixBits(0) is 0), of a note that starts its LFOs again after `seed`, and the stream
+// of LFO `lfo` (0..3) of a seed
+export const noteSeed = (n: number, seed = 0) => mixBits((Math.imul(n, GOLDEN) ^ mixBits(seed >>> 0)) >>> 0);
+export const nextSeed = (seed: number) => mixBits((seed + GOLDEN) >>> 0);
+export const lfoStream = (seed: number, lfo: number) => mixBits((seed + Math.imul(STREAMS, lfo + 1)) >>> 0);
+
+// S&H: a step of a runner: its levels from and to, the share of the cycle of its glide, its number k and its stream
+// (what a history of the steps tells one from another by)
+export interface LfoStep {
+  from: number;
+  to: number;
+  share: number;
+  k: number;
+  stream: number;
+}
+
+// S&H: the step of a runner before the end of its Delay (its level 0; k NaN: no step)
+export const NO_STEP: LfoStep = Object.freeze({ from: 0, to: 0, share: 0, k: NaN, stream: 0 });
+
+// S&H: the level of step k (a whole number, any sign, as ToInt32 takes it) of a stream: 24 bits of its hash, within
+// 0..1 (exact in f32)
+export const stepValue = (stream: number, k: number) => (mixBits(stream ^ mixBits(k)) >>> 8) / STEP_LEVELS;
+
+// S&H: the share of the cycle the glide of Smooth takes (`smooth` its seconds: the share of its travel)
+export const stepShare = (smooth: number) => Math.min(1, Math.sqrt(Math.sqrt(smooth / LFO_SMOOTH_TOP)));
+
+// S&H: the level at the share x of a step from `from` to `to`: the raised cosine over `share` of it, then `to`
+export const stepLevel = (from: number, to: number, x: number, share: number) =>
+  x < share ? from + (to - from) * ((1 - Math.cos((Math.PI * x) / share)) / 2) : to;
 
 // the LFOs as a state leaves them after `before` (null: none yet): the table of each kept from the states before
 // (a node made later takes them all at once)
@@ -152,9 +225,18 @@ export const frac = (x: number) => x - Math.floor(x);
 // within 0..1 (not a number: 0)
 const clamp = (value: number) => (value > 1 ? 1 : value >= 0 ? value : 0);
 
-// the Phase a route moved to (`value`: the knob and the sum of the routes): around the cycle, or (`onPass`: Env) a
-// place on the pass within 0..1, past its end the pass over (moved_phase of lfo.rs)
-export const movedPhase = (onPass: boolean, value: number) => (onPass ? clamp(value) : frac(value));
+// how a route moves the Phase of an LFO (phaseLaw of a global): around the cycle; a place on the pass of Env (within
+// 0..1); as it goes, not wrapped (S&H while it has a share: its steps go on across 0, every runner the same step at the
+// same sources, whatever points it saw)
+export const AROUND = 0;
+export const ON_PASS = 1;
+export const UNWRAPPED = 2;
+export type PhaseLaw = typeof AROUND | typeof ON_PASS | typeof UNWRAPPED;
+
+// the Phase a route moved to (`value`: the knob and the sum of the routes) by a law: around the cycle, a place on the
+// pass within 0..1 (ON_PASS: Env), past its end the pass over, or as it is (UNWRAPPED: S&H) (moved_phase of lfo.rs)
+export const movedPhase = (law: PhaseLaw, value: number) =>
+  law === UNWRAPPED ? value : law !== ON_PASS ? frac(value) : clamp(value);
 
 // a level of `table` at the share x of the cycle (0..1), linear between its points
 export const tableLevel = (table: Float32Array, x: number) => {
@@ -165,6 +247,8 @@ export const tableLevel = (table: Float32Array, x: number) => {
 };
 
 const shapeLevel = (shape: LfoShapeName, x: number) => {
+  // (S&H: its steps are not of the table, the table is its left point)
+  if (shape === 'random') return 0;
   if (shape === 'triangle') return 1 - Math.abs(1 - 2 * x);
   if (shape === 'saw-up') return x;
   if (shape === 'saw-down') return 1 - x;
@@ -268,13 +352,20 @@ export const phaseAt = (anchors: readonly LfoAnchor[], t: number) => {
   return frac(phase + (t - time) / period);
 };
 
+// the whole cycles of the clock at t: the turns of its anchor and those since (turns of lfo.rs)
+export const turnsAt = (anchors: readonly LfoAnchor[], t: number) => {
+  const { time, phase, period, turns = 0 } = anchorAt(anchors, t);
+  return turns + Math.floor(phase + (t - time) / period);
+};
+
 export const periodAt = (anchors: readonly LfoAnchor[], t: number) => anchorAt(anchors, t).period;
 
-// a new period from t on: the anchor that keeps the phase there (no step)
+// a new period from t on: the anchor that keeps the phase there (no step) and the turns
 export const nextAnchor = (anchors: readonly LfoAnchor[], t: number, period: number): LfoAnchor => ({
   time: t,
   phase: phaseAt(anchors, t),
   period,
+  turns: turnsAt(anchors, t),
 });
 
 // the loopback point of a state: within 0..1, not a number or 1 and over: none (loopback_of of the core)
@@ -283,12 +374,17 @@ const loopbackOf = (value: number) => (value >= 0 && value < 1 ? value : value <
 // the anchors a clock keeps (the newest may be in the future)
 export const LFO_ANCHORS = 4;
 // the clock before any anchor: from 0 at the default period
-export const FIRST_ANCHOR: LfoAnchor = { time: 0, phase: 0, period: 0.5 };
+export const FIRST_ANCHOR: LfoAnchor = { time: 0, phase: 0, period: 0.5, turns: 0 };
 
 // the knobs of an LFO from `at` on: Phase glides from `from` to `to` by the shortest arc in LFO_GLIDE (Env in a
-// line: across 0 the arc went through the end of its pass and ended it)
+// line: across 0 the arc went through the end of its pass and ended it; S&H too while it has a share: its knob never
+// wraps, its steps are the knob's)
 interface Knobs {
+  // (S&H plays Env as Retrig: its steps from tD, its Phase around the cycle; a shape of Env it crossfades with on its
+  // pass)
   mode: number;
+  // S&H
+  random: boolean;
   delay: number;
   rise: number;
   smooth: number;
@@ -305,13 +401,19 @@ const knobsPhase = ({ from, to, arc, at }: Knobs, t: number) => {
   return frac(from + arc * ((t - at) / LFO_GLIDE));
 };
 
+// its Phase is a place on the pass of Env (a route moves it within 0..1: movedPhase), not around the cycle (on_pass of
+// lfo.rs)
+export const onPass = ({ mode, random }: Pick<Knobs, 'mode' | 'random'>) => mode === ENV && !random;
+
 const sineTable = () => lfoTable('sine');
 
 // a shape of an LFO crossfaded in: from `at` on, `previous` (the shape it played at `at`) goes into `table` in
-// LFO_GLIDE
+// LFO_GLIDE; the share of S&H in each (1: S&H, between them a mix)
 interface Fade {
   previous: Float32Array;
   table: Float32Array;
+  previousRandom: number;
+  random: number;
   at: number;
 }
 
@@ -327,6 +429,7 @@ export const createLfoGlobal = () => {
   const anchors: LfoAnchor[] = [FIRST_ANCHOR];
   let current: Knobs = {
     mode: RETRIG,
+    random: false,
     delay: 0,
     rise: 0,
     smooth: 0,
@@ -338,10 +441,13 @@ export const createLfoGlobal = () => {
   };
   let next: Knobs | null = null;
   const sine = sineTable();
-  let fade: Fade = { previous: sine, table: sine, at: -Infinity };
+  let fade: Fade = { previous: sine, table: sine, previousRandom: 0, random: 0, at: -Infinity };
   let pending: Fade | null = null;
   const buffers = [new Float32Array(LFO_TABLE_SIZE + 1), new Float32Array(LFO_TABLE_SIZE + 1)];
   let flat = false;
+  // the time from which on S&H has no share (Infinity: the newest shape is S&H; -Infinity: none ever): its steps are
+  // worked out only before it
+  let randomUntil = -Infinity;
 
   const knobs = (t: number) => (next && t >= next.at ? next : current);
   // the crossfade playing at t
@@ -352,6 +458,13 @@ export const createLfoGlobal = () => {
     if (w === 1) return tableLevel(playing.table, x);
     const a = tableLevel(playing.previous, x);
     return a + (tableLevel(playing.table, x) - a) * w;
+  };
+  // the share of S&H at t
+  const random = (t: number) => {
+    const playing = fadeAt(t);
+    const w = weightOf(playing, t);
+    if (w === 1) return playing.random;
+    return playing.previousRandom + (playing.random - playing.previousRandom) * w;
   };
   // the shape at `at` (the mix of the crossfade playing then), into a buffer no crossfade reads
   const mixAt = (at: number): Float32Array => {
@@ -367,22 +480,31 @@ export const createLfoGlobal = () => {
     set: (at: number, wire: LfoWire, instantly = false) => {
       const { anchor } = wire;
       const newest = anchors[anchors.length - 1];
-      if (anchor.time !== newest.time || anchor.phase !== newest.phase || anchor.period !== newest.period) {
+      if (
+        anchor.time !== newest.time ||
+        anchor.phase !== newest.phase ||
+        anchor.period !== newest.period ||
+        (anchor.turns ?? 0) !== (newest.turns ?? 0)
+      ) {
         if (anchors.length === LFO_ANCHORS) anchors.shift();
         anchors.push({ ...anchor });
       }
       // (within 0..1 as the cores take it: Phase at its top, 1, is 0; Env played no pass at 1)
       const phase = frac(wire.phase);
       const from = instantly ? phase : knobsPhase(knobs(at), at);
+      const isRandom = wire.random === true;
+      const { mode } = wire;
       const set: Knobs = {
-        mode: wire.mode,
+        mode,
+        random: isRandom,
         delay: wire.delay,
         rise: wire.rise,
         smooth: wire.smooth,
         loopback: loopbackOf(wire.loopback ?? NO_LOOPBACK),
         from,
         to: phase,
-        arc: wire.mode === ENV ? phase - from : frac(phase - from + 0.5) - 0.5,
+        // (S&H, or one that has a share at `at` or later: in a line, its steps the knob's)
+        arc: mode === ENV || isRandom || randomUntil > at ? phase - from : frac(phase - from + 0.5) - 0.5,
         at,
       };
       if (instantly) {
@@ -394,28 +516,51 @@ export const createLfoGlobal = () => {
       }
       const { table } = wire;
       if (table) {
+        const share = isRandom ? 1 : 0;
         if (instantly) {
-          fade = { previous: table, table, at: -Infinity };
+          fade = { previous: table, table, previousRandom: share, random: share, at: -Infinity };
           pending = null;
         } else {
           if (pending) fade = pending;
-          pending = { previous: mixAt(at), table, at };
+          pending = { previous: mixAt(at), table, previousRandom: random(at), random: share, at };
         }
-        flat = table.every((value) => value === table[0]);
+        // (S&H moves on a table of one level)
+        flat = !isRandom && table.every((value) => value === table[0]);
+        // (a crossfade with a share of S&H in it: until its end; the newest shape S&H: for ever)
+        if ((pending ?? fade).random !== 0) randomUntil = Infinity;
+        else {
+          randomUntil = -Infinity;
+          for (const slot of [fade, pending])
+            if (slot && (slot.random !== 0 || slot.previousRandom !== 0))
+              randomUntil = Math.max(randomUntil, slot.at + LFO_GLIDE);
+        }
       }
     },
     knobs,
     // the Phase knob at t
     phase: (t: number) => knobsPhase(knobs(t), t),
     clock: (t: number) => phaseAt(anchors, t),
+    // the whole cycles of the clock at t (S&H without a note)
+    turns: (t: number) => turnsAt(anchors, t),
     period: (t: number) => periodAt(anchors, t),
     cycles: (from: number, t: number) => cyclesBetween(anchors, from, t),
     shape,
+    random,
+    // how a route moves its Phase at t (movedPhase): as it goes while S&H plays (its knobs, or a share of it in a
+    // crossfade: no wrap where it fades out), else a place on the pass of Env or around the cycle (phase_law)
+    phaseLaw: (t: number): PhaseLaw => {
+      const set = knobs(t);
+      if (set.random || (randomUntil > t && random(t) > 0)) return UNWRAPPED;
+      return onPass(set) ? ON_PASS : AROUND;
+    },
     // a new shape crossfades in at t, or will after it
     fading: (t: number) => t < fade.at + LFO_GLIDE || (pending !== null && t < pending.at + LFO_GLIDE),
     // every level of its newest shape is the same
     get flat() {
       return flat;
+    },
+    get randomUntil() {
+      return randomUntil;
     },
     get pending() {
       return next;
@@ -438,7 +583,9 @@ export type LfoGlobal = ReturnType<typeof createLfoGlobal>;
 // smoothed level; Env its pass (its cycles from tD counted at its points as the phase of the clock from there
 // wraps, the pass over, then held; after a point of another mode counted from tD again). retrigger() starts it again at a frame (mono: the envelopes start again there):
 // the Delay and Rise again, Retrig its phase too, Env its pass, the smoothing goes on. A runner without a note
-// (free()) runs on the clock, its Delay and Rise passed, the pass of Env too
+// (free()) runs on the clock, its Delay and Rise passed, the pass of Env too. S&H: the steps of its stream (seed()),
+// counted as the pass of Env is (from tD), on the clock (free, without a note) its turns, the stream a retrigger brings
+// from there in Retrig
 export const createLfoRunner = (sampleRate: number) => {
   let start = 0;
   let restart = Infinity;
@@ -466,6 +613,27 @@ export const createLfoRunner = (sampleRate: number) => {
   let counted = true;
   // the share of the cycle of the last point (the left point before tD)
   let position = 0;
+  // S&H: the stream of the note, the one a retrigger brings; what its steps are counted on (NO_STEPS: from tD again at
+  // the next point, CYCLE: the cycle from tD, TURNS: on the clock its turns), the whole cycles counted, the phase at
+  // the last point that counted them and its time; the last step, its levels from and to, the share of its glide
+  let stream = 0;
+  let nextStream = 0;
+  let counting = NO_STEPS;
+  let stepTurns = 0;
+  let stepWrap = 0;
+  let stepAt = 0;
+  let stepK = NaN;
+  let stepFrom = 0;
+  let stepTo = 0;
+  let glide = 0;
+
+  // S&H: its steps from tD again, of a stream (a note; a retrigger in Retrig)
+  const restep = (next: number) => {
+    stream = next;
+    nextStream = next;
+    counting = NO_STEPS;
+    stepK = NaN;
+  };
 
   // Env: its pass from tD again (a note, a retrigger, Env after a point of another mode)
   const again = () => {
@@ -479,8 +647,10 @@ export const createLfoRunner = (sampleRate: number) => {
   };
 
   // Env of a note whose pass is over without a loopback: its level held as the pass left it, nothing of it runs (one
-  // whose loopback is taken away on its loop: from the point that leaves the loop)
-  const held = (knobs: Knobs) => knobs.mode === ENV && ended && !looping && knobs.loopback >= 1 && !noteless;
+  // whose loopback is taken away on its loop: from the point that leaves the loop); not while S&H has a share
+  // (`random`: its steps go on)
+  const held = (knobs: Knobs, random: number) =>
+    knobs.mode === ENV && ended && !looping && knobs.loopback >= 1 && !noteless && random === 0;
   // Env: the share of the cycle read at t (past tD; its cycles from the last point that counted them, tD at the first:
   // the points of a hold count none): from Phase on to the end of the cycle once, then the end (1), or from the
   // loopback point to the end again and again; without a note the loop by the phase of the clock alone, a whole number
@@ -520,6 +690,48 @@ export const createLfoRunner = (sampleRate: number) => {
     return Math.max(loopback, loopback + (q - length * Math.floor(q / length)));
   };
 
+  // S&H: its level at t (past tD), the share x of its step its position: Retrig (Env as it) the whole cycles counted
+  // at the points as the pass of Env counts them, from tD, from the last point that counted them (a point of another
+  // shape leaves them as they are: they go on from there); on the clock (free, without a note: `onClock`) the turns of
+  // the clock (its anchor's: every runner the same step whenever it began, a voice from its note, the chain from a
+  // start again of it, the marks); the phase a route of Rate adds and Phase as its routes move it (UNWRAPPED: across
+  // 0 neither a step back nor one more, the same step in every runner at the same sources, whatever points it saw);
+  // the levels of the step and of the one before (one hash a step), the glide of Smooth between them (step of lfo.rs)
+  const step = (
+    lfo: LfoGlobal,
+    t: number,
+    clock: number,
+    phase: number,
+    onClock: boolean,
+    smooth: number
+  ) => {
+    const kind = onClock ? TURNS : CYCLE;
+    const w = onClock ? clock : frac(clock - phaseD);
+    if (counting !== kind) {
+      counting = kind;
+      stepTurns = 0;
+      stepAt = tD;
+      stepWrap = 0;
+    }
+    if (onClock) stepTurns = lfo.turns(t);
+    else {
+      stepTurns += Math.round(lfo.cycles(stepAt, t) - w + stepWrap);
+      stepWrap = w;
+      stepAt = t;
+    }
+    const u = stepTurns + w + delta + phase;
+    const k = Math.floor(u);
+    if (k !== stepK) {
+      stepFrom = k === stepK + 1 ? stepTo : stepValue(stream, k - 1);
+      stepTo = stepValue(stream, k);
+      stepK = k;
+    }
+    const x = u - k;
+    position = x;
+    glide = stepShare(smooth);
+    return stepLevel(stepFrom, stepTo, x, glide);
+  };
+
   // the level at frame `f`
   const point = (f: number, lfo: LfoGlobal, mods?: LfoMods | null) => {
     const t = f / sampleRate;
@@ -528,7 +740,10 @@ export const createLfoRunner = (sampleRate: number) => {
       start = restart;
       restart = Infinity;
       tD = Infinity;
-      if (knobs.mode !== FREE) delta = 0;
+      if (knobs.mode !== FREE) {
+        delta = 0;
+        restep(nextStream);
+      }
       again();
     }
     // (Env after a point of another mode, a state that switched it on a note: its pass from tD again, as if it had
@@ -550,16 +765,25 @@ export const createLfoRunner = (sampleRate: number) => {
       const from = previous > tD ? previous : tD;
       if (Number.isFinite(from)) delta += (mods.rate - 1 / lfo.period(t)) * (t - from);
     }
+    // the share of S&H (none out of a crossfade with it), whether it had one at the point before (a hold of Env it
+    // leaves takes the level of its end at the first point without it)
+    const since = previous < t ? previous : t;
+    const random = lfo.randomUntil > since ? lfo.random(t) : 0;
+    const left = lfo.randomUntil > since && lfo.random(previous) > 0;
     // (held: the phase a route of Rate adds goes on, as a loopback or another mode later reads it)
-    if (held(knobs)) {
+    if (held(knobs, random) && !left) {
       last = f;
       return out;
     }
     const rise = mods?.rise ?? knobs.rise;
     const smooth = mods?.smooth ?? knobs.smooth;
     const phase = mods?.phase ?? lfo.phase(t);
+    // (while S&H plays a route moves Phase as it goes, its steps read it so: the shapes and the pass of Env read it
+    // where the law of its knobs puts it; else it is there already)
+    const placed = knobs.random || random > 0 ? movedPhase(onPass(knobs) ? ON_PASS : AROUND, phase) : phase;
     const clock = lfo.clock(t);
-    const theta = noteless || knobs.mode === FREE ? clock + delta : clock - phaseD + delta;
+    const onClock = noteless || knobs.mode === FREE;
+    const theta = onClock ? clock + delta : clock - phaseD + delta;
     const c = lfo.shape(0, t);
     let x = c;
     position = 0;
@@ -567,30 +791,43 @@ export const createLfoRunner = (sampleRate: number) => {
     let settled = false;
     if (t >= tD) {
       const wasLooping = looping;
-      position = env ? pass(lfo, t, clock, phase, knobs.loopback) : frac(theta + phase);
-      const y = lfo.shape(position, t);
-      // (the time its Rise is read at: of Env whose pass ended into its hold at this point, the end of the pass)
-      const hold = held(knobs);
-      settled = hold && wasLooping;
+      position = env ? pass(lfo, t, clock, placed, knobs.loopback) : frac(theta + placed);
+      // (the time its Rise is read at: of Env whose pass ended into its hold at this point, the end of the pass; of a
+      // shape that crossfades with S&H too, its Rise as far as it went)
+      const hold = held(knobs, 0);
+      settled = hold && (wasLooping || left) && random === 0;
       const u = hold ? end : t;
       const r = rise > 0 ? Math.min(1, (u - tD) / rise) : 1;
-      x = c + (y - c) * r;
+      if (random > 0) {
+        // (S&H alone reads no table: its table is 0; its Rise from tD, as Retrig plays it)
+        const y = random === 1 ? 0 : lfo.shape(position, t);
+        const level = step(lfo, t, clock, phase, onClock, smooth);
+        const rising = rise > 0 ? Math.min(1, (t - tD) / rise) : 1;
+        x = c + (y - c) * r + random * level * rising;
+      } else {
+        const y = lfo.shape(position, t);
+        x = c + (y - c) * r;
+      }
     }
     // (Env whose pass is over at its first point, a point late, or at the point a switch into Env counts it from:
     // from where the pass ends, not from the left point or the level of the other mode, which its smoothing would
     // hold for ever; how far behind the smoothing of the pass was there is not known here. So out of its loop into
     // its hold: the level of the end, wherever the loop was)
     if (Number.isNaN(out) || (recount && ended) || settled) out = env && ended ? x : c;
-    if (smooth > 0) {
+    // (S&H has no lag: in a crossfade with it the lag of the other shape lets go as its share comes in, and takes hold
+    // as it goes, no jump)
+    if (smooth > 0 && random < 1) {
       const frames = Number.isNaN(last) ? 0 : f - last;
-      out += (x - out) * (1 - Math.exp(-(frames / (sampleRate * smooth))));
+      let k = 1 - Math.exp(-(frames / (sampleRate * smooth)));
+      if (random > 0) k += (1 - k) * random;
+      out += (x - out) * k;
     } else out = x;
     last = f;
     return out;
   };
 
   return {
-    // a note from frame `frame` (its envelopes)
+    // a note from frame `frame` (its envelopes), of the stream it has (seed())
     start: (frame: number) => {
       start = frame / sampleRate;
       restart = Infinity;
@@ -601,9 +838,21 @@ export const createLfoRunner = (sampleRate: number) => {
       noteless = false;
       again();
       counted = true;
+      restep(stream);
     },
-    // no note: on the clock, Delay and Rise passed (the fx without a note)
-    free: () => {
+    // S&H: the stream of its steps from now on (a note, the last one at the same start: their steps are counted
+    // alike). The stream a retrigger brought already is no other one (free keeps its own after it, retrig takes it at
+    // its time: a release of that note, sent with its seed again, changes neither)
+    seed: (next: number) => {
+      if (next === nextStream) return;
+      stream = next;
+      nextStream = next;
+      stepK = NaN;
+    },
+    // no note: on the clock, Delay and Rise passed (the fx without a note), S&H on `stream` (lfoStream of
+    // NOTELESS_SEED)
+    free: (stream: number) => {
+      restep(stream);
       start = -Infinity;
       restart = Infinity;
       tD = -Infinity;
@@ -616,8 +865,10 @@ export const createLfoRunner = (sampleRate: number) => {
       ended = true;
       counted = true;
     },
-    retrigger: (frame: number) => {
+    // S&H: Retrig takes `next` (the stream of the note again) there
+    retrigger: (frame: number, next = nextStream) => {
       restart = frame / sampleRate;
+      nextStream = next;
     },
     point,
     // the level at frame `frame` (fractional: the main thread), worked out from the last point on in steps of
@@ -635,6 +886,14 @@ export const createLfoRunner = (sampleRate: number) => {
     },
     get position() {
       return position;
+    },
+    // S&H: the step of the last point (its levels from and to, the share of the cycle of its glide, its number and
+    // stream); before the end of its Delay (a note, a start again) none: the level is 0 there, not the step of the note
+    // before
+    get step(): LfoStep {
+      return last / sampleRate >= tD
+        ? { from: stepFrom, to: stepTo, share: glide, k: stepK, stream }
+        : NO_STEP;
     },
   };
 };

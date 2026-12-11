@@ -143,6 +143,9 @@ export interface VoiceOptions {
   // the phrase of the note, a number of the main thread unique in the context: the notes of a legato phrase
   // share it (and its envelopes), a note on starts one of its own
   phrase: number;
+  // the seed of its LFOs (u32, none: 0): S&H plays the stream of it each (lfoStream), a note that takes the voice
+  // over the next seed (nextSeed: the main thread takes it as it flips the gate)
+  seed?: number;
   // the envelopes move these params (VoiceRoute), changed on a playing note by a message
   routes: VoiceRoute[];
   // the filter after the oscillators, null: off; its knobs change by a message
