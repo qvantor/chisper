@@ -1,9 +1,9 @@
 ---
 title: 'Wavetable erstellen: WAV importieren, aus Audio machen, zeichnen'
-h1: 'Wavetables: importieren, aus Audio erstellen, zeichnen'
-description: 'Wavetables in Chisper: Frames mit 2048 Samples, bis zu 256, der clm-Marker. WAV-Wavetables importieren, Wavetable aus einer Audiodatei erstellen oder zeichnen.'
+h1: 'Wavetables und der Wavetable-Editor'
+description: 'Kostenloser Wavetable-Editor im Browser: Frames im Raster zeichnen, Teiltöne formen, WAV-Wavetables importieren oder aus Audio erstellen, als .wav exportieren.'
 nav: 'Wavetables'
-updated: 2026-11-21
+updated: 2026-12-11
 preset: ufo-drone
 image: editor-audio
 ---
@@ -12,7 +12,8 @@ Eine Wavetable ist eine Reihe von Einzelzyklus-Wellen (Frames), meist mit je 204
 Tabelle. Ein Oszillator von Chisper spielt immer einen Frame, und sein Regler **Wave** fährt durch sie hindurch:
 Der Klang ändert sich, wenn du ihn drehst oder eine Hüllkurve oder ein LFO das für dich tut. Wähl eine Tabelle aus
 der Bibliothek, importiere eine WAV-Wavetable, die du schon hast (andere Synths und Wavetable-Packs nutzen dasselbe
-Format), mach aus jeder kurzen Audiodatei eine Tabelle oder zeichne eine Welle von Hand.
+Format), mach aus jeder kurzen Audiodatei eine Tabelle oder zeichne eine Welle von Hand im Wavetable-Editor und lade
+deine Tabelle als .wav herunter. Alles läuft kostenlos im Browser, ohne Installation.
 
 ## Was ist eine Wavetable?
 
@@ -98,44 +99,118 @@ geladen, wenn du sie auswählst; der Balken unter dem Namen zeigt den Download.
 
 ## Der Wavetable-Editor
 
-Klick auf den Stift oben links an der Welle eines Oszillators. Der Editor füllt den Bildschirm; links hat er zwei
-Tabs, **Manual** (der Textmarker: zeichnen) und **Audio file** (der Lautsprecher: importieren und erstellen), und
-das Kreuz oben schließt ihn.
+Klick auf den Stift oben links an der Welle eines Oszillators (das Layout von Smartphones und Tablets hat keinen
+Editor; ein großes Tablet im Querformat zeigt den vollen Bildschirm eines Computers, mit dem Editor). Der Editor
+öffnet sich über dem Synth. Seine Leiste nennt den Oszillator und seine Tabelle, dann kommen seine zwei Tabs,
+**Draw** (der Textmarker: die Frames zeichnen) und **Audio file** (der Lautsprecher: importieren und erstellen), **?**
+(was seine Tasten und der Zeiger tun; die Taste <kbd>?</kbd> öffnet die Liste auch), **New** (eine Tabelle aus einem
+Sinus-Frame), **.wav** (lädt die Tabelle herunter) und das Kreuz, das ihn schließt; das Öffnen der Presets schließt
+ihn auch.
 
-Was du änderst, spielt sofort: Es gibt keinen Übernehmen-Knopf und kein Rückgängig. Wählst du im Oszillator eine
-andere Tabelle, ersetzt sie deine Arbeit.
+Was du änderst, spielt sofort: Es gibt keinen Übernehmen-Knopf. <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> macht einen
+Schritt rückgängig, <kbd>Shift</kbd>+<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> stellt ihn wieder her, wie die Pfeile
+am Ende der Werkzeugleiste. Ein Strich, eine Bearbeitung und eine importierte Datei sind je ein Schritt von Undo.
 
-Beide Tabs haben oben den Streifen der Frames: Klick auf einen Frame (oder dreh am Regler **Wave**), um ihn zu
-bearbeiten; der Oszillator springt auch dorthin.
+### Die Frames der Tabelle
 
-### Wie zeichne ich eine Welle?
+<Figure name='editor-draw' alt='Der Tab Draw des Wavetable-Editors: oben die Werkzeugleiste (die Werkzeuge, Symmetry, Insert, Process, Fill…, Morph und die Pfeile für Undo), darunter der Streifen der Frames der Tabelle mit dem Regler Wave, die Teiltöne des Frames als Balken, der bearbeitete Frame auf seinem Raster, links die Regler Grid X, Grid Y und Brush'>
 
-<Figure name='editor-draw' alt='Der Tab Manual des Wavetable-Editors: oben der Streifen mit den Frames der Tabelle, der bearbeitete Frame auf einem Raster, links die Regler Wave, Grid X und Grid Y'>
-
-Der Tab Manual: oben die Frames, darunter der Frame, den du bearbeitest, auf seinem Raster.
+Der Tab Draw: oben die Werkzeugleiste, darunter die Frames, die Teiltöne des Frames, den du bearbeitest, seine Welle
+auf dem Raster.
 
 </Figure>
 
-Drück auf das Diagramm und zieh. Jede Spalte des Rasters, über die du fährst, nimmt die Höhe unter dem Zeiger an,
-am Raster eingerastet. Maus, Finger und Stift zeichnen gleichermaßen.
+Der Streifen unter der Werkzeugleiste zeigt alle Frames. Klick auf einen Frame (oder dreh am Regler **Wave** daneben), um ihn zu
+bearbeiten; der Oszillator springt auch dorthin.
 
-- **Grid X**: die Zahl der Spalten, 4 bis 256 (Standard 16). Wenige Spalten ergeben Stufen und Rechtecke, viele
-  ergeben Details.
-- **Grid Y**: wie fein die Höhe einrastet: 2, 5, 10 oder 20 Stufen von der Mitte bis oben (Standard 5).
-- **+** am Ende des Streifens hängt eine Kopie des aktuellen Frames ans Ende der Tabelle an, bis zu 256 Frames.
+- <kbd>Shift</kbd>+Klick wählt die Frames ab dem zuvor angeklickten aus; <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+Klick fügt einen
+  hinzu oder nimmt ihn heraus.
+- Zieh einen Frame, oder die ausgewählten, an eine andere Stelle; halt <kbd>Alt</kbd> (<kbd>Option</kbd> auf einem
+  Mac), um sie dorthin zu kopieren.
+- **+** am Ende des Streifens fügt eine Kopie des aktuellen Frames hinter ihm ein (der ausgewählten hinter ihnen), bis
+  zu 256 Frames.
+- Rechtsklick auf den Streifen (auf einem Touchscreen: halte einen Frame): **Copy**, **Delete**, **Reverse order**,
+  **Select all** und **Resize table…**: 1 bis 256 Frames über die Tabelle verteilt, die neuen aus ihren Nachbarn
+  gemischt. Auf dem Streifen löscht <kbd>Delete</kbd>, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>A</kbd> wählt alle aus, und
+  <kbd>←</kbd> <kbd>→</kbd> gehen von Frame zu Frame.
+- **Fill…** in der Werkzeugleiste fügt Frames zwischen dem aktuellen Frame und dem nächsten ein: **Spectral** (die
+  Teiltöne gleiten), **Crossfade** (jedes Sample auf einer Geraden, so heben sich die Teiltöne in den mittleren Frames
+  auf, wo die Phasen auseinanderliegen) oder **Copies** (Kopien des aktuellen Frames hinter ihm, alle ausgewählt für
+  eine Bearbeitung). Die Pegel der neuen Frames liegen zwischen denen der beiden Frames, die Kopien auf dem des Frames;
+  eine Mischung, die über 0 dB geht, wird auf −0,1 dB normalisiert.
+- **Morph** daneben spielt die Tabelle als 256 Frames mit Überblendungen zwischen deinen, wie eine importierte Morph-Tabelle.
+
+### Wie zeichne ich eine Welle?
+
+Wähl ein Werkzeug in der Werkzeugleiste und drück auf die Welle unten. Maus, Finger und Stift zeichnen gleich.
+Lässt du den Zeiger auf einer Taste der Werkzeugleiste, nennt ihr Tooltip ihren Namen und was sie tut.
+
+- **Pencil**: zeichnet durch die Punkte des Rasters, gerade von einem zum nächsten.
+- **Line**: eine gerade Strecke vom Punkt des Rasters, wo du drückst, bis zu dem, wo du loslässt.
+- **Curve**: Punkte auf der Welle des Frames, so nah an ihr wie möglich. Klick fügt einen Punkt hinzu, zieh einen
+  Punkt, um ihn zu verschieben, zieh den Ring eines Segments, um es zu biegen (ein Ring rastet nie im Raster ein);
+  doppelklick auf einen Punkt oder halte die rechte Maustaste und fahr über Punkte, um sie zu entfernen. Nur die
+  Segmente neben dem, was du änderst, bewegen sich: Der Rest der Welle bleibt, wie er war. Ihre beiden Enden bewegen
+  sich zusammen, so beginnt der Zyklus ohne Sprung neu.
+- **Steps**: jede Spalte von **Grid X** auf eine Zeile von **Grid Y**.
+- **Smooth**: fahr mit dem Pinsel über die Welle, um sie zu glätten: der schattierte Bereich um den Zeiger ist, was er
+  glättet; **Brush** setzt seine Breite.
+
+**Grid X** und **Grid Y** setzen die Auflösung aller Werkzeuge außer Smooth: Pencil, Line und Curve legen ihre Punkte
+dahin, wo sich die Linien des Rasters kreuzen, Steps seine Stufen auf seine Zeilen. Halt <kbd>Alt</kbd>
+(<kbd>Option</kbd> auf einem Mac) beim Drücken, um neben dem Raster zu zeichnen. **Symmetry** zeichnet die andere Hälfte
+des Zyklus für dich: **½ wave** die Hälfte auf dem Kopf (nur ungerade Teiltöne), **Mirror** die Hälfte umgedreht und auf
+dem Kopf; Curve zeichnet ohne sie. **Insert** setzt einen Sinus, ein Dreieck, einen Sägezahn, ein Rechteck oder Rauschen
+an die Stelle des Frames.
+
+- **Grid X**: 2 bis 128 Spalten (32 voreingestellt).
+- **Grid Y**: 2 bis 128 Zeilen von unten bis oben (32 voreingestellt).
+- **Brush**: die Breite des Pinsels von Smooth, 2 bis 40 % des Zyklus (10 % voreingestellt), nur mit Smooth; dreh
+  ihn, und die Welle zeigt seinen Bereich.
+
+Die Zeile unter der Welle zeigt den Frame und wie viele es sind, die Spitze des Frames, ob er über 0 dB geht, seinen
+DC-Offset und wo der Zeiger steht.
+
+### Wie bearbeite ich die Teiltöne?
+
+Das Panel über der Welle zeigt die Teiltöne des Frames als Balken: ihre Pegel (**AMP**, in **dB** oder **LIN**) oder
+ihre Phasen (**PHASE**). Zieh über die Balken, um sie zu setzen, mit **Line** als gerade Schräge;
+die Welle folgt, während du ziehst.
+
+- **32**, **64** und **128** zeigen die Teiltöne bis zu diesem, **ALL** alle, jede Oktave so breit wie die vorige.
+- **1/n**, **Odd 1/n**, **Odd 1/n²** und **Sine** ersetzen den Frame durch das Spektrum eines Sägezahns, eines
+  Rechtecks, eines Dreiecks oder eines Sinus.
+- Solange die Teiltöne über den gezeigten laut genug sind, um sie zu hören, sagt das Panel, wie laut sie sind, und
+  **CLEAR ABOVE** setzt sie auf 0.
+
+Geht die Welle über 0 dB, wenn du die Balken loslässt, oder nach **CLEAR ABOVE**, kommt sie auf −0,1 dB zurück, wie
+mit **Normalize**; eine leisere Welle bleibt, wie sie ist.
+
+### Wie bearbeite ich Frames mit Process?
+
+**Process** in der Werkzeugleiste ändert den aktuellen Frame, die ausgewählten Frames oder alle: **This frame**,
+**Selection** oder **All frames** in seiner Leiste.
+
+- **Once**: **Normalize** (die Spitze auf −0,1 dB; bei mehreren Frames jeden einzeln oder alle zusammen),
+  **Remove DC**, **Invert**, **Reverse**, **Shift ¼ cycle**, **Seal the loop**, **Odd harmonics only**,
+  **Even harmonics only**, **Remove fundamental**, **Zero phases**, **Random phases**.
+- **With amount**: **Fold**, **Drive**, **Smooth**, **Low pass** oder **Tilt** um einen Betrag. Auf mehreren Frames geht
+  er von einem Betrag **First** zu einem **Last**, die Frames dazwischen auf einer Geraden.
 
 <Tip>
 
-Zeichne ein paar Frames, die sich ein wenig unterscheiden, und lass dann einen LFO oder eine Hüllkurve an **Wave**
-drehen: Selbst eine grobe Zeichnung bewegt sich wie eine echte Wavetable.
+Zeichne einen Frame, füge mit **Fill…** und **Copies** 31 Kopien hinzu und wende **Low pass** von **Process** mit
+**First** auf 0 und **Last** auf 90 auf sie an: Aus einer Zeichnung wird eine Tabelle, deren Regler **Wave** wie ein
+Filter fährt. Zeichne ein paar Frames, die sich ein wenig unterscheiden, und ein LFO oder eine Hüllkurve auf **Wave**
+bewegt sie wie eine echte Wavetable.
 
 </Tip>
 
 ### Wie importiere ich eine WAV-Wavetable?
 
 1. Öffne den Tab **Audio file**.
-2. Zieh die Datei darauf, oder drück **Choose a file**.
-3. Die Tabelle spielt sofort, der Editor zeigt ihre Frames im Tab Manual, und eine Meldung sagt, wie viele es sind.
+2. Zieh die Datei darauf, oder drück **CHOOSE A FILE**.
+3. Die Tabelle spielt sofort, der Editor zeigt ihre Frames im Tab Draw, und eine Meldung sagt, wie viele es sind.
 
 Eine Datei wird als Wavetable genommen, wenn:
 
@@ -150,23 +225,24 @@ eine Tabelle mit Marker mehr als 256 Frames, spielen die ersten 256, und die Mel
 
 ### Wie erstelle ich eine Wavetable aus einer Audiodatei?
 
-<Figure name='editor-audio' alt='Der Tab Audio file des Wavetable-Editors mit einem geladenen Bass-Sound: oben die daraus geschnittenen Frames, der Sound mit markierten Schnittfenstern, darunter der aktuelle Frame, die Regler W Count, Size und Phase'>
+<Figure name='editor-audio' alt='Der Tab Audio file des Wavetable-Editors mit einem geladenen Bass-Sound: oben ANOTHER FILE und die Pfeile für Undo, darunter die daraus geschnittenen Frames mit dem Regler Wave, der Sound mit markierten Schnittfenstern neben den Reglern W Count, Size und Phase, unten der gewählte Frame auf seinem Raster'>
 
 Eine Audiodatei, in 32 Frames geschnitten: Die Fenster sind auf dem Sound markiert, darunter der ausgewählte
 Frame.
 
 </Figure>
 
-Jede andere Audiodatei wird in Frames geschnitten: Zieh sie hinein oder drück **Choose a file** (WAV, MP3, OGG,
+Jede andere Audiodatei wird in Frames geschnitten: Zieh sie hinein oder drück **CHOOSE A FILE** (WAV, MP3, OGG,
 FLAC, M4A, alles, was dein Browser abspielt), bis zu 12 Sekunden lang. Oder probier eines der Beispiele:
-*Square Wave*, *707 Kick*, *Bass sound*.
+**SQUARE WAVE**, **707 KICK**, **BASS SOUND**.
 
 - **W Count**: wie viele Frames geschnitten werden, 1 bis 64 (Standard 32), gleichmäßig über die ganze Datei
   verteilt.
 - **Size**: die Länge jedes Frames, 16 bis 2048 Samples (Standard 512). Der Frame wird zu einem Zyklus, eine
   kürzere Size spielt also ein kürzeres Stück des Sounds in der Tonhöhe der Note.
 - **Phase**: verschiebt alle Schnitte nach hinten, um bis zu einen Schritt zwischen zwei von ihnen.
-- Die Ordnertaste unter den Reglern führt zurück zum Drop-Bildschirm, für eine andere Datei.
+- Klick auf einen Frame im Streifen, um ihn unten zu sehen; der Oszillator springt auch dorthin.
+- **ANOTHER FILE** oben führt zurück zum Drop-Bildschirm, für eine andere Datei.
 
 Das Ergebnis ist eine Morph-Tabelle: Sie spielt wie 256 überblendete Frames, eine Drehung an **Wave** fährt also
 durch den Sound, von seinem Anfang bis zu seinem Ende.
@@ -180,16 +256,31 @@ die saubersten Frames. Ein Drum-Hit oder eine rauschige Textur funktioniert auch
 <Note>
 
 Die Audiodatei bleibt geladen, solange die Seite offen ist, und gehst du zurück zum Tab **Audio file**, wird sie
-erneut in den Oszillator geschnitten, über alles, was du seitdem gezeichnet hast. Drück vorher die Ordnertaste,
-wenn du deine Zeichnung behalten willst.
+erneut in den Oszillator geschnitten, über alles, was du seitdem gezeichnet hast: Undo holt deine Zeichnung zurück.
+Drück vorher **ANOTHER FILE**, wenn du sie behalten willst.
 
 </Note>
+
+### Wie exportiere ich eine Wavetable?
+
+Drück **.wav** in der Leiste des Editors: Die Tabelle wird als WAV-Wavetable im Format der Wavetable-Packs
+heruntergeladen, ihre Frames mit je 2048 Samples hintereinander in 32-Bit-Float, eine Morph-Tabelle mit ihrem
+`clm`-Marker. Zieh die Datei auf den Tab **Audio file**, um sie hier wieder zu spielen, oder lade sie in einen anderen
+Wavetable-Synth.
 
 ## Wo liegt meine eigene Tabelle?
 
 Nur im Oszillator der Seite, auf der du sie gemacht hast. Ein Preset speichert den Namen einer Tabelle aus der
 Bibliothek, nicht deine Frames: Nach einem Neuladen, und für jeden, der dein Preset oder seinen Link öffnet, spielt
 stattdessen die Tabelle aus der Bibliothek.
+
+Darum markiert Chisper eine Tabelle, die du geändert hast, als **edited**, in der Leiste des Editors und, solange der
+Editor zu ist, neben seinem Knopf auf der Welle des Oszillators, und **.wav** lädt sie herunter: Zieh diese Datei auf
+den Tab **Audio file**, später oder auf einem anderen Computer, und sie spielt wieder. Bevor eine andere Tabelle, ein
+anderes Preset oder *Init* sie ersetzt, fragt Chisper nach: **Export .wav** lädt sie zuerst herunter, **Replace** macht
+weiter, **Cancel** behält sie. Spielen beide Oszillatoren eine gezeichnete Tabelle, braucht es zwei Klicks: **Export
+Osc 1**, dann **Export Osc 2**, das sie auch ersetzt. **Save** sagt, welche Tabelle aus der Bibliothek das Preset
+stattdessen speichert, und der Browser fragt nach, bevor du die Seite schließt oder neu lädst.
 
 Deshalb öffnet das Logo des Synths diese Website in einem neuen Tab: Der Synth behält deine Tabelle in seinem.
 
@@ -208,7 +299,7 @@ Deshalb öffnet das Logo des Synths diese Website in einem neuen Tab: Der Synth 
 
 <Try title='Eine Tabelle aus einer Kickdrum' preset='ufo-drone'>
 
-1. Öffne den Editor von Osc 1 (der Stift) und den Tab **Audio file**, dann drück **707 Kick**.
+1. Öffne den Editor von Osc 1 (der Stift) und den Tab **Audio file**, dann drück **707 KICK**.
 2. Stell **W Count** auf 8 und schließ den Editor.
 3. Dreh **Wave** von Osc 1 ganz auf, bis zum letzten Frame.
 4. Zieh den Tab **ENV 2** auf **Wave** und zieh seinen Punkt auf −100 % herunter.

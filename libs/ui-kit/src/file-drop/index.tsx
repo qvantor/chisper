@@ -1,9 +1,13 @@
 import React from 'react';
 import { styled } from 'styled-components';
+import cls from 'classnames';
+import hexToRgba from 'hex-to-rgba';
 import { theme } from '../common/constants';
 
 interface Props {
   onFileDrop?: (file: File) => void;
+  // its look (a screen): `droppable` while a file it takes is over it
+  className?: string;
 }
 
 // the names of audio files, for those a system gives no type (a .wav often comes without one)
@@ -17,21 +21,19 @@ export const AUDIO_ACCEPT = ['audio/*', ...AUDIO_EXTENSIONS.map((extension) => `
 export const isAudioFile = ({ type, name }: Pick<File, 'type' | 'name'>) =>
   type.startsWith('audio/') || AUDIO_NAME.test(name);
 
-interface StyledProps {
-  $droppable: boolean;
-}
+// lit while a file it takes is over it, as a .mid over the piano roll (its look otherwise the one given)
+const FileDropRoot = styled.div`
+  transition: box-shadow 150ms;
 
-const FileDropRoot = styled.div<StyledProps>`
-  transition: all 150ms;
-  background: ${({ $droppable }) => ($droppable ? theme.colors.primaryLowContrast : theme.colors.primary)};
-
-  box-shadow: ${({ $droppable }) =>
-    $droppable
-      ? `inset 0 0 0 10px ${theme.colors.primaryLowContrast}, inset 0 0 0 11px ${theme.colors.primary}`
-      : 'none'};
+  &.droppable {
+    box-shadow:
+      inset 0 1px 3px rgb(0 0 0 / 50%),
+      0 0 0 2px ${theme.colors.accent},
+      0 0 12px ${hexToRgba(theme.colors.accent, 0.5)};
+  }
 `;
 
-export const FileDrop = ({ children, onFileDrop }: React.PropsWithChildren<Props>) => {
+export const FileDrop = ({ children, onFileDrop, className }: React.PropsWithChildren<Props>) => {
   const [droppable, setDroppable] = React.useState(false);
   // a dragged file tells only its type (no name): an audio one, or one of no type, may be dropped
   const onDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
@@ -55,7 +57,7 @@ export const FileDrop = ({ children, onFileDrop }: React.PropsWithChildren<Props
   };
   return (
     <FileDropRoot
-      $droppable={droppable}
+      className={cls(className, { droppable })}
       onDragEnter={onDragEnter}
       onDrop={onDrop}
       onDragOver={onDragOver}

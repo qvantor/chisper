@@ -52,6 +52,7 @@ import {
   TURNSTILE_SITE_KEY,
   updatePreset,
 } from '../services';
+import { DrawnTablesNote } from '../../synth/wave-table-editor/edited-tables';
 import { patchListedSave } from './info-dialog';
 import { draftOf, EMPTY_DRAFT, InfoDraft, InfoFields, infoOfDraft } from './info-fields';
 
@@ -356,6 +357,7 @@ export const SaveDialog = ({ open, onClose }: Props) => {
               ? `Save overwrites “${editable.name}”, its links will play the updated sound. Save as new keeps it unchanged.`
               : 'A new preset will be created. You can overwrite it later from this browser.'}
           </DialogIntro>
+          <DrawnTablesNote />
           <DialogScreen>
             <Field className={nameTaken ? 'error' : undefined}>
               <Input

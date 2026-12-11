@@ -1,6 +1,6 @@
 import React from 'react';
 
-// icons of the keys of the tempo, of the noise and of the sub, 16 × 16 in currentColor: shown at the size of the
+// icons of the keys of the tempo, of the noise, of the sub and of the wavetable editor, 16 × 16 in currentColor: shown at the size of the
 // key's text and up
 
 const Icon = ({ children }: React.PropsWithChildren) => (
@@ -247,6 +247,13 @@ export const SquareIcon = () => (
 export const PulseIcon = () => (
   <Icon>
     <path d='M1.5 12.5v-9h3.5v9h9.5v-9' {...LINE} />
+  </Icon>
+);
+
+// noise: a cycle of random levels across the key
+export const NoiseIcon = () => (
+  <Icon>
+    <path d='M1.5 8l1.2-3.6 1.3 7 1.3-5.4 1.3 4.4 1.3-7 1.3 6.2 1.3-3.4 1.3 4 1.3-4.6 1.2 2.4' {...LINE} />
   </Icon>
 );
 

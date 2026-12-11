@@ -7,9 +7,9 @@ import {
   nulText,
   riffChunks,
 } from '../../../../test-utils/wav-chunks';
+import { coverPng } from '../../services/wav-cover';
 import { ACID_ONE_SHOT, ACID_STRETCH } from '../../services/wav-metadata';
 import { createWavWriter } from '../../services/wav-writer';
-import { coverPng } from './cover';
 import { wavComment, wavTagChunks, WavFacts, WavTags } from './wav-tags';
 
 const DATE = new Date(2026, 10, 20, 14, 5, 9);

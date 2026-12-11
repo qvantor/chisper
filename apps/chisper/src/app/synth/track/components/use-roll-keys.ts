@@ -6,13 +6,36 @@ import { RollEditor } from './use-roll-editor';
 
 // the letter of a key in any layout: its own when it is a Latin one (QWERTY, AZERTY, Dvorak), else the one of its
 // place on QWERTY (Cyrillic, Greek…: Cmd+Я is Cmd+Z)
-const letterOf = (e: KeyboardEvent) => {
+export const letterOf = (e: KeyboardEvent) => {
   if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
 };
 
 // a key taken that does nothing
 const NOTHING = () => undefined;
+
+// the letters the roll takes with Cmd/Ctrl, and its keys without (below; F, a note too, is not one: a cover over the
+// roll, the wavetable editor, leaves it the view)
+const ROLL_COMMANDS = new Set(['z', 'a', 'c', 'x', 'v', 'd', 'l', 'b']);
+const ROLL_KEYS = new Set([
+  'Delete',
+  'Backspace',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  '?',
+  '+',
+  '-',
+  '_',
+]);
+export const isRollKey = (e: KeyboardEvent) => {
+  if (e.metaKey || e.ctrlKey) return ROLL_COMMANDS.has(letterOf(e));
+  if (e.altKey) return false;
+  const letter = letterOf(e);
+  return ROLL_KEYS.has(e.key) || (e.shiftKey && (letter === 'q' || letter === 'r' || e.code === 'Slash'));
+};
 
 // the keys of the roll while it is open, wherever the focus is but on a control that takes them (a text field: its
 // name, the tempo; a select, a dialog; a value that took the arrows): Delete, the arrows (a semitone, an octave with

@@ -1,28 +1,24 @@
-import React from 'react';
+import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { styled } from 'styled-components';
-import { HighlightOutlined, SoundOutlined } from '@ant-design/icons';
-import { Tabs } from '@chisper/ui-kit';
-import ManualWavetable from './manual-wavetable';
 import AudiofileWavetable from './audiofile-wavetable';
+import { DrawEditor } from './draw';
+import { useTableEditor } from './modules/table-editor';
 
 const Root = styled.div`
-  display: grid;
-  grid-template-columns: 50px 1fr;
-  height: calc(100vh - 100px);
+  flex: 1 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 `;
 
+// the tab chosen in the bar of the window: drawing the frames, or a table made of an audio file (which opens it in
+// Draw)
 export default () => {
-  const [tab, setTab] = React.useState('Manual');
+  const [model, actions] = useTableEditor();
+  const tab = useBehaviorSubject(model.$tab);
   return (
     <Root>
-      <Tabs activeTab={tab} onSelect={setTab}>
-        <Tabs.Tab id='Manual' name={<HighlightOutlined />}>
-          <ManualWavetable />
-        </Tabs.Tab>
-        <Tabs.Tab id='Audio file' name={<SoundOutlined />}>
-          <AudiofileWavetable onWavetable={() => setTab('Manual')} />
-        </Tabs.Tab>
-      </Tabs>
+      {tab === 'draw' ? <DrawEditor /> : <AudiofileWavetable onWavetable={() => actions.setTab('draw')} />}
     </Root>
   );
 };

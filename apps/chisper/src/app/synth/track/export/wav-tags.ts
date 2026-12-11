@@ -1,10 +1,10 @@
+import { coverPng } from '../../services/wav-cover';
 import { acidChunk, bextChunk, id3Chunk, infoChunk, localDate, smplChunk } from '../../services/wav-metadata';
 import type { WavChunk } from '../../services/wav-writer';
-import { coverPng } from './cover';
 import type { ClipSpan } from './render-clip';
 
 // who made the file: the artist and the software of its tags, the originator of its bext
-const CHISPER = 'Chisper';
+export const CHISPER = 'Chisper';
 
 // what the tags of an exported file tell
 export interface WavTags {

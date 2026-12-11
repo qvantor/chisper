@@ -135,7 +135,7 @@ export const es: Messages = {
         'Crea tus propias wavetables: dibuja un frame a mano, convierte cualquier archivo de audio en una tabla o carga las wavetables WAV que ya tienes de otros sintetizadores y packs de wavetables (se lee su marca clm).',
       ],
       screenshotAlt: 'El editor de wavetables de Chisper: los frames de una tabla y el que se está dibujando',
-      more: 'Importar una wavetable WAV o crearla desde audio',
+      more: 'Editor de wavetables: dibujar, importar WAV, crear desde audio',
     },
     presets: {
       h2: 'Presets gratis de la comunidad, por enlace',

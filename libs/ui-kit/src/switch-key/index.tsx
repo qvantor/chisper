@@ -21,6 +21,7 @@ export {
   LegatoIcon,
   LoopIcon,
   LowPassIcon,
+  NoiseIcon,
   NotchPeakIcon,
   OneShotIcon,
   OverdubIcon,
@@ -66,9 +67,11 @@ const Wrap = styled.span`
   height: 100%;
 `;
 
+// its icon, its label, or both (an icon before its label: PROCESS)
 const Content = styled.span`
   display: flex;
   align-items: center;
+  gap: 5px;
   transition:
     opacity 150ms,
     filter 150ms;
@@ -112,6 +115,12 @@ const Key = styled.button<{ $lit: string }>`
 
   &.on:hover {
     background: ${({ $lit }) => hexToRgba($lit, 0.18)};
+  }
+
+  /* what it opens is open (a popover under it): white over a lighter plate */
+  &[aria-expanded='true'] {
+    color: ${theme.colors.white};
+    background: ${hexToRgba(theme.colors.white, 0.12)};
   }
 
   &.on ${Content} {
@@ -174,14 +183,20 @@ export const keyTip = (name: string, hint?: string, why?: string) => (
 type KeyProps = Omit<Props, 'on' | 'onChange'> & {
   // lit and pressed (a switch on); none: a key that acts once
   pressed?: boolean;
+  // a key that opens something (a popover): whether it is open
+  expanded?: boolean;
   onClick?: () => void;
+  // the element of the key for what opens under it (a popover of antd passes it, as a prop of React 19)
+  ref?: React.Ref<HTMLSpanElement>;
 };
 
 // a key of a plate: its label (lit while pressed); hovered a while, a tooltip the pointer passes through tells its
 // name, what it does and, disabled, why (its plate's reason first)
 const PlateKey = ({
   pressed,
+  expanded,
   onClick,
+  ref,
   name,
   label,
   icon,
@@ -202,12 +217,13 @@ const PlateKey = ({
       styles={TIP_STYLES}
       title={keyTip(name, hint, off ? why : undefined)}
     >
-      <Wrap {...midi}>
+      <Wrap ref={ref} {...midi}>
         <Key
           type='button'
           className={cls(className, { on: pressed })}
           $lit={lit}
           aria-pressed={pressed}
+          aria-expanded={expanded}
           aria-label={name}
           disabled={off}
           // no focus, nor does a press move it: Space would switch a focused key
@@ -227,11 +243,11 @@ export const SwitchKey = ({ on, onChange, ...props }: Props) => (
   <PlateKey {...props} pressed={on} onClick={() => onChange?.(!on)} />
 );
 
-// a key of a plate that does something once (Undo, Quantize) rather than switch a mode: the look and the tooltip of
-// SwitchKey, never lit, no pressed state
-export const ActionKey = (props: Omit<Props, 'on' | 'onChange' | 'lit'> & { onClick?: () => void }) => (
-  <PlateKey {...props} />
-);
+// a key of a plate that does something once (Undo, Quantize) rather than switch a mode, or opens something (a popover
+// under it: `expanded` while it is open): the look and the tooltip of SwitchKey, never lit, no pressed state
+export const ActionKey = (
+  props: Omit<Props, 'on' | 'onChange' | 'lit'> & Pick<KeyProps, 'expanded' | 'onClick' | 'ref'>
+) => <PlateKey {...props} />;
 
 const LINE = `1px solid ${theme.colors.primaryDarkMediumContrast}`;
 

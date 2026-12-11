@@ -189,6 +189,18 @@ describe('feature_used', () => {
     expect(features()).toEqual([]);
   });
 
+  it('a table drawn and undone, or put back by a preset of its path, is no use of the oscillator', async () => {
+    const { osc1 } = await setup();
+    const { features } = recordAnalytics();
+    osc1[1].recordTable();
+    osc1[1].editTable([Float32Array.from([0, 0.5, 0, -0.5])], { morph: true });
+    osc1[1].undoTable();
+    osc1[1].redoTable();
+    applySnapshot({ osc1: { p: osc1[0].$waveTablePath.value } });
+    expect(osc1[0].$edited.value).toBe(false);
+    expect(features()).toEqual([]);
+  });
+
   it('a key of the piano on the screen: its own input', () => {
     const { features } = recordAnalytics();
     const [{ $onPress }, { onScreenPress }] = createInputController();

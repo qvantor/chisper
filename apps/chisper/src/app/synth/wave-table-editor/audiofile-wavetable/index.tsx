@@ -16,7 +16,7 @@ interface Props {
 // the drop screen until a file is taken; an audio file is cut into waves here, a WAV wavetable plays as it is
 export default ({ onWavetable }: Props) => {
   const oscillator = useOscillatorContext();
-  const [, { setWaveTable }] = oscillator;
+  const [, { setWaveTable, recordTable }] = oscillator;
   const [audioBuffer, setAudioBuffer] = React.useState<Float32Array>(initialBuffer);
   const setAudioBufferInternal = (buffer: Float32Array) => {
     initialBuffer = buffer;
@@ -25,6 +25,7 @@ export default ({ onWavetable }: Props) => {
   const takeWavetable = ({ frames, morph }: Wavetable) => {
     // an audio file cut before is let go: back on this tab the drop screen shows, the table stays
     setAudioBufferInternal(NO_AUDIO);
+    recordTable();
     setWaveTable(frames, morph);
     onWavetable?.();
   };

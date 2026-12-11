@@ -1,7 +1,8 @@
 import React from 'react';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
-import { FileOption, FileSelect, isFolder, SelectProgress } from '../../../common/components';
-import { useWavetables, useOscillatorContext } from '../hooks';
+import { FileSelect, SelectProgress } from '../../../common/components';
+import { useTableReplaceGuard } from '../../wave-table-editor/edited-tables';
+import { labelOf, useWavetables, useOscillatorContext } from '../hooks';
 
 const TableProgress = () => {
   const [{ $tableProgress }] = useOscillatorContext();
@@ -11,30 +12,29 @@ const TableProgress = () => {
 // the table of the oscillator, by pack and category; ◀ ▶ through all of them
 export const WaveSelector = () => {
   const { options: wavetables, status } = useWavetables();
-  const [{ $waveTablePath }, { setWaveTablePath }] = useOscillatorContext();
+  const oscillator = useOscillatorContext();
+  const [{ $waveTablePath }, { setWaveTablePath }] = oscillator;
   const waveTablePath = useBehaviorSubject($waveTablePath);
-  // the label of the last option found down the path (a key the list hasn't is passed over), until then Loading...
-  const label = React.useMemo(() => {
-    let level: FileOption[] | undefined = wavetables;
-    let found = 'Loading...';
-    for (const key of waveTablePath) {
-      const option: FileOption | undefined = level?.find((other) => other.value === key);
-      if (!option) continue;
-      found = option.label;
-      level = isFolder(option) ? option.children : undefined;
-    }
-    return found;
-  }, [waveTablePath, wavetables]);
+  // another table over a drawn one asks first
+  const { guard, dialog } = useTableReplaceGuard(oscillator);
+  // the label of the last option found down the path, until then Loading...
+  const label = React.useMemo(
+    () => labelOf(waveTablePath, wavetables) ?? 'Loading...',
+    [waveTablePath, wavetables]
+  );
 
   return (
-    <FileSelect
-      options={wavetables}
-      value={waveTablePath}
-      setValue={setWaveTablePath}
-      progress={<TableProgress />}
-      label={label}
-      title='Wavetable'
-      status={status}
-    />
+    <>
+      <FileSelect
+        options={wavetables}
+        value={waveTablePath}
+        setValue={(path) => guard(() => setWaveTablePath(path))}
+        progress={<TableProgress />}
+        label={label}
+        title='Wavetable'
+        status={status}
+      />
+      {dialog}
+    </>
   );
 };

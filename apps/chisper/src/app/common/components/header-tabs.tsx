@@ -32,6 +32,12 @@ const Tab = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
     flex: none;
     font-size: 13px;
   }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+    background: none;
+  }
 `;
 
 // a choice of one of a few in the header of a dialog (the lists of the presets): radios in a track on the grey of the

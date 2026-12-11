@@ -1,12 +1,28 @@
 import React from 'react';
 import toast from 'react-hot-toast';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import hexToRgba from 'hex-to-rgba';
+import { Handle, type HandleProps, theme } from '@chisper/ui-kit';
+import { drawn } from '@chisper/ui-kit/test-utils';
 import { recordAnalytics } from '../../../../test-utils/analytics';
 import { createOscillator } from '../../../../test-utils/models';
+import { click, laidOut } from '../../../../test-utils/table-editor';
 import { ascii, chunk, data, fmt, riff } from '../../../../test-utils/wav-file';
 import { OscillatorContext } from '../../oscillator/hooks';
+import { TableEditorProvider } from '../modules/table-editor';
 import AudiofileTab from './index';
+
+jest.mock('@chisper/ui-kit', () => {
+  const actual = jest.requireActual('@chisper/ui-kit');
+  return { ...actual, Handle: jest.fn((props) => actual.Handle(props)) };
+});
+// the props of the knob of a label as it rendered last
+const knob = (label: string) =>
+  (Handle as unknown as jest.Mock).mock.calls
+    .map(([props]) => props as HandleProps)
+    .filter((props) => props.label === label)
+    .at(-1) as HandleProps;
 
 const WAVE = 2048;
 
@@ -37,13 +53,23 @@ const setup = () => {
   const onWavetable = jest.fn();
   render(
     <OscillatorContext.Provider value={oscillator}>
-      <AudiofileTab onWavetable={onWavetable} />
+      <TableEditorProvider initial={undefined} oscillator={oscillator}>
+        <AudiofileTab onWavetable={onWavetable} />
+      </TableEditorProvider>
     </OscillatorContext.Provider>
   );
   const [model] = oscillator;
   const table = () => model.$waveTable.value.map(($wave) => $wave.value);
   return { model, table, onWavetable, user: userEvent.setup() };
 };
+
+const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+// the windows of the cuts drawn: their starts, the one of the frame shown brighter
+const cutLines = () =>
+  drawn(screen.getByTestId('sound-cuts'))
+    .filter(({ rects }) => rects.length === 1 && rects[0][2] === 1)
+    .map(({ style }) => style);
+const thumb = (n: number) => screen.getByRole('button', { name: `Frame ${n}: show it` });
 
 const choose = async (user: ReturnType<typeof userEvent.setup>, file: File) => {
   await user.click(screen.getByRole('button', { name: 'Choose a file' }));
@@ -96,6 +122,45 @@ describe('the Audio file tab of the wavetable editor', () => {
 
     await user.click(screen.getByRole('button', { name: 'Another file' }));
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeInTheDocument();
+  });
+
+  it('shows the sound and its cuts on canvases, the frame shown on its grid; a frame clicked shows it, no menu', async () => {
+    await laidOut(600, async () => {
+      const { user } = setup();
+      await choose(
+        user,
+        fileOf('voice.wav', wav(Float32Array.from({ length: 44100 }, (_, i) => Math.sin(i / 9))))
+      );
+      await screen.findByText('W Count');
+      await nextFrame();
+
+      // the sound a column of pixels each, the cuts a line at the start of each, the first one shown
+      const columns = drawn(screen.getByTestId('sound')).filter(({ style }) => style.startsWith('rgba'));
+      expect(columns).toHaveLength(600);
+      const shown = hexToRgba(theme.colors.thirdAccent, 1);
+      const other = hexToRgba(theme.colors.thirdAccent, 0.45);
+      expect(cutLines()).toEqual([shown, ...new Array(31).fill(other)]);
+      expect(screen.getByText('Frame 1 of 32')).toBeInTheDocument();
+      expect(drawn(screen.getByTestId('frame-preview')).length).toBeGreaterThan(0);
+
+      // the strip of the Draw tab, read-only: a click shows its frame
+      click(thumb(5));
+      await nextFrame();
+      expect(thumb(5)).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByText('Frame 5 of 32')).toBeInTheDocument();
+      expect(cutLines().indexOf(shown)).toBe(4);
+      fireEvent.contextMenu(thumb(5));
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Add a frame/ })).toBeNull();
+
+      // fewer waves: fewer cuts
+      act(() => knob('W Count').onChange?.(31));
+      await nextFrame();
+      expect(cutLines()).toHaveLength(31);
+
+      // (the file is kept while the editor is closed: let go for the next case)
+      await user.click(screen.getByRole('button', { name: 'Another file' }));
+    });
   });
 
   it('tells why a file is not taken: too long, not audio, not decodable', async () => {

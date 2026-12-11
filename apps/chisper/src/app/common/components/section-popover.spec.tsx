@@ -39,6 +39,17 @@ describe('SectionPopover', () => {
     expect(window.getComputedStyle(content).maxWidth).toBe('calc(100vw - 44px)');
   });
 
+  it('cuts a long title short: never wider than its card (the page would scroll)', async () => {
+    render(<Section />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await screen.findByText('the screen');
+    const title = window.getComputedStyle(screen.getByText('MIDI'));
+    expect(title.minWidth).toBe('0');
+    expect(title.overflow).toBe('hidden');
+    expect(title.textOverflow).toBe('ellipsis');
+    expect(title.whiteSpace).toBe('nowrap');
+  });
+
   it('opens from the right edge of its key, or from its left one', async () => {
     const { unmount } = render(<Section />);
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));

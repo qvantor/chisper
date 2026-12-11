@@ -1,7 +1,6 @@
 import React from 'react';
 import { styled } from 'styled-components';
 import cls from 'classnames';
-import hexToRgba from 'hex-to-rgba';
 import { MdFiberManualRecord, MdPlayArrow, MdStop } from 'react-icons/md';
 import {
   AiOutlineColumnWidth,
@@ -27,7 +26,7 @@ import {
   theme,
 } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
-import { Spacer } from '../../../common/components';
+import { Spacer, Strip, StripGroup, STRIP_LINE } from '../../../common/components';
 import { useTrack } from '../modules/track';
 import { GRID_STEPS, gridIndex } from '../track-edit';
 import { PositionDisplay } from './play-position';
@@ -35,45 +34,9 @@ import { KEYS } from './roll-shortcuts';
 import { TempoDisplay } from './tempo-display';
 import { RollEditor } from './use-roll-editor';
 
-const LINE = `1px solid ${theme.colors.primaryDarkMediumContrast}`;
-
-// a strip of the screen of the roll, over it: its groups by what they do, apart, the view on its right end; scrolled
-// across where it doesn't fit
-const Root = styled.div`
-  flex: none;
-  display: flex;
-  gap: 6px;
-  height: 32px;
-  padding: 3px;
-  border-bottom: ${LINE};
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-`;
-
-// a group: a plate of its own, a little lighter than the screen, its parts (values, keys) a line apart
-const Group = styled.div`
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 3px;
-  background: ${hexToRgba(theme.colors.primaryDarkMediumContrast, 0.45)};
-
-  & > * + * {
-    border-left: ${LINE};
-  }
-
-  /* its plates of keys on its plate */
-  & > [role='group'] {
-    background: transparent;
-    border-radius: 0;
-  }
+// the strip of the roll, over the rest of its screen: the view on its right end
+const Root = styled(Strip)`
+  border-bottom: ${STRIP_LINE};
 `;
 
 // a value of the strip, as tall as it
@@ -108,7 +71,7 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
   return (
     <Root className={cls({ compact })} data-testid='roll-strip'>
       {/* the transport: Play, where the output plays, the tempo */}
-      <Group role='group' aria-label='Transport'>
+      <StripGroup role='group' aria-label='Transport'>
         <SwitchKeys aria-label='Play'>
           <SwitchKey
             on={armed}
@@ -147,9 +110,9 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
         <PositionDisplay />
         {/* the tempo of the clip is the tempo of the synth */}
         {!compact && <TempoDisplay />}
-      </Group>
+      </StripGroup>
       {/* the grid and its snap */}
-      <Group role='group' aria-label='Grid'>
+      <StripGroup role='group' aria-label='Grid'>
         <Value
           label='GRID'
           name='Grid'
@@ -172,11 +135,11 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
             />
           </SwitchKeys>
         )}
-      </Group>
+      </StripGroup>
       {/* the tools: select or draw (one of them on: a press on the other switches, the keys too), the sound of the
           edits */}
       {!compact && (
-        <Group role='group' aria-label='Tools'>
+        <StripGroup role='group' aria-label='Tools'>
           <SwitchKeys aria-label='Mode'>
             <SwitchKey
               on={editor.mode === 'select'}
@@ -202,11 +165,11 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
               hint='Hear the notes as they are added and selected'
             />
           </SwitchKeys>
-        </Group>
+        </StripGroup>
       )}
       {/* the edits of the selected notes, or of all */}
       {!compact && (
-        <Group role='group' aria-label='Edits'>
+        <StripGroup role='group' aria-label='Edits'>
           <SwitchKeys aria-label='Edits of the notes'>
             <ActionKey
               name='Quantize'
@@ -221,10 +184,10 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
               onClick={editor.legato}
             />
           </SwitchKeys>
-        </Group>
+        </StripGroup>
       )}
       {/* the undo */}
-      <Group role='group' aria-label='History'>
+      <StripGroup role='group' aria-label='History'>
         <SwitchKeys aria-label='Undo and redo'>
           <ActionKey
             name='Undo'
@@ -241,12 +204,12 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
             onClick={editor.redo}
           />
         </SwitchKeys>
-      </Group>
+      </StripGroup>
       {/* the view, on the right end: following the playhead, the zoom */}
       {!compact && (
         <>
           <Spacer />
-          <Group role='group' aria-label='View'>
+          <StripGroup role='group' aria-label='View'>
             <SwitchKeys aria-label='Follow'>
               <SwitchKey
                 on={editor.follow}
@@ -276,7 +239,7 @@ export const RollStrip = ({ editor, compact = false }: Props) => {
                 onClick={editor.zoomIn}
               />
             </SwitchKeys>
-          </Group>
+          </StripGroup>
         </>
       )}
     </Root>

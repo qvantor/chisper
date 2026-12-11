@@ -1,35 +1,65 @@
 import React from 'react';
 import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
-import { AUDIO_ACCEPT, FileDrop, isAudioFile, textLight14, theme } from '@chisper/ui-kit';
+import { MdOutlineAudioFile } from 'react-icons/md';
+import {
+  ActionKey,
+  AUDIO_ACCEPT,
+  FileDrop,
+  isAudioFile,
+  SwitchKeys,
+  text12,
+  text14,
+  theme,
+} from '@chisper/ui-kit';
+import { ImportIcon, screenStyle, StripGroup } from '../../../../../common/components';
 import { featureUsed } from '../../../../../common/services/analytics';
 import { MAX_FRAMES } from '../../../../common/wavetable/wavetable-mipmap';
 import { AudioFile, readAudioFile } from '../../../../services/audio-file';
 import { Wavetable } from '../../../../services/wavetable';
-import { Button, Examples } from './examples';
+import { Examples } from './examples';
 
-const DropText = styled.div`
+const { colors } = theme;
+
+// a screen of the editor as large as the tab, what it takes in the middle
+const Drop = styled(FileDrop)`
+  ${screenStyle};
+  flex: 1 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  height: 100%;
-  gap: 5px;
-
-  h1 {
-    text-transform: uppercase;
-    font-weight: 600;
-    color: ${theme.colors.primaryLowContrast};
-  }
-
-  span {
-    ${textLight14};
-    color: ${theme.colors.primaryMediumContrast};
-  }
+  gap: 6px;
+  padding: 20px;
+  text-align: center;
 `;
 
-const Choose = styled(Button)`
-  margin-top: 20px;
+const Picture = styled(MdOutlineAudioFile)`
+  font-size: 56px;
+  color: ${colors.primaryDarkMediumContrast};
+  margin-bottom: 6px;
+`;
+
+const Title = styled.h2`
+  ${text14};
+  font-weight: 700;
+  margin: 0;
+  color: ${colors.white};
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+`;
+
+const Sizes = styled.span`
+  ${text12};
+  color: ${colors.primaryDarkHighContrast};
+`;
+
+// the plates of its keys, as high as those of a strip
+const Keys = styled.div`
+  display: flex;
+  height: 32px;
+  margin-top: 14px;
 `;
 
 // the longest audio file cut into waves
@@ -91,23 +121,40 @@ export const LoadFile = ({ onLoad, onWavetable }: Props) => {
     await loadFile(file);
   };
   return (
-    <FileDrop onFileDrop={loadFile}>
-      <DropText>
-        <h1>Drop an audio file or a WAV wavetable here</h1>
-        <span>
-          Audio up to {MAX_SECONDS} seconds, a wavetable of up to {MAX_FRAMES} waves
-        </span>
-        <input
-          ref={input}
-          type='file'
-          accept={AUDIO_ACCEPT}
-          onChange={onChosen}
-          hidden
-          aria-label='Audio or wavetable file'
-        />
-        <Choose onClick={() => input.current?.click()}>Choose a file</Choose>
+    <Drop onFileDrop={loadFile}>
+      <Picture aria-hidden />
+      <Title>Drop an audio file or a WAV wavetable here</Title>
+      <Sizes>
+        Audio up to {MAX_SECONDS} seconds, a wavetable of up to {MAX_FRAMES} waves
+      </Sizes>
+      <input
+        ref={input}
+        type='file'
+        accept={AUDIO_ACCEPT}
+        onChange={onChosen}
+        hidden
+        aria-label='Audio or wavetable file'
+      />
+      <Keys>
+        <StripGroup role='group' aria-label='File'>
+          <SwitchKeys aria-label='Open a file'>
+            <ActionKey
+              name='Choose a file'
+              hint='WAV, MP3, OGG, FLAC, M4A: whatever your browser plays'
+              icon={
+                <>
+                  <ImportIcon />
+                  CHOOSE A FILE
+                </>
+              }
+              onClick={() => input.current?.click()}
+            />
+          </SwitchKeys>
+        </StripGroup>
+      </Keys>
+      <Keys>
         <Examples onLoad={load} />
-      </DropText>
-    </FileDrop>
+      </Keys>
+    </Drop>
   );
 };

@@ -59,8 +59,6 @@ const stack = async (browser, pictures, scale, gap = 12) => {
 const landing = async (browser, devices) => {
   const synth = await open(browser, 'biting-brass-keys', { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
   await synth.screenshot({ path: file('synth') });
-  await openEditor(synth);
-  await synth.screenshot({ path: file('editor'), clip: EDITOR_CLIP });
   await synth.close();
 
   // both oscillators, one over the other
@@ -238,7 +236,7 @@ const headerPage = async (fallback) => {
 };
 
 // the wavetable editor open on the first oscillator, below the header (the dots of the routes of the knobs under it
-// show through its modal: their z-index)
+// show through its window: their z-index)
 const EDITOR_CLIP = { x: 0, y: HEADER, width: VIEWPORT.width, height: VIEWPORT.height - HEADER };
 const openEditor = async (page) => {
   await page.addStyleTag({ content: '[class*="amount-dot__Root"] { visibility: hidden; }' });
@@ -323,12 +321,6 @@ const manual = async (browser, devices) => {
   await popover(drone).screenshot({ path: manualFile('wavetable-browser') });
   await drone.close();
 
-  // the editor of that table: drawing a frame
-  const table = await open(browser, 'ufo-drone', { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
-  await openEditor(table);
-  await table.screenshot({ path: manualFile('editor-draw'), clip: EDITOR_CLIP });
-  await table.close();
-
   // a phone: its keys
   const phone = await open(browser, 'theremin', phoneOf(devices));
   await phone.getByRole('button', { name: 'Keys' }).click();
@@ -411,16 +403,31 @@ const effects = async (browser) => {
   await page.close();
 };
 
-// the screen of a file in the wavetable editor: an audio file cut into waves (the synth with no
-// preset, from any server of the app: a local build of a change of the editor not yet on production)
+// the wavetable editor, from any server of the app (a local build of a change of the editor not yet on production):
+// its Draw tab on the table of a preset (the picture of the landing, and of the manual), then the screen of a file, an
+// audio file cut into waves (the synth with no preset)
 const editor = async (browser) => {
   fs.mkdirSync(MANUAL, { recursive: true });
+  const synth = await open(browser, 'biting-brass-keys', { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
+  await openEditor(synth);
+  await synth.screenshot({ path: file('editor'), clip: EDITOR_CLIP });
+  await synth.close();
+
+  // the editor of the table of the drone: its frames, harmonics and wave, the pointer over the wave (its readout)
+  const table = await open(browser, 'ufo-drone', { viewport: VIEWPORT, deviceScaleFactor: 1.5 });
+  await openEditor(table);
+  const wave = await table.getByLabel('Wave of the frame').boundingBox();
+  if (wave) await table.mouse.move(wave.x + wave.width * 0.3, wave.y + wave.height * 0.3);
+  await table.waitForTimeout(300);
+  await table.screenshot({ path: manualFile('editor-draw'), clip: EDITOR_CLIP });
+  await table.close();
+
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1.5 });
   await page.goto(URL_BASE, { waitUntil: 'networkidle' });
   await page.waitForTimeout(3000);
   await page.addStyleTag({ content: '#sleek-button { display: none !important; }' });
   await openEditor(page);
-  await page.getByRole('tab', { name: 'Audio file' }).click();
+  await page.getByRole('radio', { name: 'Audio file' }).click();
   await page.waitForTimeout(800);
   await page.getByRole('button', { name: 'Bass sound' }).click();
   await page.getByText('W Count', { exact: true }).waitFor();

@@ -14,6 +14,8 @@ import {
   ChoiceKeys,
   Dialog,
   DialogIntro,
+  DownloadIcon,
+  Ext,
   GroupLabel,
   Key,
   PopoverGroup,
@@ -40,7 +42,6 @@ import { safeFileName } from '../midi-file';
 import { lengthLabel } from '../track-edit';
 import { useTrack } from '../modules/track';
 import { ClipIcon, HeadroomIcon, LimitedIcon, LoopIcon, TailIcon } from './export-icons';
-import { DownloadIcon, Ext } from './header-icons';
 import { rollTempo } from './tempo-display';
 
 const { colors } = theme;

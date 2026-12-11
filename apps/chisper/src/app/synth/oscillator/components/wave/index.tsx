@@ -1,10 +1,13 @@
 import React from 'react';
 import { EditFilled } from '@ant-design/icons';
 import { styled } from 'styled-components';
-import { theme, Modal, Deactivated, HandleModulation } from '@chisper/ui-kit';
+import { filter } from 'rxjs';
+import { theme, Deactivated, HandleModulation, useIsMobile } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { featureUsed } from '../../../../common/services/analytics';
-import WaveTableEditor from '../../../wave-table-editor';
+import { PresetsContext } from '../../../../presets/modules/presets';
+import { EditedBadge } from '../../../wave-table-editor/edited-badge';
+import { EditorWindow } from '../../../wave-table-editor/editor-window';
 import { useHeld, useOscillatorContext } from '../../hooks';
 import { OscillatorStatus } from '../oscillator-status';
 import { Chart } from './chart';
@@ -27,11 +30,18 @@ const ChartArea = styled.div`
   position: relative;
 `;
 
-const EditIcon = styled(EditFilled)`
+// the top left corner of the wave: the button of the editor, the mark of a table edited while it is closed
+const Corner = styled.div`
   position: absolute;
   top: 5px;
   left: 5px;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const EditIcon = styled(EditFilled)`
   color: ${theme.colors.primaryDarkHighContrast};
   padding: 5px;
   border: 1px solid ${theme.colors.primaryDarkMediumContrast};
@@ -68,7 +78,7 @@ export const Wave = ({
   onUnisonActiveChange,
   compact,
 }: Props) => {
-  const [{ $active }] = useOscillatorContext();
+  const [{ $active, $edited }] = useOscillatorContext();
   const [editorOpen, setEditorOpen] = React.useState(false);
   // Phase and Phase rand held under the wave (both at once with two fingers): the chart shows them
   const [$phaseHeld, holdPhase] = useHeld();
@@ -76,18 +86,33 @@ export const Wave = ({
     if (!editorOpen) featureUsed('wavetable_editor', 'open');
     setEditorOpen(!editorOpen);
   };
+  // the browser of the presets opening closes the editor: two windows over the synth, the browser was under it
+  const presets = React.useContext(PresetsContext);
+  React.useEffect(() => {
+    if (!presets) return;
+    const subscription = presets[0].$browserOpen.pipe(filter(Boolean)).subscribe(() => setEditorOpen(false));
+    return () => subscription.unsubscribe();
+  }, [presets]);
   const active = useBehaviorSubject($active);
+  const edited = useBehaviorSubject($edited);
+  // no editor on a phone (a finger can't draw a frame of 2048 samples); one open closes as the screen narrows
+  const mobile = useIsMobile();
+  const open = editorOpen && !mobile;
   return (
     <Root>
       <PitchInfo target={target} compact={compact} />
       <ChartArea>
         {!active && <Deactivated />}
         <OscillatorStatus />
-        <EditIcon onClick={toggleEditorOpen} />
-        {editorOpen ? (
-          <Modal onClose={toggleEditorOpen} name='Oscillator wavetable edit'>
-            <WaveTableEditor />
-          </Modal>
+        {/* (the editor open has the mark in its bar) */}
+        {(!mobile || (edited && !open)) && (
+          <Corner>
+            {!mobile && <EditIcon role='button' aria-label='Edit the wavetable' onClick={toggleEditorOpen} />}
+            {edited && !open && <EditedBadge dark />}
+          </Corner>
+        )}
+        {open ? (
+          <EditorWindow oscName={target === 'osc1' ? 'Osc 1' : 'Osc 2'} onClose={toggleEditorOpen} />
         ) : (
           <Chart
             $phaseVisible={$phaseHeld}

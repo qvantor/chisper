@@ -6,6 +6,7 @@ import { createOscillator } from '../../../../test-utils/models';
 import { OscillatorContext } from '../hooks';
 import { useWavetables } from '../hooks/use-wavetables';
 import { fileRow } from '../../../../test-utils/file-rows';
+import { EditedTablesContext } from '../../wave-table-editor/edited-tables';
 import { WaveSelector } from './wave-selector';
 
 jest.mock('../hooks/use-wavetables', () => ({
@@ -40,13 +41,15 @@ const setup = async (
   await waitFor(() => expect(model.$waveTableLoading.value).toBe(false));
   const user = userEvent.setup();
   render(
-    <OscillatorContext.Provider value={oscillator}>
-      <WaveSelector />
-    </OscillatorContext.Provider>
+    <EditedTablesContext.Provider value={[{ name: 'Osc 1', oscillator }]}>
+      <OscillatorContext.Provider value={oscillator}>
+        <WaveSelector />
+      </OscillatorContext.Provider>
+    </EditedTablesContext.Provider>
   );
   const click = (element: Element) => act(() => user.click(element));
   const path = () => model.$waveTablePath.value;
-  return { click, path, model };
+  return { click, path, model, actions: oscillator[1] };
 };
 
 const next = () => screen.getByRole('button', { name: 'Next' });
@@ -135,5 +138,28 @@ describe('WaveSelector', () => {
     expect(path()).toEqual(['Other', 'Other/Pulse.wav']);
     await click(previous());
     expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+  });
+
+  it('asks before another table replaces a drawn one: Cancel keeps it, Replace takes the other', async () => {
+    const { click, path, model, actions } = await setup();
+    act(() => actions.editFrame(0, Float32Array.from([0, 0.5, 0, -0.5])));
+    expect(model.$edited.value).toBe(true);
+    // (its mark is the wave's, by the button of the editor)
+    expect(screen.queryByText('edited')).toBeNull();
+
+    await click(next());
+    const dialog = screen.getByRole('dialog', { name: 'Replace the drawn table of Osc 1?' });
+    await click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(path()).toEqual(['ESW', 'Analog', 'ESW/Analog/Square.wav']);
+    expect(model.$edited.value).toBe(true);
+
+    await click(next());
+    await click(
+      within(screen.getByRole('dialog', { name: /Replace the drawn table/ })).getByRole('button', {
+        name: 'Replace',
+      })
+    );
+    expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+    await waitFor(() => expect(model.$edited.value).toBe(false));
   });
 });

@@ -2,21 +2,34 @@ import React from 'react';
 import { styled } from 'styled-components';
 import cls from 'classnames';
 import hexToRgba from 'hex-to-rgba';
-import { Dropdown, Tooltip } from 'antd';
+import { Dropdown } from 'antd';
 import { LoadingOutlined } from '@ant-design/icons';
 import { AiOutlineClose, AiOutlineDown, AiOutlineLink, AiOutlineSave } from 'react-icons/ai';
 import { CLIP_BAR, CLIP_NAME_MAX_LENGTH, type Clip } from '@chisper/preset-schema';
 import { theme } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { number } from '@chisper/math';
-import { Bar, BarTitle, DirtyDot, Key, Spacer } from '../../../common/components';
+import {
+  Bar,
+  BarTitle,
+  DirtyDot,
+  DownloadIcon,
+  Ext,
+  ImportIcon,
+  Key,
+  NewClipIcon,
+  Segment,
+  ShortcutsIcon,
+  ShortcutsPopover,
+  Spacer,
+  TipKey,
+} from '../../../common/components';
 import { saveFile } from '../../../common/services';
 import { countBucket, featureUsed, track } from '../../../common/services/analytics';
 import { useTrack } from '../modules/track';
 import { midiFileName, writeMidiFile } from '../midi-file';
 import { ExportWav } from './export-wav-dialog';
-import { DownloadIcon, Ext, ImportIcon, NewClipIcon, ShortcutsIcon } from './header-icons';
-import { ShortcutsPopover } from './roll-shortcuts';
+import { ROLL_SHORTCUTS } from './roll-shortcuts';
 import { SaveKind } from './use-clip-saving';
 import { RollEditor } from './use-roll-editor';
 
@@ -48,65 +61,6 @@ const Name = styled.input`
     background: ${hexToRgba(theme.colors.primaryDark, 0.25)};
   }
 `;
-
-// a section of the keys of the header (the clip, its files, its link): a plate of the gray of the bar a little
-// darker, its keys a line of the gray of the bar apart (as the groups of the strip on the screen). Empty (no .wav
-// outside the synth): none
-const Segment = styled.div`
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  height: 22px;
-  margin: 0 2px;
-  border-radius: 3px;
-  background: ${hexToRgba(theme.colors.primaryDark, 0.12)};
-
-  &:empty {
-    display: none;
-  }
-
-  /* a key in a tooltip's wrapper (a key that tells why it is off) */
-  & > span {
-    display: flex;
-  }
-
-  && > * + * {
-    border-left: 1px solid ${theme.colors.primaryLowContrast};
-  }
-
-  & button {
-    height: auto;
-    border-radius: 0;
-  }
-
-  /* lit over the plate (the light of a key of the bar would be the gray of the bar again) */
-  && button:hover:not(:disabled):not(:active) {
-    background: ${hexToRgba(WHITE, 0.3)};
-  }
-
-  & > :first-child,
-  & > :first-child > button {
-    border-top-left-radius: 3px;
-    border-bottom-left-radius: 3px;
-  }
-
-  & > :last-child,
-  & > :last-child > button {
-    border-top-right-radius: 3px;
-    border-bottom-right-radius: 3px;
-  }
-
-  && .square {
-    width: 20px;
-  }
-`;
-
-// a key with its tooltip (as the keys of the strip: after a while)
-const TipKey = ({ tip, ...props }: React.ComponentProps<typeof Key> & { tip: string }) => (
-  <Tooltip title={tip}>
-    <Key {...props} />
-  </Tooltip>
-);
 
 // a .mid in place of the notes (the key, or a file dropped on the roll)
 export const readMidiFile = (file: File, importMidi: (bytes: ArrayBuffer) => boolean) =>
@@ -157,7 +111,12 @@ export const RollHeader = ({ editor, onSave, saving, onClose, compact = false }:
       <Spacer />
       {!compact && (
         <>
-          <ShortcutsPopover open={editor.shortcutsOpen} onOpenChange={editor.setShortcutsOpen}>
+          <ShortcutsPopover
+            open={editor.shortcutsOpen}
+            onOpenChange={editor.setShortcutsOpen}
+            shortcuts={ROLL_SHORTCUTS}
+            testId='roll-shortcuts'
+          >
             <Key className={cls('square', { open: editor.shortcutsOpen })} aria-label='Shortcuts'>
               <ShortcutsIcon />
             </Key>

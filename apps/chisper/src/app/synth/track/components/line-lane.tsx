@@ -7,6 +7,7 @@ import { number } from '@chisper/math';
 import { AutoPoint, AutoShape, MacroId, MACROS } from '@chisper/preset-schema';
 import { text12, theme, useCanvas, useElementSize } from '@chisper/ui-kit';
 import { useBehaviorSubjectField } from '@chisper/rxjs-react';
+import { modKey } from '../../../common/components';
 import { useModulation } from '../../common/modules';
 import { MACRO_LINE_COLORS } from '../../envelope/envelope-colors';
 import { MacroKnob } from '../../macros';
@@ -49,7 +50,6 @@ import {
   yLevel,
 } from '../lane-view';
 import { DRAG_SLOP, ERASE_CURSOR, releaseLost, RIGHT_BUTTON, RollCell, RollCorner } from './roll-cell';
-import { modKey } from './roll-shortcuts';
 import { usePlayhead, useViewX } from './use-playhead';
 import { RollEditor } from './use-roll-editor';
 

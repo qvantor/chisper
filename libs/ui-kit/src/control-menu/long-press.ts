@@ -4,10 +4,10 @@ import { LONG_PRESS, STILL } from '../amount-dot';
 
 // a press of a control from its pointerdown, followed while it is held (one pointer, the main button), that a long
 // press or a right click may take: `track` it with `onMove` while it moves the control and `onEnd` when it is let go
-// or lost (`tapped`: a finger let go where it was pressed, the press not taken). A finger (`waits`) moves it only once
-// past STILL px; held still LONG_PRESS ms the press is taken (`onLongPress`). A press taken moves the control no more.
-// `take` takes the press held now (a right click: Ctrl+click, the menu of Android after a long press): false when it
-// was taken already
+// or lost (`tapped`: a finger let go where it was pressed, the press not taken; then whether it was lost and the event
+// that ended it, as `trackPointer` tells them). A finger (`waits`) moves it only once past STILL px; held still
+// LONG_PRESS ms the press is taken (`onLongPress`). A press taken moves the control no more. `take` takes the press
+// held now (a right click: Ctrl+click, the menu of Android after a long press): false when it was taken already
 export const useLongPress = () => {
   const [trackPointer] = React.useState(singlePointerTracker);
   const held = React.useRef<{ taken: boolean } | null>(null);
@@ -31,7 +31,7 @@ export const useLongPress = () => {
       waits: boolean;
       onLongPress: () => void;
       onMove: (move: PointerEvent) => void;
-      onEnd?: (tapped: boolean) => void;
+      onEnd?: (tapped: boolean, lost: boolean, e?: PointerEvent) => void;
     }
   ) => {
     const { clientX, clientY } = e;
@@ -48,10 +48,10 @@ export const useLongPress = () => {
         }
         if (!still) onMove(move);
       },
-      (lost) => {
+      (lost, end) => {
         window.clearTimeout(timer);
         if (held.current === press) held.current = null;
-        onEnd?.(!lost && still && !press.taken);
+        onEnd?.(!lost && still && !press.taken, lost, end);
       }
     );
     if (!tracked) return false;

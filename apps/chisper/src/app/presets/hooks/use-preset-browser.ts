@@ -23,6 +23,7 @@ import {
 } from '@chisper/preset-schema';
 import { featureUsed } from '../../common/services/analytics';
 import { AuditionBlock, useTrack } from '../../synth/track/modules/track';
+import { useTableReplaceGuard } from '../../synth/wave-table-editor/edited-tables';
 import {
   CurrentPreset,
   keepOrder,
@@ -356,23 +357,27 @@ export const usePresetBrowser = () => {
 
   // the preset is applied right away, the browser stays open to compare sounds (◀ ▶ walk this list, `list`: the rows
   // as a step has them, a page loaded by it; loadById opens the preset of a link too: the use is the click's); a clip
-  // heard stops
-  const openItem = (item: PresetListItem, list = items) => {
+  // heard stops. Another preset over a drawn table asks first (its dialog takes the keys of the browser meanwhile)
+  const { guard, dialog: replaceDialog, asking } = useTableReplaceGuard();
+  const openNow = (item: PresetListItem, list = items) => {
     stopAudition();
     featureUsed('preset', 'open');
     setList(list);
     loadById(item.id);
   };
+  const openItem = (item: PresetListItem, list = items) => guard(() => openNow(item, list));
   const select = (item: PresetListItem) => {
     setBrowserPlay(false);
     openItem(item);
   };
-  // its preset opens as a click would, its clip plays
-  const listen = (item: PresetListItem, list = items) => {
+  // its preset opens as a click would, its clip plays (the clip of the current preset asks nothing: its sound stays)
+  const listenNow = (item: PresetListItem, list = items) => {
     setBrowserPlay(true);
     setList(list);
     audition(item.id);
   };
+  const listen = (item: PresetListItem, list = items) =>
+    item.id === $current.value?.id ? listenNow(item, list) : guard(() => listenNow(item, list));
   const stopListening = () => {
     setBrowserPlay(false);
     stopAudition();
@@ -464,11 +469,13 @@ export const usePresetBrowser = () => {
     if (!$browserPlay.value) return openItem(item, list);
     if (playable(item)) return listen(item, list);
     // (a clip heard stops: the loop of the track is back, stopped)
-    openItem(item, list);
-    playLoop();
+    guard(() => {
+      openNow(item, list);
+      playLoop();
+    });
   };
   const close = () => setBrowserOpen(false);
-  useBrowserKeys(open && editing === null, { onToggle: togglePlay, onStep: step, onClose: close });
+  useBrowserKeys(open && editing === null && !asking, { onToggle: togglePlay, onStep: step, onClose: close });
 
   const changeFilter: FilterChange = (patch, used) => {
     if (used) featureUsed('preset', used);
@@ -542,6 +549,8 @@ export const usePresetBrowser = () => {
     editSelected: () =>
       selected?.infoKnown && setEditing({ id: selected.id, name: selected.name, ...selected.info }),
     closeEditing: () => setEditing(null),
+    // the question before another preset replaces a drawn table
+    replaceDialog,
   };
 };
 
