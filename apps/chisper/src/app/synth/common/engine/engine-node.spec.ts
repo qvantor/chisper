@@ -5,6 +5,7 @@ import { workletLoads } from '../../../../test-utils/worklet-loads';
 import type { FxStatus } from '../../fx/effects/types';
 import { lfoTable } from '../lfo/lfo-curve';
 import type { LfosState, LfoWire } from '../lfo/lfo-curve';
+import { flush } from '../../../../test-utils/flush';
 import { createEngineHost, EngineClient, MAX_REMAKES } from './engine-host';
 import { createEngineNode } from './engine-node';
 import { ENGINE_MODULE, ENGINE_PROCESSOR, EngineOptions, PROBED_NODE_OPTIONS } from './engine-params';
@@ -16,9 +17,6 @@ interface NodeStub extends AudioWorkletNode {
   connect: jest.Mock;
   disconnect: jest.Mock;
 }
-
-// the module loads asynchronously: the node exists after the pending promises settle
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 const setup = ({ failFirstLoad = false } = {}) => {
   const audioCtx = new AudioContext();

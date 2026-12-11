@@ -9,6 +9,7 @@ import { LIMITER_STAGE } from '../../common/chain/chain-params';
 import type { EngineExports } from '../../common/engine/engine-wasm';
 import { CEILING } from '../../common/limiter/limiter-params';
 import { KNEE } from '../../common/limiter/clipper-params';
+import { flush } from '../../../../test-utils/flush';
 import { MAX_TAIL, renderClip, RenderClipOptions, SEAM, SILENCE, TAIL_FADE } from './render-clip';
 import { pageSound } from './page-sound';
 import { truePeak } from './true-peak';
@@ -16,9 +17,8 @@ import { truePeak } from './true-peak';
 const RATE = 44100;
 const SAW = Array.from({ length: 2048 }, (_, i) => i / 1024 - 1);
 const SINE = Array.from({ length: 2048 }, (_, i) => Math.sin((2 * Math.PI * i) / 2048));
-// (the page: the specs of the models, their models stopped after each)
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
+// (the page: the specs of the models, their models stopped after each)
 afterEach(() => {
   stopModels();
   jest.restoreAllMocks();

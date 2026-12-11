@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Handle, HandleProps } from '@chisper/ui-kit';
-import { switchKeyTip as tip, withElementSize } from '@chisper/ui-kit/test-utils';
+import { pointer, switchKeyTip as tip, withElementSize } from '@chisper/ui-kit/test-utils';
 import { divisionIndex, TEMPO_DIVISIONS, TIME_DIVISIONS } from '@chisper/preset-schema';
 import {
   createEnvelopes,
@@ -26,23 +26,6 @@ jest.mock('@chisper/ui-kit', () => ({
   ...jest.requireActual('@chisper/ui-kit'),
   Handle: jest.fn(() => null),
 }));
-
-// jsdom has no PointerEvent: a mouse event with the pointer type name and a pointerId works for React and the
-// document listeners of the drag
-const pointer = (type: string, target: EventTarget, [clientX, clientY]: [number, number]) => {
-  const event = new MouseEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    clientX,
-    clientY,
-    button: 0,
-    buttons: 1,
-  });
-  Object.defineProperty(event, 'pointerId', { value: 1 });
-  act(() => {
-    target.dispatchEvent(event);
-  });
-};
 
 // drags a tab onto the element at the end (jsdom has no layout: elementFromPoint gives it)
 const dragTab = (name: string, onto: Element | null) => {

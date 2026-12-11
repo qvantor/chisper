@@ -247,7 +247,7 @@ export const { ModelProvider: FooProvider, useModel: useFoo } = rxModelReact('fo
 
 - `synth-core.ts` owns the single `AudioContext` and the one worklet node of the sound (`synth/common/engine/`,
   core `dsp/engine`): `[the engine node: voices → fx slots → mute · master gain → limiter or soft clip] → output →
-  destination`.
+destination`.
   Every note plays in it (the filter is inside each voice) and everything after the notes too: the voices sum
   straight into the input of the chain inside the core, a block is one call of the core and only the output crosses
   to JS. Header analysers tap the output after the limiter and sleep when nothing sounds.
@@ -864,7 +864,8 @@ an oscillator) are read, never written.
 - `libs/preset-schema`: zod schema with ranges and defaults, `normalizePreset` (4 significant digits, sorted keys),
   `presetHash` (sha256 of normalized JSON without the name → dedup), profanity filter.
 - API: `presets.mts` (`/api/presets` list/search/save with Turnstile, `/top`, `/:id` GET/PUT with edit token,
-  `/report`, `/opened`, `/name-available`), `usage.mts` (listens and stays), `clips.mts` (track clips). Edit tokens
+  `/report` with Turnstile: reports hide a preset at `REPORT_HIDE_THRESHOLD`, never a factory or a featured one,
+  `/opened`, `/name-available`), `usage.mts` (listens and stays), `clips.mts` (track clips). Edit tokens
   are returned once, stored as sha256, kept by the client in localStorage. IPs only as salted hashes. Names unique
   case-insensitively.
 - Scheduled: `recompute-scores.mts` (every 30 min: a score for every visible preset, the share of listeners who

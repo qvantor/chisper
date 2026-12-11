@@ -4,14 +4,13 @@ import { recordAnalytics } from '../../../../test-utils/analytics';
 import { createOscillator, createSynthCore, stopModels } from '../../../../test-utils/models';
 import { WorkerStub } from '../../../../test-utils/worker-stub';
 import type { Wavetable } from '../../services';
+import { flush } from '../../../../test-utils/flush';
 import { STORE_WAIT_MS } from './load-share';
 
 const saw = [-1, -0.5, 0, 0.5];
 const square = [1, 1, -1, -1];
 // one sine cycle, played until a table loads
 const placeholder = [0, 1, 0, -1];
-
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 // an oscillator whose wavetable loads stay pending until the test settles them, the latest one per id (with the
 // signal it got: aborted, no one waits for it; and the function its progress goes to)

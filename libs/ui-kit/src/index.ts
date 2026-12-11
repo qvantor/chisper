@@ -2,7 +2,6 @@ export {
   LineChart,
   ChartSvg,
   Line,
-  SquareDots,
   XAxis,
   YAxis,
   useLineChartContext,
@@ -30,7 +29,6 @@ export type { MidiLearnApi, MidiMark, MidiMenuItem } from './midi-learn';
 export { Fader } from './fader';
 export { Tooltip } from './tooltip';
 export { ValueTooltip } from './tooltip/value-tooltip';
-export { Analyser } from './analyser';
 export { FileDrop, AUDIO_ACCEPT, isAudioFile } from './file-drop';
 export { PianoKeyboard } from './piano-keyboard';
 export { PitchWheel, PITCH_WHEEL_WIDTH } from './pitch-wheel';

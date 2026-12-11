@@ -1,10 +1,9 @@
 import React from 'react';
 import { styled } from 'styled-components';
 import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
-import { SourceAlert } from '../../common/components';
+import { audioStatusMessage, SourceAlert } from '../../common/components';
 import { useSub, useSynthCore } from '../common/modules';
 import type { TableState } from '../common/wavetable/wavetable-engine';
-import { oscillatorStatusMessage } from '../oscillator/components/oscillator-status';
 
 // the pointer passes through to the shapes under it (another shape can be chosen), not through Retry
 const Alert = styled(SourceAlert)`
@@ -36,7 +35,7 @@ export const SubStatus = () => {
   const status = useBehaviorSubject(wavetables.$status);
   const shapeState = useObservable($shapeState, null);
   if (!active) return null;
-  const message = oscillatorStatusMessage(status);
+  const message = audioStatusMessage(status);
   const shapeMessage = shapeStateMessage(shapeState);
   if (!message && !shapeMessage) return null;
   return (

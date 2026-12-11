@@ -8,12 +8,12 @@ import { MOD_TARGETS } from '../../common/modulation/modulation-targets';
 import type { MacroMove } from '../../common/modules/modulation';
 import { stringToNote } from '../../services';
 import { lineLevel, PIECE_GRID, STEP_LEAD, stepTicks } from '../track-auto';
+import { flush } from '../../../../test-utils/flush';
 import { TOUCH_PAUSE, TRACK_LEAD } from './track';
 
 // The lines of the macros as the track plays them: the pieces it tells the engine (the moves of the modulation model,
 // one message a tick), the macros it holds (the level of the preset waits) and their levels as they sound
 
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // seconds of a tick at 120 BPM
 const TICK = 0.5 / CLIP_PPQ;

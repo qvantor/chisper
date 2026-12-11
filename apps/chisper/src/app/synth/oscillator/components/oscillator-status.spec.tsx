@@ -5,7 +5,8 @@ import { BehaviorSubject } from 'rxjs';
 import { useSynthCore } from '../../common/modules';
 import type { TableState, WavetableStatus } from '../../common/wavetable/wavetable-engine';
 import { OscillatorContext } from '../hooks';
-import { OscillatorStatus, oscillatorStatusMessage } from './oscillator-status';
+import { audioStatusMessage } from '../../../common/components';
+import { OscillatorStatus } from './oscillator-status';
 
 jest.mock('../../common/modules', () => ({
   ...jest.requireActual('../../common/modules'),
@@ -49,7 +50,7 @@ describe('OscillatorStatus', () => {
 
   it('asks for HTTPS outside a secure context', () => {
     Object.defineProperty(window, 'isSecureContext', { configurable: true, get: () => false });
-    expect(oscillatorStatusMessage('unsupported')).toBe('Needs HTTPS or localhost');
+    expect(audioStatusMessage('unsupported')).toBe('Needs HTTPS or localhost');
   });
 
   it('a table the store had no memory for: the previous one plays, Retry sends it again', async () => {

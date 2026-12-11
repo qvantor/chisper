@@ -16,6 +16,7 @@ import {
   type UpdatePresetInfoResponse,
   type UpdatePresetRequest,
   type UpdatePresetResponse,
+  type ReportPresetRequest,
   type UsageRequest,
 } from '@chisper/preset-schema';
 import { captureApiError } from '../../common/services/analytics';
@@ -117,8 +118,11 @@ export const markPresetOpened = (id: string, body: PresetOpenedRequest) =>
     body: JSON.stringify(body),
   });
 
-export const reportPreset = (id: string) =>
-  request<void>(`/api/presets/${encodeURIComponent(id)}/report`, { method: 'POST' });
+export const reportPreset = (id: string, turnstileToken: string) =>
+  request<void>(`/api/presets/${encodeURIComponent(id)}/report`, {
+    method: 'POST',
+    body: JSON.stringify({ turnstileToken } satisfies ReportPresetRequest),
+  });
 
 // a listen or a stay of a preset; keepalive: the page may be closed right after it
 export const sendUsage = (body: UsageRequest) =>

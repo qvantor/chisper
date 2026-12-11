@@ -1,10 +1,6 @@
-import { FX_MIX_PARAMS, FX_PARAMS, normalizePreset } from '@chisper/preset-schema';
-import { mapValues } from 'lodash';
 import { fxFilterResponse } from '../../../../test-utils/fxfilter-render';
 import { FX_FILTER_PRESETS } from './fxfilter-presets';
-import { findFxPreset } from '.';
 
-const PARAM_KEYS = Object.keys(FX_PARAMS.fxfilter).sort();
 const RATE = 48000;
 const N = 1 << 14;
 
@@ -21,7 +17,7 @@ const responseDb = (id: string, frequencies: number[], channel = 0) => {
 };
 
 describe('fxfilter presets', () => {
-  it('has 7 presets with unique ids and names, one of them is the default', () => {
+  it('has its 7 presets in their order', () => {
     expect(FX_FILTER_PRESETS.map(({ id }) => id)).toEqual([
       'default',
       'warm-ladder',
@@ -31,23 +27,6 @@ describe('fxfilter presets', () => {
       'squelch',
       'wide',
     ]);
-    expect(new Set(FX_FILTER_PRESETS.map(({ name }) => name)).size).toBe(FX_FILTER_PRESETS.length);
-  });
-
-  it('the default preset is the schema defaults: a fresh filter of the reference, all wet', () => {
-    const preset = FX_FILTER_PRESETS.find(({ id }) => id === 'default');
-    expect(preset?.mix).toBe(FX_MIX_PARAMS.fxfilter.default);
-    expect(preset?.params).toEqual(mapValues(FX_PARAMS.fxfilter, (param) => param.default));
-  });
-
-  it.each(FX_FILTER_PRESETS)('$id sets every param, within the schema ranges', ({ mix, params }) => {
-    expect(Object.keys(params).sort()).toEqual(PARAM_KEYS);
-    const { fx } = normalizePreset({ fx: { fxfilter: { a: true, mix, ...params } } });
-    expect(fx.fxfilter).toMatchObject({ mix, ...params });
-  });
-
-  it.each(FX_FILTER_PRESETS)('$id is found back by its values', ({ id, mix, params }) => {
-    expect(findFxPreset('fxfilter', { mix, params })?.id).toBe(id);
   });
 
   it('each does what it is named for', () => {

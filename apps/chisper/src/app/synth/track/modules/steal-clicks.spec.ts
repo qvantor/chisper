@@ -3,14 +3,13 @@ import { createSynth, createTrack, stopModels } from '../../../../test-utils/mod
 import { createOfflineEngine } from '../../../../test-utils/offline-engine';
 import { onsetJump, onsetSteps } from '../../../../test-utils/onset-steps';
 import { MIN_TAKE_ATTACK } from '../../common/modules/synth';
+import { flush } from '../../../../test-utils/flush';
 import { TRACK_LEAD } from './track';
 
 // a riff of more notes than Poly on the real core: no note clicks at its start, whatever the attack of ENV 1. A
 // note above Poly steals a voice: the voice plays it (its envelopes start again from their levels) or fades out
 // under a new one. An attack of 0 on a voice taken over jumped its amplitude from its decay to 1 in one sample
 // under a sounding filter: a step of several times the level before it at almost every note (WAVEFORM-41)
-
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 afterEach(() => {
   stopModels();

@@ -1108,6 +1108,10 @@ export const usageRequestSchema = z.object({
 });
 export type UsageRequest = z.input<typeof usageRequestSchema>;
 
+// a report of a preset, with a captcha of its own: a reporter is an IP (an IPv6 /64), a host with a /56 would be 256
+export const reportPresetRequestSchema = z.object({ turnstileToken: turnstileTokenSchema });
+export type ReportPresetRequest = z.input<typeof reportPresetRequestSchema>;
+
 // the sorts of the list of the presets: new first, by name, popular (the default of the browser): the featured presets,
 // then every preset by its score (recompute-scores: an unheard one has the share of its kind, factory or community)
 export const PRESET_SORTS = ['new', 'name', 'popular'] as const;

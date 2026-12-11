@@ -10,6 +10,7 @@ import {
 import { createSynth, initModel } from '../../../../test-utils/models';
 import { WorkerStub } from '../../../../test-utils/worker-stub';
 import { eventsOf, voiceEvents, voicesNodes } from '../../../../test-utils/voice-events';
+import { flush } from '../../../../test-utils/flush';
 import { keyboardController } from './keyboard-controller';
 import { midiController } from './midi-controller';
 
@@ -17,9 +18,6 @@ import { midiController } from './midi-controller';
 // table make the voice in the task of the event, scheduled at the context time then, and send it to the voices
 // node before the task ends (its microtask; no timer on the way: what the page adds to the latency is the time of
 // that task, measured by the browser suite, scripts/bench-perf L1 and L3)
-
-// the wavetable oscillator and the MIDI access load asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 const setup = async () => {
   const input = createMidiInput('a');

@@ -19,7 +19,15 @@ import {
   top,
   withMacros,
 } from '../../../test-utils/preset-browser';
-import { getPreset, queryPreset, reportPreset, setEditToken, sharePreset } from '../services';
+import {
+  CAPTCHA_INTERACTIVE_TIMEOUT_MS,
+  CAPTCHA_TIMEOUT_MS,
+  getPreset,
+  queryPreset,
+  reportPreset,
+  setEditToken,
+  sharePreset,
+} from '../services';
 import type { SoundSwitchModule } from '../../synth/common/modules/sound-switch';
 import { patchListedSave } from './info-dialog';
 import { PhonePresetBrowser, PresetBrowser } from './preset-browser';
@@ -574,8 +582,86 @@ describe('the card of the selected preset', () => {
       expect(await screen.findByText('Report this preset?')).toBeInTheDocument();
       expect(reportPreset).not.toHaveBeenCalled();
       await user.click(screen.getByRole('button', { name: 'Report' }));
-      expect(reportPreset).toHaveBeenCalledWith('t2');
+      // not before its captcha gave a token; no second report meanwhile
+      expect(reportPreset).not.toHaveBeenCalled();
+      expect(card().getByRole('button', { name: 'Report preset' })).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Pass captcha' }));
+      expect(reportPreset).toHaveBeenCalledWith('t2', 'captcha-token');
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Thanks, the preset has been reported'));
+      expect(screen.queryByRole('button', { name: 'Pass captcha' })).not.toBeInTheDocument();
+      expect(card().getByRole('button', { name: 'Report preset' })).toBeEnabled();
+    });
+
+    it.each([
+      ['Fail captcha', 'The captcha failed, try again'],
+      ['Unsupported captcha', 'Captcha is not supported by this browser'],
+    ])('sends no report when its captcha gives no token: %s', async (key, message) => {
+      const { user } = await ready('t2');
+      await user.click(card().getByRole('button', { name: 'Report preset' }));
+      await user.click(await screen.findByRole('button', { name: 'Report' }));
+      await user.click(screen.getByRole('button', { name: key }));
+      expect(toast.error).toHaveBeenCalledWith(message);
+      expect(reportPreset).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Pass captcha' })).not.toBeInTheDocument();
+      expect(card().getByRole('button', { name: 'Report preset' })).toBeEnabled();
+    });
+
+    it('gives up a report whose captcha never answers', async () => {
+      const { user } = await ready('t2');
+      await user.click(card().getByRole('button', { name: 'Report preset' }));
+      await user.click(await screen.findByRole('button', { name: 'Report' }));
+      act(() => {
+        jest.advanceTimersByTime(CAPTCHA_TIMEOUT_MS);
+      });
+      expect(toast.error).toHaveBeenCalledWith('The captcha did not answer');
+      expect(reportPreset).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Pass captcha' })).not.toBeInTheDocument();
+    });
+
+    it('waits longer for a captcha the visitor is asked to solve, the next report as long as the first', async () => {
+      jest.mocked(reportPreset).mockResolvedValue(undefined);
+      const { user } = await ready('t2');
+      const confirm = async () => {
+        await user.click(card().getByRole('button', { name: 'Report preset' }));
+        await user.click(await screen.findByRole('button', { name: 'Report' }));
+      };
+      await confirm();
+      act(() => {
+        jest.advanceTimersByTime(CAPTCHA_TIMEOUT_MS - 1000);
+      });
+      await user.click(screen.getByRole('button', { name: 'Ask to interact' }));
+      act(() => {
+        jest.advanceTimersByTime(CAPTCHA_INTERACTIVE_TIMEOUT_MS - 1000);
+      });
+      expect(toast.error).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Pass captcha' }));
+      expect(reportPreset).toHaveBeenCalledWith('t2', 'captcha-token');
+
+      // one never solved is given up; the report after it has the short time again
+      await confirm();
+      await user.click(screen.getByRole('button', { name: 'Ask to interact' }));
+      act(() => {
+        jest.advanceTimersByTime(CAPTCHA_INTERACTIVE_TIMEOUT_MS);
+      });
+      expect(toast.error).toHaveBeenCalledWith('The captcha did not answer');
+      jest.mocked(toast.error).mockClear();
+      await confirm();
+      act(() => {
+        jest.advanceTimersByTime(CAPTCHA_TIMEOUT_MS);
+      });
+      expect(toast.error).toHaveBeenCalledWith('The captcha did not answer');
+      expect(reportPreset).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the captcha of a report as another preset is selected', async () => {
+      const { user } = await ready('t2');
+      await user.click(card().getByRole('button', { name: 'Report preset' }));
+      await user.click(await screen.findByRole('button', { name: 'Report' }));
+      expect(screen.getByRole('button', { name: 'Pass captcha' })).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+      expect(await card().findByRole('heading', { name: 'Top three' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pass captcha' })).not.toBeInTheDocument();
+      expect(reportPreset).not.toHaveBeenCalled();
     });
 
     it('closes its Report confirm as another preset is selected: never a report of one not confirmed', async () => {

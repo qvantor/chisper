@@ -15,13 +15,14 @@ import {
   AiOutlineRight,
   AiOutlineStar,
 } from 'react-icons/ai';
+import { Turnstile } from '@marsidev/react-turnstile';
 import toast from 'react-hot-toast';
 import { keepFocus, text10, text12, textBold12, theme } from '@chisper/ui-kit';
 import { categoryLabel, FEATURE_LOOKS, tagLabel } from '@chisper/preset-schema';
 import { screenScrollStyle, SCREEN_LINE, ScreenKey, TipWrap } from '../../common/components';
 import { lengthLabel } from '../../synth/track/track-edit';
 import { PresetBrowserState, SelectedPreset } from '../hooks/use-preset-browser';
-import { reportPreset, sharePreset } from '../services';
+import { reportPreset, sharePreset, TURNSTILE_SITE_KEY, useCaptchaTimeout } from '../services';
 import { BlockedTip, LISTS, NARROWER_WINDOW, programOf, typeOf } from './browser-parts';
 import { barsOf, ClipNotes, usePlayingBar } from './clip-notes';
 import { FEATURE_ICONS, PlayIcon, StopIcon } from './feature-icons';
@@ -610,25 +611,63 @@ const ClipPanel = ({
   );
 };
 
-// a report of the preset, confirmed first
+// shown only when the visitor has to interact (a managed widget): over the window, right
+const ReportCaptcha = styled.div`
+  position: fixed;
+  top: 120px;
+  right: 16px;
+  z-index: 1100;
+`;
+
+// a report of the preset, confirmed first, sent with a Turnstile token of its own: its widget is made once confirmed
+// and removed as it answers (no token: no report, a toast tells why)
 const ReportKey = ({ id }: { id: string }) => {
   const [reporting, setReporting] = React.useState(false);
-  const report = () =>
-    reportPreset(id)
+  const [checking, setChecking] = React.useState(false);
+  const fail = React.useCallback((message: string) => {
+    setChecking(false);
+    toast.error(message);
+  }, []);
+
+  const giveUp = React.useCallback(() => fail('The captcha did not answer'), [fail]);
+  const onBeforeInteractive = useCaptchaTimeout(checking || null, giveUp);
+
+  const report = (turnstileToken: string) => {
+    setChecking(false);
+    reportPreset(id, turnstileToken)
       .then(() => toast.success('Thanks, the preset has been reported'))
       .catch((e) => toast.error(e.message));
+  };
   return (
-    <Popconfirm
-      title='Report this preset?'
-      okText='Report'
-      open={reporting}
-      onOpenChange={setReporting}
-      onConfirm={report}
-    >
-      <CardKey className={cls('square', { open: reporting })} aria-label='Report preset'>
-        <AiOutlineFlag />
-      </CardKey>
-    </Popconfirm>
+    <>
+      <Popconfirm
+        title='Report this preset?'
+        okText='Report'
+        open={reporting}
+        onOpenChange={setReporting}
+        onConfirm={() => setChecking(true)}
+      >
+        <CardKey
+          className={cls('square', { open: reporting })}
+          aria-label='Report preset'
+          disabled={checking}
+        >
+          <AiOutlineFlag />
+        </CardKey>
+      </Popconfirm>
+      {checking && (
+        <ReportCaptcha>
+          <Turnstile
+            siteKey={TURNSTILE_SITE_KEY}
+            options={{ appearance: 'interaction-only' }}
+            onSuccess={report}
+            onBeforeInteractive={onBeforeInteractive}
+            onError={() => fail('The captcha failed, try again')}
+            onUnsupported={() => fail('Captcha is not supported by this browser')}
+          />
+        </ReportCaptcha>
+      )}
+    </>
   );
 };
 

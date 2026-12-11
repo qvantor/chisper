@@ -3,6 +3,7 @@ import { createSynth, stopModels } from '../../test-utils/models';
 import { createOfflineEngine } from '../../test-utils/offline-engine';
 import { voicesNodes, voiceWork } from '../../test-utils/voice-events';
 import { seeded } from '../../test-utils/voice-dsp';
+import { flush } from '../../test-utils/flush';
 import { tableBytes } from './common/wavetable/wavetable-mipmap';
 import { KILL_FADE } from './common/wavetable/voice-options';
 
@@ -14,9 +15,6 @@ import { KILL_FADE } from './common/wavetable/voice-options';
 
 const NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const note = (n: number): Note => [3 + Math.floor(n / NOTES.length), NOTES[n % NOTES.length]] as Note;
-
-// the wavetable oscillator loads its module asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 // the time a key is held is of performance.now() (heldSeconds of synth.ts) and the context moves only as the engine
 // renders: the page's clock follows it, else a slow runner held every key longer (its release up to RELEASE_LEAD late)

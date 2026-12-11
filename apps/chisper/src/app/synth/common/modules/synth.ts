@@ -18,7 +18,6 @@ import {
   ENVELOPE_TIME_STAGES,
   ENVELOPES,
   isNoteDiagonal,
-  MOD_SOURCES,
   PITCH_BEND_DEFAULT,
   PITCH_BEND_MAX,
 } from '@chisper/preset-schema';
@@ -47,13 +46,12 @@ import { noteCurveLevel, noteX } from '../envelope/note-curve';
 import { velocityAmp, velocityLevel, velocityShare } from '../envelope/velocity';
 import {
   filterTargetScale,
+  fxRoute,
   MOD_TARGETS,
-  ModScale,
   ModTarget,
   movesLfoKnob,
   PITCH_KNOB_CENTS,
   PitchKnob,
-  routeAmount,
 } from '../modulation/modulation-targets';
 import type { FilterModule } from '../../filter/modules/filter';
 import type { FxNote } from '../../fx/effects/fx-modulation';
@@ -246,26 +244,6 @@ const SOURCE_KEYS: Record<SourceKind, (sources: VoiceSources) => unknown> = {
 const sourceKeys = (sources: VoiceSources) =>
   Object.fromEntries(Object.entries(SOURCE_KEYS).map(([kind, key]) => [kind, key(sources)]));
 
-// a route of a voice (its amount a share of `range`, within `bounds`: routeAmount): the scale in it only when not
-// linear, bipolar only when it is
-const voiceRoute = (
-  source: number,
-  param: string,
-  amount: number,
-  scale: ModScale,
-  range: [number, number],
-  bipolar: boolean | undefined,
-  bounds: [number, number] = range
-): VoiceRoute => ({
-  source,
-  param,
-  amount: routeAmount(amount, scale, range, bounds),
-  min: bounds[0],
-  max: bounds[1],
-  ...(scale !== 'linear' && { scale }),
-  ...(bipolar && { bipolar }),
-});
-
 // the routes of a note to the knobs of its voice (their names on the wire: `route` of the target): of its sources
 // on for it (`sources`, null: off; a pitch an offset of the detune within the range of its knob from its value now,
 // `pitches`; the Warp of an oscillator while its mode is on, `warps`), of the filter while it is on, in the range of its type (a knob its type doesn't use is left out), and
@@ -279,26 +257,24 @@ const voiceRoutes = (
   warps: boolean[],
   lfoRanges: LfoRanges
 ): VoiceRoute[] =>
-  routes.flatMap(({ source: id, target, amount, bipolar, off }) => {
+  routes.flatMap((modRoute) => {
+    const { target, amount, off } = modRoute;
     const definition = MOD_TARGETS[target];
     // (the fx follow the last note: the fx model)
     if (!definition || definition.kind === 'fx' || amount === 0 || off) return [];
-    const source = MOD_SOURCES.indexOf(id);
     const { route: param } = definition;
     if (definition.kind === 'lfo')
-      return [
-        voiceRoute(source, param, amount, definition.scale, definition.range, bipolar, lfoRanges[target]),
-      ];
+      return [fxRoute(param, modRoute, definition.scale, definition.range, lfoRanges[target])];
     if (definition.kind === 'filter') {
       if (!filter) return [];
       const { scale, range, disabled } = filterTargetScale(filter.type, definition.param);
       if (disabled) return [];
-      return [voiceRoute(source, param, amount, scale, range, bipolar)];
+      return [fxRoute(param, modRoute, scale, range)];
     }
     const instance = instanceOf(definition);
     const on = definition.kind === 'osc' ? sources.osc[instance] : sources[definition.kind];
     if (!on || (definition.kind === 'osc' && definition.param === 'warp' && !warps[instance])) return [];
-    const route = voiceRoute(source, param, amount, definition.scale, definition.range, bipolar);
+    const route = fxRoute(param, modRoute, definition.scale, definition.range);
     if (!definition.knob) return [route];
     const cents = PITCH_KNOB_CENTS[definition.knob] * pitches[definition.kind][instance][definition.knob];
     return [{ ...route, min: route.min - cents, max: route.max - cents }];

@@ -3,14 +3,12 @@ import { createSynth } from '../../../../test-utils/models';
 import { work } from '../../../../test-utils/audio-work';
 import { voiceEvents, voicesNodes, voiceWork } from '../../../../test-utils/voice-events';
 import { seeded } from '../../../../test-utils/voice-dsp';
+import { flush } from '../../../../test-utils/flush';
 
 // the work of the main thread per note, as exact counts (it replaces the browser suite's budget of a note on and
 // its trills): a note on is an event to the voices node (its envelopes are in the node, read at the note on:
 // nothing is scheduled for them), the events of a task one message; nothing in the audio graph; the counts don't
 // grow with the notes held, and no voice that has ended is sent anything
-
-// the wavetable oscillator loads its module asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 const NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 // the n-th note of a run up from C3

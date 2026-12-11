@@ -1,6 +1,6 @@
 import React from 'react';
 import { styled } from 'styled-components';
-import { BehaviorSubject, distinctUntilChanged, map } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { number } from '@chisper/math';
 import {
   affine,
@@ -17,10 +17,11 @@ import {
   XAxis,
   YAxis,
 } from '@chisper/ui-kit';
-import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
+import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { LfoId, LFOS, LfoPoint } from '@chisper/preset-schema';
 import { ModRoute, ModulationContext, readsSource } from '../../common/modules/modulation';
 import { SynthContext } from '../../common/modules/synth';
+import { useSounding } from '../../modulation/use-sounding';
 import { SynthCoreContext } from '../../common/modules/synth-core';
 import { lfoTable, loopbackX, NO_LOOPBACK, stepShare } from '../../common/lfo/lfo-curve';
 import { isSampleAndHold, LfoParams, lfoSeconds } from '../../common/modules/lfos';
@@ -41,7 +42,6 @@ const INSET = Math.ceil(POINT_RADIUS);
 const PADDING: [number, number] = [INSET, INSET];
 
 const NO_ROUTES = new BehaviorSubject<ModRoute[]>([]);
-const NO_VOICES = new BehaviorSubject(0);
 
 const Chart = styled(LineChart)`
   flex: 1 1;
@@ -70,16 +70,7 @@ const useHeardNote = (id: LfoId) => {
   const core = React.useContext(SynthCoreContext);
   const routes = useBehaviorSubject(modulation?.[0].$routes ?? NO_ROUTES);
   const heard = readsSource(routes, id);
-  const $voices = synth?.[0].$voicesCount ?? NO_VOICES;
-  const $sounds = React.useMemo(
-    () =>
-      $voices.pipe(
-        map((count) => count > 0),
-        distinctUntilChanged()
-      ),
-    [$voices]
-  );
-  const sounds = useObservable($sounds, $voices.value > 0);
+  const sounds = useSounding();
   return React.useMemo(
     () =>
       heard && sounds && synth && modulation && core

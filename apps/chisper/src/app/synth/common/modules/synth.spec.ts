@@ -14,11 +14,10 @@ import { UNISON_SHAPE } from '../wavetable/voice-options';
 import type { TableState } from '../wavetable/wavetable-engine';
 import { noteCurveLevel } from '../envelope/note-curve';
 import { nextSeed, noteSeed } from '../lfo/lfo-curve';
+import { flush } from '../../../../test-utils/flush';
 import { glideShare, glideValue } from './glide';
 import { MIN_TAKE_ATTACK, stealFade } from './synth';
 
-// the wavetable oscillator loads its module asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 // the values of the events in f32, as an AudioParam keeps them
 const f32 = Math.fround;
 // the velocity of the computer keyboard and the piano (100) as a share of 127: VELO on a line, the amp at Amp 1

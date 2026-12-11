@@ -8,14 +8,13 @@ export const OSC_PARAMS = ['position', 'detune', 'spread', 'gain', 'blend'] as c
 export type OscParam = (typeof OSC_PARAMS)[number];
 export type VoiceParam = 'frequency' | 'gate' | `${OscParam}${1 | 2}`;
 
-// AudioParamDescriptor (not in the dom lib of TypeScript 4.8): a param of a voice is one, its timeline in the
-// core (timeline.rs) clamps it to its range as an AudioParam does
+// a param of a voice, as an AudioParamDescriptor: its timeline in the core (timeline.rs) clamps it to its range as
+// an AudioParam does
 export interface ParamDescriptor {
   name: string;
   defaultValue: number;
   minValue?: number;
   maxValue?: number;
-  automationRate: 'a-rate' | 'k-rate';
 }
 
 export const oscParamName = (param: OscParam, osc: number): VoiceParam => `${param}${osc === 0 ? 1 : 2}`;
@@ -57,23 +56,21 @@ const oscDescriptors = (osc: number): ParamDescriptor[] => [
     defaultValue: 0,
     minValue: 0,
     maxValue: 1,
-    automationRate: 'a-rate',
   },
-  { name: oscParamName('detune', osc), defaultValue: 0, automationRate: 'a-rate' },
-  { name: oscParamName('spread', osc), defaultValue: 0, minValue: 0, automationRate: 'a-rate' },
-  { name: oscParamName('gain', osc), defaultValue: 0.5, automationRate: 'a-rate' },
+  { name: oscParamName('detune', osc), defaultValue: 0 },
+  { name: oscParamName('spread', osc), defaultValue: 0, minValue: 0 },
+  { name: oscParamName('gain', osc), defaultValue: 0.5 },
   {
     name: oscParamName('blend', osc),
     defaultValue: 0.75,
     minValue: 0,
     maxValue: 1,
-    automationRate: 'a-rate',
   },
 ];
 
 export const VOICE_PARAMETERS: ParamDescriptor[] = [
-  { name: 'frequency', defaultValue: 440, minValue: 0, automationRate: 'a-rate' },
-  { name: 'gate', defaultValue: HELD_GATE, automationRate: 'a-rate' },
+  { name: 'frequency', defaultValue: 440, minValue: 0 },
+  { name: 'gate', defaultValue: HELD_GATE },
   ...oscDescriptors(0),
   ...oscDescriptors(1),
 ];

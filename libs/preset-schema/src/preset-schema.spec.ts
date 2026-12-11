@@ -30,6 +30,7 @@ import {
   SUB_DEFAULTS,
   WARP_MODES,
   SUB_SHAPES,
+  reportPresetRequestSchema,
   updatePresetRequestSchema,
   usageRequestSchema,
 } from './schema';
@@ -1351,6 +1352,14 @@ describe('requests', () => {
     expect(presetOpenedRequestSchema.safeParse({ editToken: 'short' }).success).toBe(false);
     expect(presetOpenedRequestSchema.safeParse({ editToken: 'x'.repeat(129) }).success).toBe(false);
     expect(presetOpenedRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('takes a report of a preset with a captcha token only', () => {
+    expect(reportPresetRequestSchema.parse({ turnstileToken: 'token' })).toEqual({ turnstileToken: 'token' });
+    expect(reportPresetRequestSchema.safeParse({}).success).toBe(false);
+    expect(reportPresetRequestSchema.safeParse(undefined).success).toBe(false);
+    expect(reportPresetRequestSchema.safeParse({ turnstileToken: '' }).success).toBe(false);
+    expect(reportPresetRequestSchema.safeParse({ turnstileToken: 'x'.repeat(4097) }).success).toBe(false);
   });
 
   it('takes a listen or a stay of a preset with a captcha token', () => {

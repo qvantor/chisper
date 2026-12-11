@@ -1,6 +1,5 @@
 import React from 'react';
 import { css, styled } from 'styled-components';
-import { distinctUntilChanged, map } from 'rxjs';
 import { VolumeAnalyser, FqAnalyser, QUIET_MS, TapeSwitch, theme, useIsMobile } from '@chisper/ui-kit';
 import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
 import { DEFAULT_WAVETABLE_PATH } from '@chisper/preset-schema';
@@ -60,6 +59,7 @@ import { AutomateInClip, ClipPreview, RollWindow, TrackProvider, useLinkPreset, 
 import { MidiLearnProvider } from './common/midi-learn/midi-learn';
 import { MidiLearnLayer } from './midi-learn/midi-learn-layer';
 import { EditedTablesProvider } from './wave-table-editor/edited-tables';
+import { useSounding } from './modulation/use-sounding';
 
 // the row of the modulation (and the voicing) lower than the one of the sound: it stays under the fx too
 const Root = styled.div`
@@ -414,20 +414,6 @@ const OscillatorInternal = ({ children }: React.PropsWithChildren) => {
       </Oscillator2Provider>
     </Oscillator1Provider>
   );
-};
-
-// a voice sounds: the meters of the output draw every frame; after the last one they sleep once its tails are over
-const useSounding = () => {
-  const [{ $voicesCount }] = useSynth();
-  const $sounding = React.useMemo(
-    () =>
-      $voicesCount.pipe(
-        map((count) => count > 0),
-        distinctUntilChanged()
-      ),
-    [$voicesCount]
-  );
-  return useObservable($sounding, $voicesCount.value > 0);
 };
 
 // ms of silence the meters sleep after: past the longest gap between two echoes of the delay (in BPM up to 4 s)
