@@ -121,6 +121,22 @@ describe('renderClip', () => {
     expect(other.left).not.toEqual(first.left);
   });
 
+  it('S&H steps by the seed of the render: one seed the same steps, another others', async () => {
+    const modules = await pageSynth();
+    modules.modulation[1].addRoute('lfo1', 'osc1.gain');
+    const notes: ClipNote[] = [[0, CLIP_PPQ, 60, 100]];
+    // (a sine: no draw of the seed in this sound)
+    const sine = await render(modules, notes, { seed: 5 });
+    expect((await render(modules, notes, { seed: 6 })).left).toEqual(sine.left);
+    modules.lfos[1].setShape('lfo1', 'random');
+    const first = await render(modules, notes, { seed: 5 });
+    const again = await render(modules, notes, { seed: 5 });
+    const other = await render(modules, notes, { seed: 6 });
+    expect(first.left).not.toEqual(sine.left);
+    expect(again.left).toEqual(first.left);
+    expect(other.left).not.toEqual(first.left);
+  });
+
   it('a tail past the pass: rendered until nothing plays, the silence at its end cut to the end of its beat', async () => {
     const modules = await pageSynth();
     modules.envelopes[1].setEnvelopeValue('env1', 'release', 1.5);

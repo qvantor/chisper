@@ -1,11 +1,12 @@
 import { curveShape } from '../envelope/envelope-curve';
 import {
+  AROUND,
   createLfoGlobal,
   createLfoRunner,
   endLevel,
   ENV,
-  FREE,
   frac,
+  FREE,
   lateState,
   LFO_GLIDE,
   LFO_SEGMENT,
@@ -18,11 +19,13 @@ import {
   movedPhase,
   nextAnchor,
   NO_LOOPBACK,
+  ON_PASS,
   phaseAt,
   RETRIG,
   segmentAt,
   segmentEnd,
   tableLevel,
+  UNWRAPPED,
 } from './lfo-curve';
 
 const RATE = 48000;
@@ -351,14 +354,14 @@ describe('createLfoRunner', () => {
   it('without a note runs on the clock, its Delay and Rise passed', () => {
     const lfo = lfoOf({ delay: 1, rise: 1, anchor: { time: 0, phase: 0.1, period: 0.25 } });
     const runner = createLfoRunner(RATE);
-    runner.free();
+    runner.free(0);
     expect(runner.at(4800, lfo)).toBeCloseTo(sine(frac(0.1 + 0.1 / 0.25)), 5);
   });
 
   it('without a note a route of Rate runs it faster from its first point on, no point before it (finite)', () => {
     const lfo = lfoOf({ anchor: { time: 0, phase: 0, period: 0.5 } });
     const runner = createLfoRunner(RATE);
-    runner.free();
+    runner.free(0);
     let level = NaN;
     for (let f = 0; f <= 4800; f += 32) level = runner.point(f, lfo, { rate: 4 });
     expect(level).toBeCloseTo(sine(frac((4800 / RATE) * 4)), 5);
@@ -464,19 +467,19 @@ describe('createLfoRunner in env', () => {
 
   it('without a note is at its end, or on its loop by the clock', () => {
     const runner = createLfoRunner(RATE);
-    runner.free();
+    runner.free(0);
     expect(runner.at(4800, envOf())).toBe(1);
     const looped = envOf({ loopback: 0.5 });
     // the clock at 0.3 + 0.1 / 0.25 = 0.7 of the cycle: 0.2 past the end, 0.4 of the loop
     const free = createLfoRunner(RATE);
-    free.free();
+    free.free(0);
     expect(free.at(4800, looped)).toBeCloseTo(0.5 + 0.5 * frac(0.7 / 0.5), 5);
   });
 
   // the levels of a runner without a note at the points of 8 s (a route on its Rate: `rate`)
   const notelessOf = (lfo: LfoGlobal, rate?: number) => {
     const runner = createLfoRunner(RATE);
-    runner.free();
+    runner.free(0);
     const levels: [number, number][] = [];
     for (let f = 0; f < 8 * RATE; f += LFO_SEGMENT) levels.push([f, runner.point(f, lfo, { rate })]);
     return levels;
@@ -592,21 +595,23 @@ describe('createLfoRunner in env, switched, moved and late', () => {
   });
 
   it('a route moves its Phase on the pass within 0..1, past the end the pass over (around the cycle else)', () => {
-    expect([movedPhase(false, 1.25), movedPhase(false, -0.25)]).toEqual([0.25, 0.75]);
+    expect([movedPhase(AROUND, 1.25), movedPhase(AROUND, -0.25)]).toEqual([0.25, 0.75]);
     expect([
-      movedPhase(true, 1.25),
-      movedPhase(true, -0.25),
-      movedPhase(true, 0.4),
-      movedPhase(true, NaN),
+      movedPhase(ON_PASS, 1.25),
+      movedPhase(ON_PASS, -0.25),
+      movedPhase(ON_PASS, 0.4),
+      movedPhase(ON_PASS, NaN),
     ]).toEqual([1, 0, 0.4, 0]);
+    // (S&H: as it goes)
+    expect([movedPhase(UNWRAPPED, 1.25), movedPhase(UNWRAPPED, -0.25)]).toEqual([1.25, -0.25]);
     const lfo = envOf({ phase: 0.9, anchor: { time: 0, phase: 0, period: 1 } });
     const over = createLfoRunner(RATE);
     over.start(0);
-    expect(over.point(0, lfo, { phase: movedPhase(true, 1.05) })).toBe(1);
+    expect(over.point(0, lfo, { phase: movedPhase(ON_PASS, 1.05) })).toBe(1);
     const short = createLfoRunner(RATE);
     short.start(0);
-    expect(short.point(0, lfo, { phase: movedPhase(true, 0.95) })).toBeCloseTo(0.95, 6);
-    expect(short.point(4800, lfo, { phase: movedPhase(true, 0.95) })).toBe(1);
+    expect(short.point(0, lfo, { phase: movedPhase(ON_PASS, 0.95) })).toBeCloseTo(0.95, 6);
+    expect(short.point(4800, lfo, { phase: movedPhase(ON_PASS, 0.95) })).toBe(1);
   });
 
   it('counts the cycles of a gap at the period of each anchor in it', () => {

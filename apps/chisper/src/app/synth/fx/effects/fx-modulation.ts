@@ -11,11 +11,13 @@ import { EnvelopeParams, envelopeValue } from '../../common/envelope/envelope-cu
 import {
   createLfoGlobal,
   createLfoRunner,
-  ENV,
+  FREE,
   LfoGlobal,
+  lfoStream,
   LfoMods,
   LfosState,
   movedPhase,
+  NOTELESS_SEED,
 } from '../../common/lfo/lfo-curve';
 
 // the modulation of the fx knobs: there is one fx for the whole synth, so its knobs follow the envelopes and the
@@ -27,7 +29,9 @@ import {
 // were released at (null: the key is held); a note that started them again on a voice that sounds (mono):
 // the levels they start their attacks from (0 without). Its velocity: VELO, the source after the envelopes
 // (constant for the note), and its share of 127 (the dot of the chart of the velocity); its NOTE (the key through
-// the curve of NOTE: constant for the note, the level it glides to under a portamento)
+// the curve of NOTE: constant for the note, the level it glides to under a portamento); the seed of the LFOs of its
+// voice (S&H: the streams of its steps, none: 0; the next one at every start again of its voice) and the one its voice
+// started with (`origin`, of its phrase: the streams Free keeps after a start again; none: the seed)
 export interface FxNote {
   envelopes: EnvelopeParams[];
   start: number;
@@ -36,6 +40,8 @@ export interface FxNote {
   velo?: number;
   velocity?: number;
   note?: number;
+  seed?: number;
+  origin?: number;
 }
 
 // the scale of a knob: linear, log (octaves), pow (a share of its travel: the times of the LFOs)
@@ -176,7 +182,8 @@ export const createNoteLfos = (
   macros: MacroLevels = NO_MACROS
 ) => {
   const runners = Array.from({ length: LFO_COUNT }, () => createLfoRunner(sampleRate));
-  runners.forEach((runner) => runner.free());
+  const free = () => runners.forEach((runner, lfo) => runner.free(lfoStream(NOTELESS_SEED, lfo)));
+  free();
   let note: FxNote | null = null;
   // the routes of the knobs of each LFO, by knob, and whether a macro moves the knob; whether one moves a knob of
   // each LFO (it moves without a note)
@@ -214,26 +221,46 @@ export const createNoteLfos = (
         else if (note) sum += routeTerm(list[r], noteLevel(note, source, t - note.start));
       }
       const value = movedBy(base, sum, list[0]);
-      mods[knob] =
-        knob === 'phase' ? movedPhase(global.knobs(t).mode === ENV, value) : clampTo(value, list[0]);
+      mods[knob] = knob === 'phase' ? movedPhase(global.phaseLaw(t), value) : clampTo(value, list[0]);
     }
     return mods;
   });
   const mods = (lfo: number) => ((note ? knobs[lfo].length > 0 : macroed[lfo]) ? modsOf[lfo] : undefined);
+  // S&H: the stream of LFO `lfo` the voice of a note plays from its start: Free the one of the seed it started with (a
+  // start again leaves it), another mode the one of its seed (that of its last start again: there at its first sample)
+  const originOf = (fx: FxNote) => fx.origin ?? fx.seed ?? 0;
+  const streamOf = (fx: FxNote, lfo: number) =>
+    lfoStream(globals[lfo].knobs(fx.start).mode === FREE ? originOf(fx) : (fx.seed ?? 0), lfo);
 
   return {
     globals,
     setLfos: ({ at, instantly, lfos }: LfosState) =>
       lfos.forEach((wire, lfo) => globals[lfo]?.set(at, wire, instantly)),
-    // the note the LFOs run from: a new start starts them (again on a voice that sounds: from where they are)
+    // the note the LFOs run from: a new start starts them, one that starts the envelopes of a voice again (mono, a
+    // voice stolen in poly) starts them again there, from where they are; S&H on the streams its voice plays from its
+    // start (streamOf: a voice of another note than the one before, stolen, Free on the seed it started with). A note
+    // of the same start takes its streams from now on: another voice of a chord, its voice started again there (two
+    // notes in a block into mono: Free keeps its own, as the voice), a seed a route reads only now
     follow: (next: FxNote | null) => {
-      if (next?.start === note?.start && !!next === !!note) {
-        note = next;
+      if (!next) {
+        if (note) free();
+        note = null;
         return;
       }
-      if (!next) runners.forEach((runner) => runner.free());
-      else if (note && next.from) runners.forEach((runner) => runner.retrigger(next.start * sampleRate));
-      else runners.forEach((runner) => runner.start(next.start * sampleRate));
+      const seed = next.seed ?? 0;
+      if (note && next.start === note.start)
+        runners.forEach((runner, lfo) => runner.seed(streamOf(next, lfo)));
+      else if (note && next.from) {
+        const stolen = originOf(next) !== originOf(note);
+        runners.forEach((runner, lfo) => {
+          runner.retrigger(next.start * sampleRate, lfoStream(seed, lfo));
+          if (stolen) runner.seed(streamOf(next, lfo));
+        });
+      } else
+        runners.forEach((runner, lfo) => {
+          runner.start(next.start * sampleRate);
+          runner.seed(streamOf(next, lfo));
+        });
       note = next;
     },
     // the routes of the note to the knobs of the LFOs (the others are left out)
@@ -259,6 +286,8 @@ export const createNoteLfos = (
     // the level of LFO `lfo` at `frame` (fractional on the main thread), the share of its cycle there
     level: (lfo: number, frame: number) => runners[lfo].at(frame, globals[lfo], mods(lfo)),
     position: (lfo: number) => runners[lfo].position,
+    // S&H: the step of the last point of LFO `lfo` (its levels from and to, the share of the cycle of its glide)
+    step: (lfo: number) => runners[lfo].step,
   };
 };
 export type NoteLfos = ReturnType<typeof createNoteLfos>;

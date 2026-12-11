@@ -1,5 +1,20 @@
 import { EnvelopeParams } from '../../common/envelope/envelope-curve';
-import { ENV as ENV_MODE, FREE, frac, lfoTable, LfoWire, RETRIG } from '../../common/lfo/lfo-curve';
+import {
+  createLfoGlobal,
+  createLfoRunner,
+  ENV as ENV_MODE,
+  FREE,
+  frac,
+  lfoStream,
+  lfoTable,
+  LfoWire,
+  nextSeed,
+  NO_STEP,
+  noteSeed,
+  NOTELESS_SEED,
+  RETRIG,
+  stepValue,
+} from '../../common/lfo/lfo-curve';
 import { createFxModulator, createNoteLfos, FxNote, FxRoute, routedValue } from './fx-modulation';
 
 const RATE = 48000;
@@ -212,6 +227,197 @@ describe('createNoteLfos', () => {
     lfos.level(0, at(1.5));
     lfos.follow({ ...note(), start: 2, from: [1, 0.5, 1] });
     expect(lfos.level(0, at(2.25))).toBeCloseTo(0.25, 5);
+  });
+
+  it('a voice stolen in poly (started again while another voice played the last note) starts it again as mono does, smoothed on', () => {
+    // a saw of 1 s smoothed over 0.2 s: A, B (another voice) at 1.5, at 2 a voice started again (`next`)
+    const [a, b] = [noteSeed(1), noteSeed(2)];
+    const run = (next: Partial<FxNote>) => {
+      const lfos = setup({ smooth: 0.2 });
+      lfos.follow({ ...note(), seed: a, origin: a });
+      lfos.follow({ ...note(), start: 1.5, seed: b, origin: b });
+      lfos.level(0, at(1.95));
+      lfos.follow({ ...note(), start: 2, ...next });
+      return [2.01, 2.1, 2.3].map((t) => lfos.level(0, at(t)));
+    };
+    const again = { from: [1, 0.5, 1] };
+    // the voice of A (stolen), of B (as mono)
+    const stolen = run({ ...again, seed: nextSeed(a), origin: a });
+    expect(stolen).toEqual(run({ ...again, seed: nextSeed(b), origin: b }));
+    // not from its start as a new note (the saw at 0 there; smoothed on, near the 0.1 it had)
+    const fresh = run({ seed: noteSeed(3), origin: noteSeed(3) });
+    expect(fresh[0]).toBe(0);
+    expect(stolen[0]).toBeGreaterThan(0.05);
+  });
+
+  it('S&H steps on the streams of the seed of the note: a chord its last voice from now on, a start again the next seed', () => {
+    const lfos = setup({
+      random: true,
+      table: lfoTable('random'),
+      anchor: { time: 0, phase: 0, period: 0.1 },
+    });
+    const step = (seed: number, k: number) => stepValue(lfoStream(seed, 0), k);
+    // without a note: a stream of its own, its steps the whole cycles of the clock
+    expect(lfos.level(0, at(0.35))).toBe(step(NOTELESS_SEED, 3));
+    expect(lfos.level(0, at(0.45))).toBe(step(NOTELESS_SEED, 4));
+    const [a, b] = [noteSeed(1), noteSeed(2)];
+    lfos.follow({ ...note(), seed: a });
+    expect(lfos.level(0, at(1.05))).toBe(step(a, 0));
+    expect(lfos.level(0, at(1.25))).toBe(step(a, 2));
+    expect(lfos.step(0)).toEqual({
+      from: step(a, 1),
+      to: step(a, 2),
+      share: 0,
+      k: 2,
+      stream: lfoStream(a, 0),
+    });
+    // another voice of the chord (the same start)
+    lfos.follow({ ...note(), seed: b });
+    expect(lfos.level(0, at(1.35))).toBe(step(b, 3));
+    // started again (mono): from its start, the next seed
+    lfos.follow({ ...note(), start: 2, from: [1, 0.5, 1], seed: nextSeed(b), origin: b });
+    expect(lfos.level(0, at(2.05))).toBe(step(nextSeed(b), 0));
+    expect(lfos.level(0, at(2.15))).toBe(step(nextSeed(b), 1));
+    // its release (the same start and seed again): its steps go on
+    lfos.follow({ ...note(2.2), start: 2, from: [1, 0.5, 1], seed: nextSeed(b), origin: b });
+    expect(lfos.level(0, at(2.25))).toBe(step(nextSeed(b), 2));
+  });
+
+  it('S&H on the streams its voice plays: started again at its start (two notes in a block into mono) or before it is followed, Free on the seed it started with', () => {
+    const sh = { random: true, table: lfoTable('random'), anchor: { time: 0, phase: 0, period: 0.1 } };
+    const [retrig, free] = [setup(sh), setup({ ...sh, mode: FREE })];
+    const step = (seed: number, k: number) => stepValue(lfoStream(seed, 0), k);
+    const [seed, other] = [noteSeed(1), noteSeed(2)];
+    for (const lfos of [retrig, free]) {
+      lfos.follow({ ...note(), seed, origin: seed });
+      lfos.follow({ ...note(), from: [0, 0, 0], seed: nextSeed(seed), origin: seed });
+    }
+    // (the clock from 0: Free on its turns, as its voice)
+    expect(retrig.level(0, at(1.25))).toBe(step(nextSeed(seed), 2));
+    expect(free.level(0, at(1.25))).toBe(step(seed, 12));
+    // another voice started again at 3 before the fx took it (a steal; its note before replaced: they take the last
+    // one): Retrig its next seed from there, Free the steps its voice plays on the seed it started with
+    for (const lfos of [retrig, free])
+      lfos.follow({ ...note(), start: 3, from: [0, 0, 0], seed: nextSeed(other), origin: other });
+    expect(retrig.level(0, at(3.15))).toBe(step(nextSeed(other), 1));
+    expect(free.level(0, at(3.15))).toBe(step(other, 31));
+  });
+
+  it('S&H has no step before the end of its Delay (a note, a start again): its level 0 there, not the step before', () => {
+    const sh = {
+      random: true,
+      table: lfoTable('random'),
+      delay: 0.5,
+      anchor: { time: 0, phase: 0, period: 0.1 },
+    };
+    const [retrig, free] = [setup(sh), setup({ ...sh, mode: FREE })];
+    const seed = noteSeed(1);
+    const stream = lfoStream(seed, 0);
+    // (Retrig its steps from the end of its Delay, Free the turns of the clock)
+    for (const [lfos, k] of [
+      [retrig, 2],
+      [free, 17],
+    ] as const) {
+      lfos.follow({ ...note(), seed, origin: seed });
+      expect(lfos.step(0)).toBe(NO_STEP);
+      lfos.level(0, at(1.75));
+      expect(lfos.step(0)).toEqual({
+        from: stepValue(stream, k - 1),
+        to: stepValue(stream, k),
+        share: 0,
+        k,
+        stream,
+      });
+    }
+    // a new note, its voice started again (mono, Free)
+    retrig.follow({ ...note(), start: 2, seed: noteSeed(2), origin: noteSeed(2) });
+    free.follow({ ...note(), start: 2, from: [1, 0.5, 1], seed: nextSeed(seed), origin: seed });
+    for (const lfos of [retrig, free]) {
+      expect(lfos.level(0, at(2.25))).toBe(0);
+      expect(lfos.step(0)).toBe(NO_STEP);
+    }
+  });
+
+  it('S&H without a note: the turns of the clock, the same however late it began and after a note (a preset switch)', () => {
+    // a cycle of 0.1 s, its anchor 7 turns on (the chain has the same anchors: its steps the same)
+    const sh = {
+      random: true,
+      table: lfoTable('random'),
+      anchor: { time: 0, phase: 0.25, period: 0.1, turns: 7 },
+    };
+    const [early, late, paused] = [setup(sh), setup(sh), setup(sh)];
+    const step = (k: number) => stepValue(lfoStream(NOTELESS_SEED, 0), k);
+    expect(early.level(0, at(0.05))).toBe(step(7));
+    paused.follow({ ...note(), seed: noteSeed(1) });
+    expect(paused.level(0, at(1.05))).toBe(stepValue(lfoStream(noteSeed(1), 0), 0));
+    paused.follow(null);
+    for (const t of [1.33, 1.42, 2.08]) {
+      const levels = [early, late, paused].map((lfos) => lfos.level(0, at(t)));
+      expect(levels).toEqual(Array(3).fill(step(7 + Math.floor(0.25 + t / 0.1))));
+    }
+  });
+
+  it('S&H free started again (mono) keeps the stream of its voice, its release too', () => {
+    const lfos = setup({
+      mode: FREE,
+      random: true,
+      table: lfoTable('random'),
+      anchor: { time: 0, phase: 0, period: 0.1 },
+    });
+    const seed = noteSeed(1);
+    const stream = lfoStream(seed, 0);
+    lfos.follow({ ...note(), seed });
+    // (the clock from 0: the turns of the clock)
+    expect(lfos.level(0, at(1.05))).toBe(stepValue(stream, 10));
+    lfos.follow({ ...note(), start: 2, from: [1, 0.5, 1], seed: nextSeed(seed), origin: seed });
+    expect(lfos.level(0, at(2.05))).toBe(stepValue(stream, 20));
+    lfos.follow({ ...note(2.2), start: 2, from: [1, 0.5, 1], seed: nextSeed(seed), origin: seed });
+    expect(lfos.level(0, at(2.25))).toBe(stepValue(stream, 22));
+  });
+
+  it('S&H free on a voice stolen after its start (the fx never saw its note): the levels its voice plays, Smooth, Phase and a new Rate', () => {
+    // a cycle of 0.1 s, 0.07 s from 1.5 s on (the anchor the main thread keeps: 15 turns on, the phase there), its
+    // Rise from the start again
+    const state = (at: number, anchor: LfoWire['anchor']) => ({
+      at,
+      instantly: at === 0,
+      lfos: [
+        lfo({
+          mode: FREE,
+          random: true,
+          table: lfoTable('random'),
+          phase: 0.3,
+          smooth: 0.02,
+          rise: 0.02,
+          anchor,
+        }),
+        lfo(),
+        lfo(),
+        lfo(),
+      ],
+    });
+    const states = [
+      state(0, { time: 0, phase: 0.6, period: 0.1 }),
+      state(1.5, { time: 1.5, phase: 0.6, period: 0.07, turns: 15 }),
+    ];
+    const lfos = createNoteLfos(RATE_48);
+    const global = createLfoGlobal();
+    for (const sent of states) {
+      lfos.setLfos(sent);
+      global.set(sent.at, sent.lfos[0], sent.instantly);
+    }
+    // its voice: a note at 0.4 s, stolen at 1.2 s by another key (the next seed: Free keeps its own)
+    const seed = noteSeed(3);
+    const voice = createLfoRunner(RATE_48);
+    voice.seed(lfoStream(seed, 0));
+    voice.start(at(0.4));
+    voice.retrigger(at(1.2), lfoStream(nextSeed(seed), 0));
+    // the fx take the note that stole it (the last one), from its start again
+    lfos.follow({ ...note(), start: 1.2, from: [0, 0, 0], seed: nextSeed(seed), origin: seed });
+    for (let frame = at(0.4); frame < at(2.5); frame += 32) {
+      const played = voice.point(frame, global);
+      if (frame >= at(1.2)) expect(lfos.level(0, frame)).toBe(played);
+    }
   });
 
   it('a macro moves its knobs without a note too, at its level; without a note the routes of the note move none', () => {

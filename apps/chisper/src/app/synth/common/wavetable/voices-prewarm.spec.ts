@@ -350,7 +350,7 @@ describe('the warm-up of the voices', () => {
       osc_shared_lfos: (handle: number, at: number, instantly: number) => {
         const values = scope.command().subarray(0, 4 * LFO_STATE);
         states.push({ at, values: Array.from(values) });
-        if (states.length === 5) change(values);
+        if (states.length === 6) change(values);
         return core.osc_shared_lfos(handle, at, instantly);
       },
     } as EngineExports);
@@ -428,9 +428,11 @@ describe('the warm-up of the voices', () => {
 
   it('switches the LFO of the voice of the scope into Env with a loopback point: its pass over at once, it loops', () => {
     const { states, blocks } = heard();
-    // (two states of the voices alone, three of the scope: the last one Env in block 3, the shape kept)
-    expect(states).toHaveLength(5);
-    const last = states[4];
+    // (three states of the voices alone, the last S&H, three of the scope: the last one Env in block 3, the shape kept)
+    expect(states).toHaveLength(6);
+    // (S&H: the value before the turns of its anchor)
+    expect(states[2].values.slice(0, LFO_STATE).at(-2)).toBe(1);
+    const last = states[5];
     expect(last.at).toBe((3 * 128) / RATE);
     expect(last.values.slice(0, LFO_STATE)).toEqual(
       lfoStateValues({
@@ -444,7 +446,7 @@ describe('the warm-up of the voices', () => {
       })
     );
     // the same with no loopback (the end held): the blocks before it alike, those from it not, the loop plays
-    const held = heard((values) => values.set([NO_LOOPBACK], LFO_STATE - 1));
+    const held = heard((values) => values.set([NO_LOOPBACK], LFO_STATE - 3));
     const apart = blocks.map((block, k) => block.some((value, i) => value !== held.blocks[k][i]));
     expect(apart).toEqual([false, false, false, true, true, true]);
   });

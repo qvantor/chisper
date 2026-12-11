@@ -5,7 +5,7 @@
 use crate::envelope::{EnvelopeBlock, EnvelopeParams};
 use crate::filter::{self, Designs, FilterOptions, VoiceFilter};
 use crate::glided::{glide_length, Glided};
-use crate::lfo::{LfoBlock, LfoGlobal, DELAY, ENV, KNOBS, LFOS, RATE, RISE, SMOOTH};
+use crate::lfo::{lfo_stream, next_seed, LfoBlock, LfoGlobal, DELAY, KNOBS, LFOS, RATE, RISE, SMOOTH};
 use crate::macros::MACROS;
 use crate::modulation::{is_lfo, lfo_target, BaseOf, Modulation, Sources, VoiceRoute, LFO, MACRO, NOTE};
 use crate::noise::{pan_gains, Noise, NoiseOptions, PAN_CURVE};
@@ -290,6 +290,8 @@ pub struct VoiceOptions {
     pub envelopes: Vec<EnvelopeParams>,
     pub env_start: f64,
     pub phrase: f64,
+    /// the seed of its LFOs (S&H: the stream of each, `lfo_stream`; a flip of its gate the next one, `next_seed`)
+    pub seed: u32,
     pub routes: Vec<VoiceRoute>,
     pub filter: Option<FilterOptions>,
     pub velocity: VoiceVelocity,
@@ -2317,8 +2319,8 @@ impl BaseOf for LfoBases<'_> {
         }
     }
 
-    fn on_pass(&self, instance: usize, f: f64) -> bool {
-        self.lfos[instance].knobs(f / self.rate).mode == ENV
+    fn phase_law(&self, instance: usize, f: f64) -> u8 {
+        self.lfos[instance].phase_law(f / self.rate)
     }
 }
 
@@ -2352,6 +2354,8 @@ pub struct Voice {
     in_phrase: bool,
     joined: bool,
     phrase: f64,
+    // the seed of its LFOs (VoiceOptions), the next one at every flip of its gate (a retrigger)
+    seed: u32,
     started: bool,
     pub ended: bool,
     // it traps as it finishes a block (set_trap: the specs of the perf build)
@@ -2418,8 +2422,11 @@ impl Voice {
         // the knobs of the LFOs: no LFO moves them
         let lfo_accesses = (0..LFOS).fold(0, |bits, lfo| bits | mask(LFO_KNOBS, lfo));
         let lfo_mod = Modulation::new(sample_rate, envelopes.len(), false, &options.routes, lfo_accesses);
-        let mut lfos: [LfoBlock; LFOS] =
-            core::array::from_fn(|_| LfoBlock::new(sample_rate, env_start_frame));
+        let mut lfos: [LfoBlock; LFOS] = core::array::from_fn(|lfo| {
+            let mut block = LfoBlock::new(sample_rate, env_start_frame);
+            block.seed(lfo_stream(options.seed, lfo));
+            block
+        });
         if modulation.uses_lfos() {
             lfos.iter_mut().for_each(LfoBlock::reserve);
         }
@@ -2453,6 +2460,7 @@ impl Voice {
             in_phrase,
             joined: false,
             phrase: options.phrase,
+            seed: options.seed,
             started: false,
             ended: false,
             trap: false,
@@ -2568,17 +2576,23 @@ impl Voice {
         self.linger = self.lead_length;
     }
 
-    // the envelopes and the LFOs start again at `at` (a note that takes the voice over); false: a stolen voice, it
-    // fades out
-    fn retrigger(&mut self, at: f64) -> bool {
+    // the envelopes and the LFOs start again at `at` (a note that takes the voice over), on the next seed if the gate
+    // `flipped` to its other value (not one held again at the same value after its release); false: a stolen voice,
+    // it fades out
+    fn retrigger(&mut self, at: f64, flipped: bool) -> bool {
         if self.kill_from != f64::INFINITY {
             return false;
         }
         for envelope in self.envelopes.iter_mut() {
             envelope.retrigger(at, self.block_frame);
         }
-        for lfo in self.lfos.iter_mut() {
-            lfo.retrigger(at);
+        // (the main thread takes the next seed as it flips the gate: the fx and the marks follow the same. A gate held
+        // again at its value after a release it saw, the hold that cancels it come late, is no flip there)
+        if flipped {
+            self.seed = next_seed(self.seed);
+        }
+        for (lfo, block) in self.lfos.iter_mut().enumerate() {
+            block.retrigger(at, lfo_stream(self.seed, lfo));
         }
         self.hold_from = at;
         self.released = false;
@@ -2806,7 +2820,7 @@ impl Voice {
             let value = read(gate, i as usize) as f64;
             if value > 0.0 && value < RELEASE_GATE {
                 if value != self.held_gate || self.released {
-                    if self.retrigger(frame + i) {
+                    if self.retrigger(frame + i, value != self.held_gate) {
                         restart = Some(i as usize);
                     }
                     self.held_gate = value;

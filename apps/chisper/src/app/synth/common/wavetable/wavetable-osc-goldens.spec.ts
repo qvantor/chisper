@@ -9,7 +9,16 @@ import {
   WEB_FILTER_TYPES,
 } from '@chisper/preset-schema';
 import { EnvelopeParams } from '../envelope/envelope-curve';
-import { FREE, LfoPoints, LfosState, lfoTable, LfoWire, nextAnchor, RETRIG } from '../lfo/lfo-curve';
+import {
+  FREE,
+  LfoPoints,
+  LfosState,
+  lfoTable,
+  LfoWire,
+  nextAnchor,
+  noteSeed,
+  RETRIG,
+} from '../lfo/lfo-curve';
 import { withCurves } from '../../../../test-utils/envelopes';
 import { pick, Random } from '../../../../test-utils/fuzz-signals';
 import {
@@ -462,6 +471,11 @@ const lfoRoute = (
   ...change,
 });
 
+// S&H free (its steps the turns of the clock, not those since its note: a chord at 62.5 ms, two turns on), Phase and
+// Smooth: a cycle of 35 ms from 0.45 of it
+const FREE_SH: Partial<LfoWire> = { random: true, mode: FREE, phase: 0.2, smooth: 0.01 };
+const FREE_SH_ANCHOR = { time: 0, phase: 0.45, period: 0.035 };
+
 const LFO_GOLDEN: [string, Scenario][] = [
   [
     'LFO 1 on the gain: a new period, a new Phase, a new shape on the way',
@@ -583,6 +597,90 @@ const LFO_GOLDEN: [string, Scenario][] = [
       ],
       lfos: { 0: lfosAtOnce([{ delay: 0.02, anchor: { time: 0, phase: 0, period: 0.05 } }]) },
       seed: 25,
+    },
+  ],
+  [
+    'S&H: LFO 1 on the cutoff smoothed, a free LFO 2 on the gain, started again (mono) on the next seed',
+    {
+      rate: RATE,
+      blocks: quanta(0.3),
+      tables: { a: [SAW] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            envelopes: [ENV, FLAT, FLAT],
+            seed: noteSeed(1),
+            filter: { type: 'lowpass', cutoff: 1200, resonance: 8, gain: 0 },
+            routes: [
+              lfoRoute(4, 'cutoff', 3, { min: 20, max: 20000, scale: 'log', bipolar: true }),
+              lfoRoute(5, 'gain1', -0.4),
+            ],
+          }),
+          params: {
+            frequency: constant(110),
+            gate: (frame, n) => (frame + n <= 7000 ? 1 : (i) => (i < 7000 ? 1 : HELD_AGAIN_GATE)),
+          },
+        },
+      ],
+      lfos: {
+        0: lfosAtOnce([
+          {
+            random: true,
+            table: lfoTable('random'),
+            smooth: 0.02,
+            anchor: { time: 0, phase: 0, period: 0.04 },
+          },
+          {
+            random: true,
+            table: lfoTable('random'),
+            mode: FREE,
+            anchor: { time: 0, phase: 0.3, period: 0.03 },
+          },
+        ]),
+      },
+      seed: 26,
+    },
+  ],
+  [
+    'S&H: a free LFO 1 on a chord that starts late, one of its voices started again (a steal), across a new Rate',
+    {
+      rate: RATE,
+      blocks: quanta(0.3),
+      tables: { a: [SAW] },
+      voices: [
+        {
+          at: 23,
+          options: note({
+            start: 3000 / RATE,
+            envStart: 3000 / RATE,
+            seed: noteSeed(2),
+            routes: [lfoRoute(4, 'gain1', -0.5)],
+          }),
+          params: {
+            frequency: constant(220),
+            gate: (frame, n) => (frame + n <= 9000 ? 1 : (i) => (i < 9000 ? 1 : HELD_AGAIN_GATE)),
+          },
+        },
+        {
+          at: 23,
+          options: note({
+            start: 3000 / RATE,
+            envStart: 3000 / RATE,
+            seed: noteSeed(3),
+            filter: { type: 'lowpass', cutoff: 1500, resonance: 4, gain: 0 },
+            routes: [lfoRoute(4, 'cutoff', 2, { min: 20, max: 20000, scale: 'log', bipolar: true })],
+          }),
+          params: { frequency: constant(330) },
+        },
+      ],
+      lfos: {
+        0: lfosAtOnce([{ ...FREE_SH, table: lfoTable('random'), anchor: FREE_SH_ANCHOR }]),
+        40: lfosFrom((40 * 128 + 50) / RATE, [
+          { ...FREE_SH, anchor: nextAnchor([FREE_SH_ANCHOR], (40 * 128 + 50) / RATE, 0.021) },
+        ]),
+      },
+      seed: 27,
     },
   ],
 ];

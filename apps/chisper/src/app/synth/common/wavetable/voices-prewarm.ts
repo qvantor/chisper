@@ -177,8 +177,9 @@ const WARM_CUT: VoiceOptions = {
   ],
 };
 // LFO 1 a square of 50 ms in its Delay for a block (a flat block), its Rise and Smooth; then another Phase (it
-// glides: the bases of its knobs per sample) and another shape (a crossfade); in the scope then Env (of a `loopback`
-// point), its shape kept
+// glides: the bases of its knobs per sample) and another shape (a crossfade), then S&H (its steps smoothed: `step` of
+// lfo.rs, out of line, compiled on the first note of an S&H otherwise); in the scope then Env (of a `loopback` point),
+// its shape kept
 const warmLfos = (
   at: number,
   phase: number,
@@ -197,8 +198,11 @@ const warmLfos = (
     loopback,
     anchor: { time: 0, phase: 0, period: 0.05 },
     ...(lfo === 0 && shape && { table: lfoTable(shape) }),
+    ...(lfo === 0 && shape === 'random' && { random: true }),
   })),
 });
+// (the block of the voice alone S&H comes in at)
+const WARM_RANDOM = 6;
 // the LFO of the voice of the scope into Env in block 3, a loopback point at the middle: the note switched into it
 // counts its pass from its Delay, over at once at Phase 0.9 (ENV 2 on it takes it to 1, the end), then the loop
 // (`LfoBlock::pass` of lfo.rs, out of line: compiled on the first note of an LFO in Env otherwise)
@@ -287,6 +291,7 @@ export const prewarmVoices = (
     const position = (block: number) => (block < 6 ? (block % 4 < 2 ? up : down) : Float32Array.of(0.5));
     for (let block = 0; block < 10; block++) {
       if (block === 3) warmShared.setLfos(warmLfos((4 * 128) / sampleRate, 0.5, 'triangle'));
+      if (block === WARM_RANDOM) warmShared.setLfos(warmLfos((block * 128) / sampleRate, 0.5, 'random'));
       params.frequency = Float32Array.of(pitches[Math.min(2, block >> 1)]);
       params.position1 = position(block);
       voice.process(block * 128, params, outL, outR);

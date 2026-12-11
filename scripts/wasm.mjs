@@ -95,8 +95,11 @@ const CORES = [
   // the node, the level of a voice at the points of its routes, a line to a new one or a glide of x as its pitch; the
   // motions of a block and the points of the curve in room allocated with them: arrays of them were 3.8 KB of stores
   // of the constructors; a glide of NOTE that takes a voice over from where it is, the jump of its motion faded, and
-  // ends on the curve of the node at its x: `end`)
-  { crate: 'engine', name: 'engine', budget: 276400 },
+  // ends on the curve of the node at its x: `end`); 278.3 KB with S&H of the LFOs (a hash a step of the stream of the
+  // seed of a voice, its steps counted at the points as the pass of Env, the glide of Smooth: `step` of lfo.rs, out of
+  // line; the share of S&H in the crossfades of a state; the seed of a voice, of a retrigger and of the note of the
+  // chain; its Phase unwrapped, the turns of the clock without a note, a pass of Env held through a crossfade with it)
+  { crate: 'engine', name: 'engine', budget: 278400 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

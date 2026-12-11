@@ -649,8 +649,10 @@ export const LFOS = ['lfo1', 'lfo2', 'lfo3', 'lfo4'] as const;
 export type LfoId = (typeof LFOS)[number];
 // the key of each one in the preset: lfo: { l1, l2, l3, l4 }
 export const LFO_KEYS: Record<LfoId, string> = { lfo1: 'l1', lfo2: 'l2', lfo3: 'l3', lfo4: 'l4' };
-// the shapes a cycle of an LFO takes (levels 0..1, the left point is the level at its start), or points of its own
-export const LFO_SHAPES = ['sine', 'triangle', 'saw-up', 'saw-down', 'square'] as const;
+// the shapes a cycle of an LFO takes (levels 0..1, the left point is the level at its start), or points of its own;
+// random (S&H): a random level each cycle, its own of each note, Smooth a glide to it over a share of the cycle (its
+// left point 0)
+export const LFO_SHAPES = ['sine', 'triangle', 'saw-up', 'saw-down', 'square', 'random'] as const;
 export type LfoShape = (typeof LFO_SHAPES)[number];
 // retrig: its phase starts with every note (at the end of its Delay), free: one phase of every note, env: one pass
 // of its shape from every note (from Phase to the end of the cycle), then the level at its end held, or with a
@@ -661,7 +663,7 @@ export type LfoMode = (typeof LFO_MODES)[number];
 // seconds of the period: 10 ms (100 Hz) to 32 s; the knob goes by the frequency, right faster
 export const LFO_RATE_MIN = 0.01;
 export const LFO_RATE_MAX = 32;
-// seconds of the lag of Smooth at most
+// seconds of the lag of Smooth at most (of S&H its glide: the share of its travel is the share of the cycle)
 export const LFO_SMOOTH_MAX = 0.5;
 // the points of a shape of its own at most
 export const LFO_POINTS_MAX = 64;

@@ -5,13 +5,16 @@ import { chainState, makeChain } from '../../../../test-utils/chain-render';
 import { pick, Random, randomBlocks, randomSignal, RATES, Signal } from '../../../../test-utils/fuzz-signals';
 import { createGoldens, FUZZ_SCALE, fuzzSeeds, runStereo, StereoCore } from '../../../../test-utils/parity';
 import { seeded } from '../../../../test-utils/seeded';
+import { lfoTable, LfosState, nextSeed, noteSeed } from '../lfo/lfo-curve';
 import {
   CHAIN_KEYS,
+  ChainNote,
   ChainRoute,
   ChainState,
   chainTarget,
   FX_KINDS,
   FxKind,
+  LFO_KEYS,
   LFO_SOURCE,
   LFO_TARGET,
   NEUTRAL_PARAMS,
@@ -120,6 +123,32 @@ const ROUTES: ChainRoute[] = [
   { target: LFO_TARGET, source: 0, amount: 1, min: 0.01, max: 100, scale: 'log' },
   { target: LFO_TARGET + 4, source: 3, amount: 0.25, min: 0, max: 1 },
 ];
+// a voice stolen in poly: LFO 1 smoothed, ENV 1 on Rate of LFO 2 (free), LFO 3 and 4 S&H (retrig, free) smoothed
+const stolenLfos = (): LfosState => {
+  const state = lfos();
+  return {
+    ...state,
+    lfos: state.lfos.map((lfo, index) => {
+      if (index === 0) return { ...lfo, smooth: 0.1 };
+      if (index >= 2) return { ...lfo, random: true, table: lfoTable('random'), smooth: 0.02 };
+      return lfo;
+    }),
+  };
+};
+const STOLEN_ROUTES: ChainRoute[] = [
+  ...ROUTES,
+  { target: LFO_TARGET + LFO_KEYS, source: 0, amount: 1, min: 0.01, max: 100, scale: 'log' },
+];
+// a note of a voice, its phrase of `origin` (`from`: its envelopes started again from these levels, the next seed)
+const voiced = (start: number, origin: number, from?: number[]): ChainNote => ({
+  envelopes: [held, held, held],
+  start,
+  release: null,
+  velo: 0.8,
+  seed: from ? nextSeed(origin) : origin,
+  origin,
+  ...(from && { from }),
+});
 // (the default order of the app, FX_ORDER of the schema)
 const ALL: FxKind[] = ['distortion', 'fxfilter', 'chorus', 'delay', 'compressor', 'reverb', 'eq'];
 const MIXES = {
@@ -161,6 +190,25 @@ const GOLDEN: [string, Scenario][] = [
       }),
       blocks: quanta(1),
       input: notes,
+    },
+  ],
+  [
+    // A, B (another voice), then the voice of A started again on a note (its envelopes from their levels, the next
+    // seed of its phrase): its LFOs from where they are, smoothed on, the offset of the route on Rate kept; S&H the
+    // streams its voice plays (Retrig its next seed, Free the seed it started with)
+    'a voice stolen in poly: the LFOs started again from where they are, smoothed on',
+    {
+      rate: RATE,
+      state: chainState(ALL, 1, MIXES, { routes: STOLEN_ROUTES, lfos: stolenLfos() }),
+      blocks: quanta(1),
+      input: notes,
+      before: (chain, block) => {
+        const [a, b] = [noteSeed(1), noteSeed(2)];
+        if (block === 0) chain.setNote(voiced(0.05, a));
+        if (block === blockOf(0.3)) chain.setNote(voiced(0.3, b));
+        if (block === blockOf(0.55)) chain.setNote(voiced(0.55, a, [0.6, 0.6, 0.6]));
+        if (block === blockOf(0.8)) chain.setNote({ ...voiced(0.55, a, [0.6, 0.6, 0.6]), release: 0.8 });
+      },
     },
   ],
   [

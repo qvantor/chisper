@@ -20,6 +20,8 @@ import {
   MIX_KEY,
   NOTE,
   NOTE_LEVEL,
+  NOTE_ORIGIN,
+  NOTE_SEED,
   NOTE_SOURCE,
   ROUTE,
   STAGE_CODE,
@@ -110,8 +112,8 @@ describe('the layout of the chain core', () => {
       knee: KNEE,
       noteSource: NOTE_SOURCE,
     });
-    // (NOTE of the last note after its envelopes)
-    expect(NOTE_LEVEL).toBe(NOTE - 1);
+    // (NOTE of the last note after its envelopes, the seed of its LFOs after it, the one its voice started with last)
+    expect([NOTE_LEVEL, NOTE_SEED, NOTE_ORIGIN]).toEqual([NOTE - 3, NOTE - 2, NOTE - 1]);
     expect(Object.keys(CHAIN_EVENT)).toHaveLength(10);
     expect(LFO_KNOBS).toHaveLength(5);
   });

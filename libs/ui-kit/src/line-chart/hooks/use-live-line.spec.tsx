@@ -114,4 +114,26 @@ describe('useLiveLine', () => {
     ]);
     expect([edge.op, svgPath(edge)]).toEqual(['stroke', 'M0,5L10,6']);
   });
+
+  it('fades the line and its fill in from transparent over a share of the width from the left', () => {
+    restore = withElementSize(100, 50);
+    const style: LiveLineStyle = { ...LINE, fill: 'area', fillOpacity: 0.1, fadeIn: 0.5 };
+    const props = { style, xs: [0, 10], ys: [5, 6], y0: 20 };
+    const { rerender } = render(chart(props));
+    const context = (screen.getByTestId('live') as HTMLCanvasElement).getContext(
+      '2d'
+    ) as CanvasRenderingContext2D;
+    const stops: [number, string][] = [];
+    const fade = { addColorStop: (at: number, color: string) => stops.push([at, color]) } as CanvasGradient;
+    const gradient = jest.spyOn(context, 'createLinearGradient').mockReturnValue(fade);
+    rerender(chart({ ...props, ys: [7, 6] }));
+    // the plot 94 px wide (padded 3 px either side): transparent at its left, the stroke half way across
+    expect(gradient.mock.calls).toEqual([[0, 0, 47, 0]]);
+    expect(stops).toEqual([
+      [0, 'rgba(0, 255, 0, 0)'],
+      [1, '#00ff00'],
+    ]);
+    const [area, edge] = drawn(screen.getByTestId('live'));
+    expect([area.style, area.alpha, edge.style]).toEqual([fade, 0.1, fade]);
+  });
 });

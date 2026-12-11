@@ -140,6 +140,7 @@ fn on(parts: &mut Parts, id: f64, frequency: f64) {
         envelopes: vec![flat; 3],
         env_start: 0.0,
         phrase: 0.0,
+        seed: 0,
         routes: Vec::new(),
         // (a filter: the trap of the tests is where a voice finishes its block)
         filter: Some(FilterOptions {

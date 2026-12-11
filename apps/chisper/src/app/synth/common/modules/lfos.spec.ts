@@ -135,6 +135,42 @@ describe('lfos', () => {
     expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, mode: 'env', shape: 'triangle' });
   });
 
+  it('switched to S&H keeps the shape it takes the place of, out of the preset, and gives it back', async () => {
+    const { model, actions } = await setup();
+    const points: [number, number, number][] = [
+      [0, 0, 0],
+      [0.25, 1, 0],
+      [1, 0.8, 0],
+    ];
+    actions.setMode('lfo1', 'env');
+    actions.setPoints('lfo1', points, 1);
+    const before = model.$lfos.value.lfo1;
+    actions.setSampleAndHold('lfo1', true);
+    expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, mode: 'env', shape: 'random' });
+    expect(getSnapshot()['lfo']).toMatchObject({ l1: { shape: 'random' } });
+    expect(getSnapshot()['lfo']).not.toHaveProperty('l1.points');
+    // again: nothing
+    actions.setSampleAndHold('lfo1', true);
+    actions.setSampleAndHold('lfo1', false);
+    expect(model.$lfos.value.lfo1).toEqual(before);
+    actions.setSampleAndHold('lfo1', false);
+    expect(model.$lfos.value.lfo1).toEqual(before);
+    // a shape of its own
+    actions.setShape('lfo2', 'square');
+    actions.setSampleAndHold('lfo2', true);
+    actions.setSampleAndHold('lfo2', false);
+    expect(model.$lfos.value.lfo2).toEqual({ ...LFO_DEFAULTS, shape: 'square' });
+  });
+
+  it('gives the default shape back from S&H of a preset: a preset forgets the shapes S&H took the place of', async () => {
+    const { model, actions } = await setup();
+    actions.setShape('lfo1', 'saw-up');
+    actions.setSampleAndHold('lfo1', true);
+    applySnapshot({ lfo: { l1: { shape: 'random', rate: 0.25 } } });
+    actions.setSampleAndHold('lfo1', false);
+    expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, rate: 0.25 });
+  });
+
   it('sends the voices node every LFO at once with its table once it is ready', async () => {
     const { lfos } = await setup();
     const [first] = lfos();
@@ -142,7 +178,7 @@ describe('lfos', () => {
     expect(first.lfos).toHaveLength(4);
     first.lfos.forEach((wire) => {
       expect(wire).toMatchObject({ mode: RETRIG, delay: 0, rise: 0, smooth: 0, phase: 0 });
-      expect(wire.anchor).toEqual({ time: 0, phase: 0, period: 0.5 });
+      expect(wire.anchor).toEqual({ time: 0, phase: 0, period: 0.5, turns: 0 });
       expect(wire.table).toEqual(lfoTable('sine'));
     });
   });
@@ -209,6 +245,47 @@ describe('lfos', () => {
     expect(free.lfos[0]).toMatchObject({ mode: FREE, table: lfoTable('sine', points) });
   });
 
+  it('sends S&H as its flag with its table of 0, the flag with every state of it; points of its own are no S&H', async () => {
+    const { model, actions, lfos, travel } = await setup();
+    travel(1);
+    let sent = lfos().length;
+    actions.setShape('lfo1', 'random');
+    actions.setLfoValue('lfo1', 'smooth', 0);
+    await interval();
+    const [shape, smooth] = lfos().slice(sent);
+    expect(shape.lfos[0]).toMatchObject({ random: true, table: lfoTable('random') });
+    expect(lfoTable('random').every((level) => level === 0)).toBe(true);
+    expect(smooth.lfos[0]).toMatchObject({ random: true, smooth: 0 });
+    expect(smooth.lfos[0].table).toBeUndefined();
+    expect(shape.lfos[1].random).toBeUndefined();
+    // env of S&H: its table as retrig's (S&H plays env as retrig, its mode kept)
+    sent = lfos().length;
+    actions.setMode('lfo1', 'env');
+    await interval();
+    expect(lfos().slice(sent)[0].lfos[0]).toMatchObject({
+      mode: ENV,
+      random: true,
+      table: lfoTable('random'),
+    });
+    expect(model.globals.lfo1.knobs(Infinity)).toMatchObject({ mode: ENV, random: true });
+    // the snapshot keeps its shape and its Smooth of 0
+    const snapshot = getSnapshot();
+    expect(snapshot['lfo']).toMatchObject({ l1: { shape: 'random', smooth: 0, mode: 'env' } });
+    applySnapshot({});
+    applySnapshot(snapshot);
+    expect(model.$lfos.value.lfo1).toEqual({ ...LFO_DEFAULTS, shape: 'random', smooth: 0, mode: 'env' });
+    // points of its own (a preset that has both) play the points
+    sent = lfos().length;
+    actions.setPoints('lfo1', [
+      [0, 0, 0],
+      [0.5, 1, 0],
+    ]);
+    await interval();
+    const [points] = lfos().slice(sent);
+    expect(points.lfos[0].random).toBeUndefined();
+    expect(points.lfos[0].table?.some((level) => level > 0)).toBe(true);
+  });
+
   it('a new period keeps the phase of the clock: an anchor at now + 10 ms there', async () => {
     const { model, actions, audioCtx, lfos, travel } = await setup();
     travel(1.3);
@@ -221,7 +298,7 @@ describe('lfos', () => {
     expect(event.lfos[0].anchor.phase).toBeCloseTo(0.62, 12);
     expect(event.lfos[0].anchor.period).toBe(0.2);
     // the others keep theirs
-    expect(event.lfos[1].anchor).toEqual({ time: 0, phase: 0, period: 0.5 });
+    expect(event.lfos[1].anchor).toEqual({ time: 0, phase: 0, period: 0.5, turns: 0 });
     const { anchors } = model.globals.lfo1;
     expect(phaseAt(anchors, at - 1e-9)).toBeCloseTo(phaseAt(anchors, at), 6);
     // 0.1 s later: half a cycle of 0.2 s further
@@ -372,12 +449,12 @@ describe('lfos', () => {
       const time = audioCtx.currentTime + LFO_LEAD;
       const [state] = lfos().slice(sent);
       expect(state.at).toBe(time);
-      // beat 2.62 of quarters, a cycle a beat from now on
-      expect(state.lfos[0].anchor).toEqual({ time, phase: expect.closeTo(0.62, 12), period: 1 });
+      // beat 2.62 of quarters, a cycle a beat from now on (2 whole cycles of the transport)
+      expect(state.lfos[0].anchor).toEqual({ time, phase: expect.closeTo(0.62, 12), period: 1, turns: 2 });
       expect(model.globals.lfo1.clock(time + 0.5)).toBeCloseTo(0.12, 12);
       expect(model.globals.lfo1.clock(time + 0.5)).toBeCloseTo(transport[0].beatAt(time + 0.5) % 1, 12);
       // the others play in HZ: theirs stay
-      expect(state.lfos[1].anchor).toEqual({ time: 0, phase: 0, period: 0.5 });
+      expect(state.lfos[1].anchor).toEqual({ time: 0, phase: 0, period: 0.5, turns: 0 });
     });
 
     it('free with HOST: a new Rate steps the phase onto its grid', async () => {
@@ -391,7 +468,12 @@ describe('lfos', () => {
       await interval();
       const time = audioCtx.currentTime + LFO_LEAD;
       // beat 2.62 of a bar: 0.655, not the 0.62 of the clock of 1/4
-      expect(lfos().at(-1)?.lfos[0].anchor).toEqual({ time, phase: expect.closeTo(0.655, 12), period: 2 });
+      expect(lfos().at(-1)?.lfos[0].anchor).toEqual({
+        time,
+        phase: expect.closeTo(0.655, 12),
+        period: 2,
+        turns: 0,
+      });
     });
 
     it('free without HOST: a new Rate and a new tempo keep the phase', async () => {
@@ -405,7 +487,13 @@ describe('lfos', () => {
       // (after the change of BPM that went last)
       await interval();
       const time = audioCtx.currentTime + LFO_LEAD;
-      expect(lfos().at(-1)?.lfos[0].anchor).toEqual({ time, phase: expect.closeTo(0.62, 12), period: 2 });
+      // (the turns of the clock go on: 2.62 cycles of 0.5 s)
+      expect(lfos().at(-1)?.lfos[0].anchor).toEqual({
+        time,
+        phase: expect.closeTo(0.62, 12),
+        period: 2,
+        turns: 2,
+      });
       travel(0.5);
       await interval();
       transport[1].setBpm(60);
@@ -414,6 +502,7 @@ describe('lfos', () => {
         time: next,
         phase: expect.closeTo(0.62 + 0.5 / 2, 12),
         period: 4,
+        turns: 2,
       });
       const { anchors } = model.globals.lfo1;
       expect(phaseAt(anchors, next + 1)).toBeCloseTo(0.87 + 0.25 - 1, 12);
@@ -426,7 +515,12 @@ describe('lfos', () => {
       travel(1.3);
       transport[1].setBpm(60);
       const time = audioCtx.currentTime + LFO_LEAD;
-      expect(lfos().at(-1)?.lfos[0].anchor).toEqual({ time, phase: expect.closeTo(0.62, 12), period: 1 });
+      expect(lfos().at(-1)?.lfos[0].anchor).toEqual({
+        time,
+        phase: expect.closeTo(0.62, 12),
+        period: 1,
+        turns: 2,
+      });
     });
 
     it('HZ with HOST: free, its phase from the position of the transport where it moves', async () => {
@@ -439,9 +533,29 @@ describe('lfos', () => {
       transport[1].locate(1.5, audioCtx.currentTime + 0.1);
       const [state] = lfos().slice(sent);
       expect(state.at).toBeCloseTo(1.4, 12);
-      expect(state.lfos[0].anchor).toEqual({ time: state.at, phase: expect.closeTo(0.5, 12), period: 0.5 });
+      // (its turns the whole one)
+      expect(state.lfos[0].anchor).toEqual({
+        time: state.at,
+        phase: expect.closeTo(0.5, 12),
+        period: 0.5,
+        turns: 1,
+      });
       // retrig: nothing moves it
-      expect(state.lfos[1].anchor).toEqual({ time: 0, phase: 0, period: 0.5 });
+      expect(state.lfos[1].anchor).toEqual({ time: 0, phase: 0, period: 0.5, turns: 0 });
+    });
+
+    it('free with HOST: a locate onto the same phase starts its turns again with those of the transport', async () => {
+      const { model, actions, lfos, travel, transport } = await setup();
+      actions.setMode('lfo1', 'free');
+      actions.setBpm('lfo1', true);
+      await interval();
+      travel(1.3);
+      const sent = lfos().length;
+      // back to beat 0 at 2 s, beat 4 there: the same phase of a cycle a beat, 4 turns on (a loop of a bar)
+      transport[1].locate(0, 2);
+      const [state] = lfos().slice(sent);
+      expect(state.lfos[0].anchor).toEqual({ time: 2, phase: 0, period: 0.5, turns: 0 });
+      expect(model.globals.lfo1.turns(2.6)).toBe(1);
     });
 
     it('sends nothing for a new tempo without an LFO in BPM, nor where the transport moves without HOST', async () => {

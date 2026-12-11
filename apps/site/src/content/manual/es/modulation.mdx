@@ -189,10 +189,23 @@ El selector bajo el gráfico tiene formas listas para usar, en cuatro grupos:
 - **Rhythm**: Gate ×4, Gate ×8, Gate ×16, Offbeat, Dotted 3-3-2, Trance A, Trance B, Stutter, Pluck ×4.
 - **Steps**: Up ×4, Down ×4, Up-down, Random ×8.
 
+Las dos teclas a la izquierda del selector eligen entre **LFO**, que toca una forma, y **S&H** (sample and hold), que
+salta a un nivel aleatorio nuevo al principio de cada ciclo y lo mantiene hasta el siguiente. Cada nota tiene sus
+propios niveles: las notas de un acorde se separan. Con **Legato**, una nota tocada sobre otras mantenidas sigue con
+los niveles de la primera de ellas. En **Retrig** y en **Env** los saltos empiezan con la nota, un nivel nuevo en cada
+ciclo; en **Free** los saltos de todas las notas caen a la vez, en el ciclo del LFO. Para un solo nivel aleatorio por
+nota, elige **Retrig** y gira **Rate** del todo a la izquierda (32 s). **Smooth** convierte los saltos en
+deslizamientos: con S&H muestra qué parte del ciclo tarda en deslizarse, hasta el 100 %, donde el LFO siempre va
+camino del nivel siguiente. Durante **Delay**, S&H se queda en 0. S&H no tiene forma ni puntos que editar: su gráfico
+muestra los niveles que tocó, el más reciente en el borde derecho, y se desplazan a la izquierda un ciclo cada vez
+mientras suenan notas: los de unos 8 segundos, entre 4 y 32, así que con un **Rate** lento los escalones son menos y
+más anchos; entre notas se quedan. Antes de la primera nota muestra un ejemplo. Pulsa **LFO** para recuperar la forma
+que tenía el LFO antes.
+
 ### ¿Cómo dibujo mi propia forma de LFO?
 
-Cada forma es una línea que pasa por varios puntos, y puedes editar cualquiera de ellos; el selector pasa entonces
-a decir *Custom*.
+Cada forma es una línea que pasa por varios puntos, y puedes editar cualquiera de ellos; el selector
+pasa entonces a decir *Custom*.
 
 - **Añadir un punto:** pulsa sobre la línea (un punto pálido muestra dónde irá) y arrástralo sin soltar.
 - **Mover un punto:** arrástralo. Se queda entre sus vecinos; suéltalo encima de un vecino para crear un escalón
@@ -220,7 +233,7 @@ a decir *Custom*.
 | Rate | de 10 ms a 32 s | 0,5 s | Cuánto dura un ciclo (se muestra como tiempo; 0,5 s son 2 Hz). Hacia la derecha, más rápido. |
 | Delay | de 0 a 32 s | 0 | Cuánto espera el LFO después de que empiece la nota, en el nivel de su primer punto |
 | Rise | de 0 a 32 s | 0 | Cuánto tarda en pasar con un fundido de ese nivel a la forma completa |
-| Smooth | de 0 a 0,5 s | 0 | Redondea los escalones de la forma |
+| Smooth | de 0 a 0,5 s | 0 | Redondea los escalones de la forma; con S&H, la parte del ciclo en que se desliza un salto (de 0 a 100 %) |
 | Phase | de 0° a 360° | 0° | En qué punto de la forma empieza |
 
 ### LFO sincronizado al tempo y MIDI Clock

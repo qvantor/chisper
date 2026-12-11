@@ -210,6 +210,13 @@ export const SineIcon = () => (
   </Icon>
 );
 
+// sample and hold: a random level held a step, the next one jumped to
+export const SampleHoldIcon = () => (
+  <Icon>
+    <path d='M1.5 9.5h3V4h3.5v8.5h3V6.5h3.5' {...LINE} />
+  </Icon>
+);
+
 export const RoundRectIcon = () => (
   <Icon>
     <path

@@ -8,6 +8,7 @@ import {
   ENVELOPE_DIVISIONS,
   fxSnapSchema,
   LFO_DEFAULTS,
+  LFO_SHAPES,
   listPresetsQuerySchema,
   MACRO_CC,
   MACRO_KEYS,
@@ -397,6 +398,14 @@ describe('normalizePreset', () => {
       l2,
       l4: { ...LFO_DEFAULTS, rate: 32 },
     });
+  });
+
+  it('keeps S&H (random), the last of the shapes (the list only grows), a sound of its own; no shape it does not know', () => {
+    expect(LFO_SHAPES).toEqual(['sine', 'triangle', 'saw-up', 'saw-down', 'square', 'random']);
+    const l1 = { shape: 'random', mode: 'env', smooth: 0 };
+    expect(normalizePreset({ lfo: { l1 } }).lfo.l1).toEqual({ ...LFO_DEFAULTS, ...l1 });
+    expect(presetHash({ lfo: { l1 } })).not.toBe(presetHash({ lfo: { l1: { ...l1, shape: 'square' } } }));
+    expect(presetDataSchema.safeParse({ lfo: { l1: { shape: 'noise' } } }).success).toBe(false);
   });
 
   it('keeps the points of a shape of its own, from 0 up (a step: two at one x), their curves on the grid', () => {

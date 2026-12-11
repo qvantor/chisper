@@ -305,6 +305,52 @@ describe('LfoSection', () => {
     expect(lfos[0].$lfos.value.lfo1).toMatchObject({ mode: 'env' });
   });
 
+  it('switches to S&H on its key beside the shape: no shape, no points, Smooth the share of the cycle of its glide', () => {
+    const { lfos, knob } = setup();
+    const keys = within(screen.getByRole('group', { name: 'LFO or S&H' })).getAllByRole('button');
+    expect(keys.map((key) => key.getAttribute('aria-label'))).toEqual(['LFO', 'S&H']);
+    expect(keys.every((key) => key.querySelector('svg'))).toBe(true);
+    expect(keys.map((key) => key.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    // none of the shapes
+    const [shape] = screen.getAllByRole('combobox');
+    expect(within(shape).queryByRole('option', { name: 'S&H' })).toBeNull();
+    fireEvent.click(keys[1]);
+    expect(lfos[0].$lfos.value.lfo1).toMatchObject({ shape: 'random' });
+    expect(lfos[0].$lfos.value.lfo1).not.toHaveProperty('points');
+    expect(keys.map((key) => key.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    expect(screen.queryAllByRole('button', { name: /^Point/ })).toEqual([]);
+    // the mode alone
+    const [mode] = screen.getAllByRole('combobox');
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(mode).toHaveValue('retrig');
+    // (the travel of the knob: its top the whole cycle, a sixteenth of it half)
+    expect([0, 0.5 / 16, 0.5].map((smooth) => knob('Smooth').formatValue?.(smooth))).toEqual([
+      '0%',
+      '50%',
+      '100%',
+    ]);
+    // Env as Retrig: Phase around the cycle
+    act(() => lfos[1].setMode('lfo1', 'env'));
+    expect(knob('Phase').wrap).toBe(true);
+    // a time again of a shape
+    fireEvent.click(keys[0]);
+    expect(lfos[0].$lfos.value.lfo1).toMatchObject({ shape: 'sine' });
+    expect(knob('Smooth').formatValue?.(0.5)).not.toBe('100%');
+  });
+
+  it('gives back on LFO the shape S&H took the place of: its points and their loopback point', () => {
+    const { lfos } = setup();
+    act(() => lfos[1].setMode('lfo1', 'env'));
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 3' }));
+    const before = lfos[0].$lfos.value.lfo1;
+    fireEvent.click(screen.getByRole('button', { name: 'S&H' }));
+    expect(lfos[0].$lfos.value.lfo1).not.toHaveProperty('loop');
+    fireEvent.click(screen.getByRole('button', { name: 'LFO' }));
+    expect(lfos[0].$lfos.value.lfo1).toEqual(before);
+    expect(screen.getAllByRole('combobox')[0]).toHaveValue('custom');
+    expect(screen.getByTestId('lfo-loop')).toBeInTheDocument();
+  });
+
   it('in env a right click on a point of the chart makes it the loopback point, the shape points of its own', () => {
     const { lfos } = setup();
     act(() => lfos[1].setMode('lfo1', 'env'));

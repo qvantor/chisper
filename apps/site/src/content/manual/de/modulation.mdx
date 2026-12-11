@@ -187,9 +187,23 @@ Die Auswahl unter dem Diagramm hat fertige Formen in vier Gruppen:
 - **Rhythm**: Gate ×4, Gate ×8, Gate ×16, Offbeat, Dotted 3-3-2, Trance A, Trance B, Stutter, Pluck ×4.
 - **Steps**: Up ×4, Down ×4, Up-down, Random ×8.
 
+Die zwei Tasten links neben der Auswahl wählen zwischen **LFO**, der eine Form spielt, und **S&H** (Sample & Hold),
+das am Anfang jedes Zyklus auf einen neuen Zufallspegel springt und ihn bis zum nächsten hält. Jede Note hat ihre
+eigenen Pegel: Die Noten eines Akkords laufen auseinander. Mit **Legato** macht eine Note, die du zu gehaltenen
+spielst, mit den Pegeln der ersten von ihnen weiter. In **Retrig** und in **Env** beginnen die Sprünge mit der Note,
+ein neuer Pegel in jedem Zyklus; in **Free** fallen die Sprünge aller Noten zusammen, auf den Zyklus des LFOs. Für
+einen einzigen Zufallspegel pro Note wähl **Retrig** und dreh **Rate** ganz nach links (32 s). **Smooth** macht aus
+den Sprüngen ein Gleiten: Bei S&H zeigt er, welchen Anteil des Zyklus ein Gleiten dauert, bis 100 %, wo der LFO immer
+auf dem Weg zum nächsten Pegel ist. Während **Delay** bleibt S&H auf 0. S&H hat keine Form und keine Punkte zum
+Bearbeiten: Sein Diagramm zeigt die Pegel, die es gespielt hat, den neuesten am rechten Rand, und sie wandern Zyklus
+für Zyklus nach links, während Noten spielen: die der letzten etwa 8 Sekunden, mindestens 4 und höchstens 32, bei
+langsamer **Rate** also weniger und breitere Stufen; zwischen den Noten bleiben sie stehen. Vor der ersten Note zeigt
+es ein Beispiel. Drück **LFO**, um die Form zurückzubekommen, die der LFO vorher hatte.
+
 ### Wie zeichne ich eine eigene LFO-Form?
 
-Jede Form ist eine Linie durch Punkte, und du kannst jeden davon bearbeiten; die Auswahl zeigt dann *Custom*.
+Jede Form ist eine Linie durch Punkte, und du kannst jeden davon bearbeiten; die Auswahl zeigt dann
+*Custom*.
 
 - **Punkt hinzufügen:** Drück auf die Linie (ein blasser Punkt zeigt, wo er hinkommt) und zieh ihn gleich weiter.
 - **Punkt verschieben:** Zieh ihn. Er bleibt zwischen seinen Nachbarn; lass ihn auf einen Nachbarn fallen, und du
@@ -218,7 +232,7 @@ Jede Form ist eine Linie durch Punkte, und du kannst jeden davon bearbeiten; die
 | Rate | 10 ms bis 32 s | 0,5 s | Wie lange ein Zyklus dauert (als Zeit angezeigt; 0,5 s sind 2 Hz). Nach rechts ist schneller. |
 | Delay | 0 bis 32 s | 0 | Wie lange der LFO nach dem Notenbeginn wartet, auf dem Pegel seines ersten Punkts |
 | Rise | 0 bis 32 s | 0 | Wie lange er braucht, um von diesem Pegel zur vollen Form einzublenden |
-| Smooth | 0 bis 0,5 s | 0 | Rundet die Stufen der Form ab |
+| Smooth | 0 bis 0,5 s | 0 | Rundet die Stufen der Form ab; bei S&H der Anteil des Zyklus, über den ein Sprung gleitet (0 bis 100 %) |
 | Phase | 0° bis 360° | 0° | Wo in der Form er beginnt |
 
 ### LFO-Tempo-Sync und MIDI Clock

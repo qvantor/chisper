@@ -1,6 +1,17 @@
 import React from 'react';
 import { styled } from 'styled-components';
-import { AnchorIcon, formatTime, Handle, Section, Select, SwitchKey, SwitchKeys } from '@chisper/ui-kit';
+import { number } from '@chisper/math';
+import {
+  AnchorIcon,
+  formatTime,
+  Handle,
+  SampleHoldIcon,
+  Section,
+  Select,
+  SineIcon,
+  SwitchKey,
+  SwitchKeys,
+} from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import {
   DIVISION_MAX,
@@ -18,6 +29,7 @@ import { NoteValueKeys } from '../../../common/components';
 import { useLfos } from '../../common/modules';
 import {
   DIVISION_KEYS,
+  isSampleAndHold,
   LFO_KNOB_DEFS,
   lfoDivision,
   LfoParams,
@@ -25,6 +37,7 @@ import {
   LfoTimeKnob,
   rateKnobSteps,
 } from '../../common/modules/lfos';
+import { stepShare } from '../../common/lfo/lfo-curve';
 import { useKnobModulation } from '../../modulation/use-knob-modulation';
 import { useStepTravel, useTempo } from '../../modulation/step-travel';
 import { SourceTabs } from '../../modulation/source-tabs';
@@ -43,10 +56,13 @@ const Root = styled.div`
   gap: 5px;
 `;
 
-const Row = styled.div`
+// the keys LFO and S&H, the shape (none of S&H), the mode and the keys of the tempo; the mode as wide as its names at
+// least (a phone: the shape takes what is left)
+const Row = styled.div<{ $random: boolean }>`
   flex: none;
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  grid-template-columns: ${({ $random }) =>
+    $random ? 'auto minmax(0, 1fr) auto' : 'auto minmax(0, 3fr) minmax(min-content, 2fr) auto'};
   gap: 5px;
 `;
 
@@ -78,6 +94,9 @@ const KNOBS: Record<
     formatValue: (phase) => `${Math.round(phase * 360)}°`,
   },
 };
+
+// S&H: Smooth is the share of the cycle its glide takes (the share of the travel of the knob)
+const formatStepShare = (smooth: number) => number.percent(stepShare(smooth));
 
 // the routes of Phase move it around the cycle (past 360° to 0°); in Env it is a place on the pass, as the cores take
 // it: 360° is 0, the routes within 0..1
@@ -146,7 +165,7 @@ const LfoDivisionHandle = ({
 };
 
 // memoized: a drag of a point of the chart renders the section on every move, not its knobs. In BPM (`steps`) a time
-// knob is a division of them; Phase in Env (`env`) a place on the pass
+// knob is a division of them; Phase in Env (`env`) a place on the pass; Smooth of S&H (`random`) a share of the cycle
 const LfoKnobHandle = React.memo(
   ({
     id,
@@ -154,12 +173,14 @@ const LfoKnobHandle = React.memo(
     value,
     steps,
     env,
+    random,
   }: {
     id: LfoId;
     knob: LfoKnob;
     value: number;
     steps?: number[];
     env: boolean;
+    random: boolean;
   }) => {
     const [, { setLfoValue }] = useLfos();
     const modulation = useKnobModulation(`${id}.${knob}`);
@@ -173,6 +194,7 @@ const LfoKnobHandle = React.memo(
         defaultValue={rate ? 1 / LFO_DEFAULTS.rate : LFO_DEFAULTS[knob]}
         onChange={(next) => setLfoValue(id, knob, rate ? lfoPeriodOf(next) : next)}
         {...(knob === 'phase' && phaseTravel(env, value))}
+        {...(random && { formatValue: formatStepShare })}
         {...modulation}
       />
     );
@@ -180,6 +202,32 @@ const LfoKnobHandle = React.memo(
 );
 
 const ANCHOR = <AnchorIcon />;
+const SINE = <SineIcon />;
+const SAMPLE_HOLD = <SampleHoldIcon />;
+
+// the keys of what the LFO plays: a cycle of its shape (LFO) or a random level a cycle (S&H; LFO gives back the
+// shape it had), memoized as the knobs are
+const KindKeys = React.memo(({ id, random }: { id: LfoId; random: boolean }) => {
+  const [, { setSampleAndHold }] = useLfos();
+  return (
+    <SwitchKeys aria-label='LFO or S&H' midiTarget={`${id}.sh`}>
+      <SwitchKey
+        icon={SINE}
+        name='LFO'
+        hint='A cycle of its shape, again and again'
+        on={!random}
+        onChange={() => setSampleAndHold(id, false)}
+      />
+      <SwitchKey
+        icon={SAMPLE_HOLD}
+        name='S&H'
+        hint='Sample and hold: a random level every cycle, its own for each note'
+        on={random}
+        onChange={() => setSampleAndHold(id, true)}
+      />
+    </SwitchKeys>
+  );
+});
 
 // the keys of the tempo, memoized as the knobs are
 const TempoKeys = React.memo(
@@ -223,10 +271,10 @@ const TempoKeys = React.memo(
 const acceptsLfo = (target: string) => !isLfoKnob(target);
 
 // LFO 1–4 right of ENV: their tabs (dragged onto a knob: a route), the cycle of the one shown with its points
-// (edited there: a shape of its own, Custom) and the dot of the last note, its shape (by category: lfo-shapes.ts)
-// and mode (Env: a pass from the note, a right click on a point of the chart loops from it), the keys of the tempo
-// on one plate (each with a tooltip): BPM (Rate, Delay and Rise in divisions of the
-// tempo), the anchor (HOST: a free one on the beats of the transport, dimmed in Retrig, where it changes nothing),
+// (edited there: a shape of its own, Custom) and the dot of the last note (S&H: its last steps), the keys LFO and S&H,
+// its shape (by category: lfo-shapes.ts; none of S&H) and mode (Env: a pass from the note, a right click on a point
+// of the chart loops from it), the keys of the tempo on one plate (each with a tooltip): BPM (Rate, Delay and Rise in
+// divisions of the tempo), the anchor (HOST: a free one on the beats of the transport, dimmed in Retrig, where it changes nothing),
 // the triplets and the dotted ones of Rate in BPM; Rate, Delay, Rise, Smooth and Phase (targets of the envelopes and
 // the velocity)
 export const LfoSection = () => {
@@ -238,6 +286,8 @@ export const LfoSection = () => {
   // the steps of Rate at the tempo, right faster (the same steps: the same array, the knob is memoized)
   const rateSteps = rateKnobSteps(lfo, tempo);
   const shape = shapeOptionOf(lfo);
+  // (S&H plays Env as Retrig)
+  const random = isSampleAndHold(lfo);
   // a shape of the LFO, or the points of one of the list
   const chooseShape = (value: string) => {
     const option = LFO_SHAPE_OPTIONS.find((option) => option.id === value);
@@ -252,13 +302,16 @@ export const LfoSection = () => {
     >
       <Root>
         <LfoChart id={id} lfo={lfo} onPointsChange={(points, loop) => setPoints(id, points, loop)} />
-        <Row>
-          <Select
-            value={shape}
-            options={shape === CUSTOM_SHAPE ? SHAPES_CUSTOM : SHAPES}
-            onChange={chooseShape}
-            midiTarget={`${id}.shape`}
-          />
+        <Row $random={random}>
+          <KindKeys id={id} random={random} />
+          {!random && (
+            <Select
+              value={shape}
+              options={shape === CUSTOM_SHAPE ? SHAPES_CUSTOM : SHAPES}
+              onChange={chooseShape}
+              midiTarget={`${id}.shape`}
+            />
+          )}
           <Select
             value={lfo.mode}
             options={LFO_MODE_OPTIONS}
@@ -291,7 +344,8 @@ export const LfoSection = () => {
                 knob={knob}
                 value={value}
                 steps={steps}
-                env={knob === 'phase' && lfo.mode === 'env'}
+                env={knob === 'phase' && lfo.mode === 'env' && !random}
+                random={knob === 'smooth' && random}
               />
             );
           })}

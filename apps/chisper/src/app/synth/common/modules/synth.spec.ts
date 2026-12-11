@@ -13,6 +13,7 @@ import { curveShape, envelopeValue } from '../envelope/envelope-curve';
 import { UNISON_SHAPE } from '../wavetable/voice-options';
 import type { TableState } from '../wavetable/wavetable-engine';
 import { noteCurveLevel } from '../envelope/note-curve';
+import { nextSeed, noteSeed } from '../lfo/lfo-curve';
 import { glideShare, glideValue } from './glide';
 import { MIN_TAKE_ATTACK, stealFade } from './synth';
 
@@ -104,6 +105,7 @@ describe('synth', () => {
       envelopes: [ENVELOPE_DEFAULTS.env1, ENVELOPE_DEFAULTS.env2, ENVELOPE_DEFAULTS.env3].map(withCurves),
       envStart: 0,
       phrase: expect.any(Number),
+      seed: noteSeed(1),
       routes: [],
       filter: null,
       velocity: { level: KEY, amp: KEY },
@@ -1154,6 +1156,9 @@ describe('synth', () => {
         velo: KEY,
         velocity: KEY,
         note: 71 / 128,
+        // (its voice took the next seed there, Free keeps the streams of the one it started with)
+        seed: nextSeed(noteSeed(1)),
+        origin: noteSeed(1),
       });
       expect(envelopeValue(curved, 1.2, 1)).toBeCloseTo(0.4818, 4);
     });
@@ -1471,10 +1476,10 @@ describe('synth', () => {
         context.envelopeModel[1].setEnvelopeValue('env1', 'release', 0.1);
         const { env1, env2, env3 } = played(context.envelopeModel[0].$envelopes.value);
         const rate = context.audioCtx.sampleRate;
-        // its processor tells it started at `seconds` (the frame of the context)
-        const started = (seconds: number) => {
+        // its processor tells it started at `seconds` (the frame of the context), scheduled at `scheduled`
+        const started = (seconds: number, scheduled = 0) => {
           const frame = Math.round(seconds * rate);
-          context.started(context.voices()[0], frame, 0);
+          context.started(context.voices()[0], frame, Math.round(scheduled * rate));
           return frame / rate;
         };
         return { ...context, envelopes: [env1, env2, env3], started };
@@ -1486,10 +1491,72 @@ describe('synth', () => {
         await travel(0.01);
         onPress([4, 'B']);
         expect(synthModel.$fxNote.value?.from?.[0]).toBeCloseTo(envelopeValue(envelopes[0], 0.01), 9);
-        // its node came 30 ms late: its processor sees the gate held again at its first sample
+        // its node came 30 ms late: its processor sees the gate held again at its first sample (its LFOs on the next
+        // seed from there)
         const first = started(0.03);
         expect(synthModel.$fxNote.value).toMatchObject({ start: expect.closeTo(first, 9), release: null });
         expect(synthModel.$fxNote.value?.from).toBeUndefined();
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(noteSeed(1)));
+      });
+
+      it('took the next seed of its LFOs as its voice does: by the gate at its first sample, then at every flip', async () => {
+        const { onPress, synthModel, travel, started } = await late();
+        onPress([4, 'A']);
+        await travel(0.01);
+        onPress([4, 'B']);
+        await travel(0.01);
+        onPress([4, 'C']);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(nextSeed(noteSeed(1))));
+        await travel(0.02);
+        onPress([4, 'D']);
+        // started 25 ms late: the gate held as at its note on at its first sample (two flips), one flip after it
+        started(0.025);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(noteSeed(1)));
+      });
+
+      it('kept the seed of its LFOs when its key was let go after a flip, before its first sample', async () => {
+        const { onPress, onRelease, synthModel, travel, wall, voices, started } = await late();
+        onPress([4, 'A']);
+        await travel(0.01);
+        onPress([4, 'B']);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(noteSeed(1)));
+        onRelease([4, 'A']);
+        await travel(0.005);
+        wall.mockReturnValue(15);
+        onRelease([4, 'B']);
+        // started 30 ms late: its processor sees a release at its first sample, nothing starts again there (held
+        // 15 ms from it)
+        started(0.03);
+        expect(synthModel.$fxNote.value).toMatchObject({ release: expect.any(Number), seed: noteSeed(1) });
+        // a key takes it over in its release: the gate held back at the value its voice saw last, no flip there
+        await travel(0.03);
+        onPress([4, 'C']);
+        expect(voices()).toHaveLength(1);
+        expect(synthModel.$fxNote.value).toMatchObject({ release: null, seed: noteSeed(1) });
+        // the next one a flip
+        await travel(0.01);
+        onPress([4, 'D']);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(noteSeed(1)));
+      });
+
+      it('kept the seed of its LFOs when a key took it over after its first sample, released after a flip before it', async () => {
+        const { onPress, onRelease, synthModel, travel, voices, started } = await late();
+        onPress([4, 'A']);
+        await travel(0.01);
+        onPress([4, 'B']);
+        onRelease([4, 'A']);
+        await travel(0.005);
+        onRelease([4, 'B']);
+        await travel(0.015);
+        onPress([4, 'C']);
+        expect(voices()).toHaveLength(1);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(nextSeed(noteSeed(1))));
+        // started 20 ms late, before C: a release at its first sample, C holds the gate at the value it saw there
+        started(0.02);
+        expect(synthModel.$fxNote.value).toMatchObject({ release: null, seed: noteSeed(1) });
+        await travel(0.01);
+        onPress([4, 'D']);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(noteSeed(1)));
       });
 
       it('started them again after its first sample, before it was known: from the levels they had there', async () => {
@@ -1502,6 +1569,8 @@ describe('synth', () => {
         expect(synthModel.$fxNote.value).toMatchObject({
           start: expect.closeTo(again, 9),
           from: envelopes.map((env) => expect.closeTo(envelopeValue(env, again - first), 9)),
+          // (its voice took the next seed there)
+          seed: nextSeed(noteSeed(1)),
         });
         expect(synthModel.$fxNote.value?.from?.[0]).toBeLessThan(envelopeValue(envelopes[0], again));
       });
@@ -1519,6 +1588,31 @@ describe('synth', () => {
         expect(synthModel.$fxNote.value?.from).toEqual(
           envelopes.map((env) => expect.closeTo(envelopeValue(env, again - first, 0.004), 9))
         );
+      });
+
+      it('on time after keys took it over before its start (a note of the track sent ahead): its start, the seed its voice sees', async () => {
+        const { onPress, synthModel, travel, voices, started } = await late();
+        onPress([4, 'A'], 100, { source: 'track', at: 0.05 });
+        await travel(0.01);
+        onPress([4, 'B']);
+        await travel(0.01);
+        onPress([4, 'C']);
+        expect(voices()).toHaveLength(1);
+        expect(synthModel.$fxNote.value?.seed).toBe(nextSeed(nextSeed(noteSeed(1))));
+        // its processor starts it on time and sees the gate held as at its note on there (two flips): no start again
+        started(0.05, 0.05);
+        expect(synthModel.$fxNote.value).toMatchObject({ start: 0.05, seed: noteSeed(1) });
+        expect(synthModel.$fxNote.value?.from).toBeUndefined();
+      });
+
+      it('on time after a key took it over before its start: its voice on the next seed from its first sample', async () => {
+        const { onPress, synthModel, travel, started } = await late();
+        onPress([4, 'A'], 100, { source: 'track', at: 0.05 });
+        await travel(0.01);
+        onPress([4, 'B']);
+        started(0.05, 0.05);
+        expect(synthModel.$fxNote.value).toMatchObject({ start: 0.05, seed: nextSeed(noteSeed(1)) });
+        expect(synthModel.$fxNote.value?.from).toBeUndefined();
       });
 
       it('a start on time after a start again changes nothing', async () => {
@@ -2594,12 +2688,14 @@ describe('synth', () => {
         release: null,
         ...velocity,
         note: 60 / 128,
+        seed: noteSeed(1),
+        origin: noteSeed(1),
       });
       await travel(1);
       onPress([4, 'E']);
       // a key released that is not the last one: nothing
       onRelease([4, 'C']);
-      const e4 = { ...velocity, note: 64 / 128 };
+      const e4 = { ...velocity, note: 64 / 128, seed: noteSeed(2), origin: noteSeed(2) };
       expect(synthModel.$fxNote.value).toEqual({ envelopes, start: 2, release: null, ...e4 });
       await travel(0.5);
       onRelease([4, 'E']);
@@ -2621,6 +2717,29 @@ describe('synth', () => {
       await travel(1);
       onRelease([4, 'C']);
       expect(synthModel.$fxNote.value).toMatchObject({ start: 0, release: 2 });
+    });
+
+    it('take the seed of the LFOs of the last note: one a phrase, in legato its own; the next one where a note starts them again', async () => {
+      const { onPress, onRelease, voices, options, synthModel, synthActions, travel } = await setup();
+      onPress([4, 'C']);
+      onPress([4, 'E']);
+      // (S&H: each voice its own levels, two renders of the same notes alike)
+      expect(voices().map((voice) => options(voice).seed)).toEqual([noteSeed(1), noteSeed(2)]);
+      expect(new Set([1, 2, 3, 4].map(noteSeed)).size).toBe(4);
+      expect(synthModel.$fxNote.value?.seed).toBe(noteSeed(2));
+      onRelease([4, 'C']);
+      onRelease([4, 'E']);
+      synthActions.setLegato(true);
+      onPress([4, 'G']);
+      await travel(0.1);
+      onPress([4, 'A']);
+      // the voices of a phrase step through the levels of its first note, as they share its envelopes
+      expect(
+        voices()
+          .slice(2)
+          .map((voice) => options(voice).seed)
+      ).toEqual([noteSeed(3), noteSeed(3)]);
+      expect(synthModel.$fxNote.value?.seed).toBe(noteSeed(3));
     });
 
     it('follow a voice processed late from its first sample: its start and its release', async () => {
@@ -2686,6 +2805,8 @@ describe('synth', () => {
         velo: KEY,
         velocity: KEY,
         note: 64 / 128,
+        seed: noteSeed(2),
+        origin: noteSeed(2),
       });
     });
   });
