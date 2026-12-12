@@ -105,7 +105,7 @@ Los efectos procesan la mezcla de todas las notas, así que una envolvente, VELO
 **MIDI Learn** asigna cualquier perilla, modo, tipo o botón de un efecto, y la casilla de su barra de título, a un
 control de tu controlador MIDI: haz clic derecho en él ([Teclados y dispositivos MIDI](/es/manual/teclado-midi/)).
 
-## Distortion: soft clip y hard clip
+## Distortion: soft clip, hard clip y tube
 
 La distorsión lleva la señal a una curva que redondea o recorta sus picos. Así le añade armónicos: el sonido se vuelve
 más brillante, más denso y más áspero. El gráfico muestra la curva: el nivel de entrada en el eje
@@ -113,13 +113,16 @@ horizontal, el de salida en el vertical, y la diagonal fina es la señal limpia.
 
 | Perilla | Rango | Por defecto | Qué hace |
 |---|---|---|---|
-| Mode | Soft clip, Hard clip | Soft clip | **Soft clip** redondea los picos para un sonido más cálido; **Hard clip** los corta en plano para uno más áspero |
+| Mode | Soft clip, Hard clip, Tube | Soft clip | **Soft clip** redondea los picos para un sonido más cálido; **Hard clip** los corta en plano para uno más áspero; **Tube** curva toda la onda, no solo sus picos, para una saturación densa que se vuelve un zumbido en lo alto de **Drive** |
 | Drive | de 0 a +12 dB | +8 dB | Con cuánta fuerza entra la señal en la curva |
 | Tone | de 500 Hz a 20 kHz | Open | Un filtro paso bajo después de la curva; bájalo para una distorsión más oscura |
 | Level | de −24 a +12 dB | 0 dB | Nivel de salida; en 0 dB una nota suena más o menos igual de fuerte que sin la distorsión |
 
+En el modo **Tube**, **Drive** decide cuánto se curva la curva: en 0 dB la señal queda limpia y sale a la mitad de su
+nivel, y el sonido gana volumen al subir **Drive**. Hacia +8 dB suena más o menos igual de fuerte que el sonido limpio.
+
 Haz clic en el selector **Mode** (o en sus ◀ ▶) para cambiar de modo. Presets: *Warm*, *Overdrive*, *Crunch*, *Fuzz*,
-*Parallel grit*, *Lo-fi*.
+*Parallel grit*, *Tube*, *Lo-fi*.
 
 ## Filter: un filtro sobre todo el sonido
 

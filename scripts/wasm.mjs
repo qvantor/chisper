@@ -98,8 +98,10 @@ const CORES = [
   // ends on the curve of the node at its x: `end`); 278.3 KB with S&H of the LFOs (a hash a step of the stream of the
   // seed of a voice, its steps counted at the points as the pass of Env, the glide of Smooth: `step` of lfo.rs, out of
   // line; the share of S&H in the crossfades of a state; the seed of a voice, of a retrigger and of the note of the
-  // chain; its Phase unwrapped, the turns of the clock without a note, a pass of Env held through a crossfade with it)
-  { crate: 'engine', name: 'engine', budget: 278400 },
+  // chain; its Phase unwrapped, the turns of the clock without a note, a pass of Env held through a crossfade with it);
+  // 279.6 KB with the tube of the distortion (a chain of its own for the fades between two modes, the loop of its
+  // points: a division a point, the lines of the floor and the knee of its curve over a block)
+  { crate: 'engine', name: 'engine', budget: 279800 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

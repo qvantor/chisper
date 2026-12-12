@@ -80,6 +80,8 @@ describe('DistortionControls', () => {
     shows('Soft clip', 'soft');
     rerender({ mode: 1 });
     shows('Hard clip', 'hard');
+    rerender({ mode: 2 });
+    shows('Tube', 'tube');
   });
 
   it('steps the mode by index and wraps around', async () => {
@@ -88,8 +90,11 @@ describe('DistortionControls', () => {
     expect(setParam).toHaveBeenLastCalledWith('mode', 1);
     rerender({ mode: 1 });
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    expect(setParam).toHaveBeenLastCalledWith('mode', 0);
+    expect(setParam).toHaveBeenLastCalledWith('mode', 2);
     await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(setParam).toHaveBeenLastCalledWith('mode', 0);
+    rerender({ mode: 2 });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(setParam).toHaveBeenLastCalledWith('mode', 0);
   });
 
@@ -158,7 +163,11 @@ describe('DistortionControls', () => {
 
   it('has a mode switch and 3 knobs', () => {
     expect(Object.keys(distortion.params)).toEqual(['mode', 'drive', 'tone', 'level']);
-    expect(distortion.params.mode.options?.map(({ label }) => label)).toEqual(['Soft clip', 'Hard clip']);
+    expect(distortion.params.mode.options?.map(({ label }) => label)).toEqual([
+      'Soft clip',
+      'Hard clip',
+      'Tube',
+    ]);
     expect(Object.values(distortion.params).filter((def) => !def.options && !def.control)).toHaveLength(3);
     // the level fills from 0 dB, the tone knob is log
     expect(distortion.params.level.fillFrom).toBe(0);

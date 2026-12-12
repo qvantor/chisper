@@ -6,7 +6,7 @@ import { FX_REGISTRY } from '../../fx/effects';
 import { defaultFilterRanges, rangesOf } from '../../filter/constants';
 import { FILTER_TYPE_ORDER } from '../../filter/filter-types';
 import { dbToGain } from '../../synth/components/master-handle';
-import { knobValue } from './cc-value';
+import { choiceIndex, knobValue } from './cc-value';
 import { ChoiceTarget, KnobTarget, MidiTarget, SwitchTarget, targetText } from './midi-targets';
 
 const setup = () => {
@@ -208,6 +208,18 @@ describe('midi targets', () => {
     const { steps } = attack.def();
     attack.set(steps?.[3] ?? -1);
     expect(envelopes[0].$envelopes.value.env2.divs.attack).toBe(steps?.[3]);
+  });
+
+  it('chooses the mode of the distortion among its three, in equal zones of a CC', () => {
+    const { target, fx } = setup();
+    const mode = target<ChoiceTarget>('distortion.mode');
+    expect(mode.options).toEqual(['Soft clip', 'Hard clip', 'Tube']);
+    expect([0, 42, 43, 85, 86, 127].map((value) => choiceIndex(value, mode.options.length))).toEqual([
+      0, 0, 1, 1, 2, 2,
+    ]);
+    mode.set(2);
+    expect(fx[0].$effects.value.distortion.params['mode']).toBe(2);
+    expect([mode.get(), targetText(mode)]).toEqual([2, 'Tube']);
   });
 
   it('sets Time of the delay in BPM by its divisions', () => {

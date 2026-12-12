@@ -7,7 +7,11 @@
 //! between modes runs both chains, each with its curve and gains, their outputs added at the input rate; the chains
 //! read one input (its history is theirs both), a chain that starts has its decimator at 0 (its points weighed 0
 //! before), a chain that stops flushes its decimator with points of 0 for STREAM samples. So it renders what both
-//! chains running all the time would (the spec of the crate)
+//! chains running all the time would (the spec of the crate).
+//! The tube (measured: dsp/measurements/distortion-modes.json, scripts/distortion-fit/fit.mjs) is a curve of its
+//! own loop on a chain of the layout of the soft one: x / (A + B·|x|) of the input before the drive, A and B lines
+//! of the knob as a place on its travel. On the driven points the chains share that is A times the gain of the
+//! drive; its level is the curve's own (a makeup of 0 dB)
 
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
@@ -40,12 +44,19 @@ const DISTORTION_LATENCY: f64 = CHAIN_LATENCY as f64;
 // distortion-makeup.ts
 const MAX_DRIVE: f64 = 12.0;
 const STEP: f64 = 0.25;
-// DISTORTION_MODES: soft clip (tanh), hard clip
-const MODES: usize = 2;
+// DISTORTION_MODES: soft clip (tanh), hard clip, tube
+const MODES: usize = 3;
 const HARD: usize = 1;
-// the chains: the one of tanh, the one of the hard clip
+const TUBE: usize = 2;
+// the chains: the one of tanh, the one of the hard clip, the one of the tube
 const SOFT_CHAIN: usize = 0;
 const HARD_CHAIN: usize = 1;
+const TUBE_CHAIN: usize = 2;
+const CHAINS: [usize; 3] = [SOFT_CHAIN, HARD_CHAIN, TUBE_CHAIN];
+// the tube: x / (A + B·|x|), A = 2·(1 - q), B = TUBE_KNEE·q, q = TUBE_TOP of the travel of the drive (tubeLaw of
+// distortion-modes.ts)
+const TUBE_TOP: f64 = 0.989;
+const TUBE_KNEE: f64 = 1.212;
 // the samples a decimator holds points of (a stopped chain flushes them)
 const STREAM: usize = CHAIN_LATENCY + 1;
 
@@ -67,6 +78,12 @@ fn makeup_gain(mode: usize, drive: f64) -> f64 {
     pow(10.0, db / 20.0)
 }
 
+// A and B of the curve of the tube at the drive (dB)
+fn tube_law(drive: f64) -> (f64, f64) {
+    let q = TUBE_TOP * (max(min(drive, MAX_DRIVE), 0.0) / MAX_DRIVE);
+    (2.0 * (1.0 - q), TUBE_KNEE * q)
+}
+
 // the buffers of a block (they grow with a longer block): the gains shared by the channels, the signal of each
 // channel in f32 through the chains, of both in the lanes after them
 #[derive(Default)]
@@ -78,6 +95,9 @@ struct Buffers {
     // the gains of each sample on the points of the chain that renders it (+ 3: Chain::shape)
     sample_to: Vec<f32>,
     sample_from: Vec<f32>,
+    // A of the tube times the drive and its B at each sample (+ 3 too), written while the tube renders
+    floors: Vec<f32>,
+    knees: Vec<f32>,
     // the input × drive of each channel: INPUT_CARRY samples of before, then the block
     driven: [Vec<f32>; 2],
     decimated: [Vec<f32>; 2],
@@ -110,6 +130,16 @@ impl Buffers {
             *buffer = vec![F64x2::default(); frames];
         }
     }
+
+    // the lines of the tube, allocated after the buffers of the chains: before them the buffers of the hard clip
+    // lay elsewhere in memory, its loop 6 % slower (`distortion hard` of the perf suite)
+    fn grow_tube(&mut self) {
+        if self.floors.len() < self.frames + 3 {
+            // (no point is ever divided by 0, those past the block neither)
+            self.floors = vec![1.0; self.frames + 3];
+            self.knees = vec![0.0; self.frames + 3];
+        }
+    }
 }
 
 pub struct Distortion {
@@ -121,11 +151,14 @@ pub struct Distortion {
     morph: Smoothed,
     mode_from: usize,
     mode_to: usize,
+    // a mode set while two others fade: it waits for the end of their fade (taken at once, the share of the curve
+    // that fades out would go in one sample, a click)
+    mode_next: Option<usize>,
     morphing: bool,
-    chains: [Chain; 2],
+    chains: [Chain; 3],
     // the chains that rendered the last block, and the samples of 0 a stopped one still flushes
-    running: [bool; 2],
-    flushing: [usize; 2],
+    running: [bool; 3],
+    flushing: [usize; 3],
     // (the spec: every chain renders every block, the ones of no mode with gains of 0)
     #[cfg(test)]
     continuous: bool,
@@ -154,10 +187,11 @@ impl Distortion {
             morph: Smoothed::new(1.0, GLIDE, sample_rate),
             mode_from: mode,
             mode_to: mode,
+            mode_next: None,
             morphing: false,
-            chains: [Chain::new(false), Chain::new(true)],
-            running: [false; 2],
-            flushing: [0; 2],
+            chains: [Chain::new(false), Chain::new(true), Chain::new(false)],
+            running: [false; 3],
+            flushing: [0; 3],
             #[cfg(test)]
             continuous: false,
             dc_blocker: StereoDcBlocker::new(DC_CUTOFF, sample_rate),
@@ -174,10 +208,10 @@ impl Distortion {
     }
 
     fn chain_of(&self, mode: usize) -> usize {
-        if mode == HARD {
-            HARD_CHAIN
-        } else {
-            SOFT_CHAIN
+        match mode {
+            HARD => HARD_CHAIN,
+            TUBE => TUBE_CHAIN,
+            _ => SOFT_CHAIN,
         }
     }
 
@@ -201,6 +235,7 @@ impl Distortion {
         for chain in self.chains.iter_mut() {
             chain.grow(frames);
         }
+        self.buffers.grow_tube();
     }
 
     fn clear(&mut self) {
@@ -239,13 +274,20 @@ impl Distortion {
         }
         if has(MODE) {
             let mode = mode_index(changes[MODE]);
+            // (the one that waited is no more wanted)
+            self.mode_next = None;
             if mode == self.mode_to {
                 return;
             }
-            if mode == self.mode_from && self.morph.value != 1.0 {
+            let fading = self.morph.value != 1.0;
+            if mode == self.mode_from && fading {
                 // back to the curve of a fade: it turns around where it is
                 core::mem::swap(&mut self.mode_from, &mut self.mode_to);
                 self.morph.set(1.0 - self.morph.value, true, None);
+            } else if fading && !idle {
+                // a third curve during a fade: after it (process)
+                self.mode_next = Some(mode);
+                return;
             } else {
                 self.mode_from = self.mode_to;
                 self.mode_to = mode;
@@ -330,11 +372,11 @@ impl Distortion {
     // `decimated`
     fn render_chains(&mut self, to: usize, from: usize, frames: usize) {
         #[cfg(not(test))]
-        let needed = [SOFT_CHAIN, HARD_CHAIN].map(|chain| chain == to || chain == from);
+        let needed = CHAINS.map(|chain| chain == to || chain == from);
         #[cfg(test)]
-        let needed = [SOFT_CHAIN, HARD_CHAIN].map(|chain| self.continuous || chain == to || chain == from);
+        let needed = CHAINS.map(|chain| self.continuous || chain == to || chain == from);
         debug_assert!(!self.morphing || from != to);
-        for chain in [SOFT_CHAIN, HARD_CHAIN] {
+        for chain in CHAINS {
             if needed[chain] && !self.running[chain] {
                 // its decimator at 0; the input history is the one of the chain that ran
                 self.chains[chain].clear();
@@ -347,20 +389,25 @@ impl Distortion {
         let Buffers {
             sample_to,
             sample_from,
+            floors,
+            knees,
             driven,
             decimated,
             ..
         } = &mut self.buffers;
         let [decimated_l, decimated_r] = decimated;
         let mut first = true;
-        for chain in [SOFT_CHAIN, HARD_CHAIN] {
+        for chain in CHAINS {
             if !self.running[chain] {
                 continue;
             }
             let points = &mut self.chains[chain];
             if needed[chain] {
                 points.up([&driven[0], &driven[1]], frames);
-                if chain == to {
+                if chain == TUBE_CHAIN && (chain == to || chain == from) {
+                    let gains = if chain == to { &*sample_to } else { &*sample_from };
+                    points.shape_tube(gains, floors, knees, frames);
+                } else if chain == to {
                     points.shape(sample_to, frames);
                 } else if chain == from {
                     points.shape(sample_from, frames);
@@ -408,7 +455,20 @@ impl Distortion {
             ] {
                 value.snap();
             }
+            // (a mode that waited for a fade the silence ended: no fade)
+            if let Some(mode) = self.mode_next.take() {
+                self.mode_to = mode;
+            }
             self.update_tone();
+        }
+        // the fade before it over, the mode that waited fades in
+        if self.morph.value == 1.0 {
+            if let Some(mode) = self.mode_next.take() {
+                self.mode_from = self.mode_to;
+                self.mode_to = mode;
+                self.morph.set(0.0, true, None);
+                self.morph.set(1.0, false, None);
+            }
         }
 
         if self.tone.step(n) {
@@ -450,6 +510,18 @@ impl Distortion {
             let m = morph_from + morph_step * t;
             b.sample_to[s] = ((makeup_from + makeup_step * t) * if morphing { m } else { 1.0 }) as f32;
             b.sample_from[s] = ((fading_from + fading_step * t) * (1.0 - m)) as f32;
+        }
+        // the curve of the tube on the driven points: A times the gain of the drive at each sample, B as it is
+        if self.mode_to == TUBE || (morphing && self.mode_from == TUBE) {
+            let (floor_from, knee_from) = tube_law(self.drive.from);
+            let (floor_to, knee_to) = tube_law(self.drive.value);
+            let floor_step = (floor_to - floor_from) / n;
+            let knee_step = (knee_to - knee_from) / n;
+            for s in 0..frames {
+                let t = (s + 1) as f64;
+                b.floors[s] = (b.drives[s] * (floor_from + floor_step * t)) as f32;
+                b.knees[s] = (knee_from + knee_step * t) as f32;
+            }
         }
 
         let output_peak = self.render(in_l, in_r, out_l, out_r, frames);
@@ -523,7 +595,7 @@ mod tests {
             .collect();
         let silence = vec![0.0; BLOCK];
         for special in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            for mode in [0.0, 1.0] {
+            for mode in [0.0, 1.0, 2.0] {
                 let mut distortion = Distortion::new(48000.0, &[mode, 9.0, 12000.0, 0.0]);
                 let mut poisoned = sine.clone();
                 poisoned[17] = special;
@@ -548,7 +620,7 @@ mod tests {
     fn the_chains_render_what_both_running_all_the_time_would() {
         let params = [0.0, 9.0, 12000.0, 0.0];
         // fades across the chains, one turned around halfway, one back right at its end, through silence
-        let script = [
+        let two = [
             (5, 1.0),
             (9, 0.0),
             (10, 1.0),
@@ -558,15 +630,70 @@ mod tests {
             (70, 1.0),
             (75, 0.0),
         ];
-        for seed in 1..20 {
+        // the same through the tube: soft → tube → hard and back, a chain started while another still flushes
+        let three = [
+            (5, 2.0),
+            (9, 1.0),
+            (10, 2.0),
+            (12, 0.0),
+            (30, 2.0),
+            (34, 1.0),
+            (50, 2.0),
+            (70, 0.0),
+            (71, 1.0),
+            (75, 2.0),
+        ];
+        for (seed, script) in (1..20).flat_map(|seed| [(seed, &two[..]), (seed, &three[..])]) {
             let mut chains = Distortion::new(48000.0, &params);
             let mut continuous = Distortion::new(48000.0, &params);
             continuous.continuous = true;
-            let a = render(&mut chains, &script, 100, seed);
-            let b = render(&mut continuous, &script, 100, seed);
+            let a = render(&mut chains, script, 100, seed);
+            let b = render(&mut continuous, script, 100, seed);
             for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
                 assert!(x == y, "seed {seed}, sample {i}: {x} != {y}");
             }
         }
+    }
+
+    // the tube at a still drive: the curve of its law on the input before the drive, in time with it by the
+    // latency of the chain. Read away from the zero crossings (at the top of the drive the slope there is 45: the
+    // few degrees the dc blocker turns the sine by would tell); it tilts the tops by a few %
+    #[test]
+    fn the_tube_is_its_curve_of_the_input_at_every_drive() {
+        let rate = 48000.0;
+        let wave = |i: usize| 0.9 * jsmath::sin(2.0 * jsmath::PI * 500.0 * i as f64 / rate);
+        for drive in [0.0, 3.0, 8.0, 11.0, 12.0] {
+            let mut distortion = Distortion::new(rate, &[2.0, drive, 20000.0, 0.0]);
+            let (floor, knee) = tube_law(drive);
+            let mut worst = 0.0f64;
+            for block in 0..40 {
+                let input: Vec<f32> = (0..BLOCK).map(|i| wave(block * BLOCK + i) as f32).collect();
+                let (mut out_l, mut out_r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+                distortion.process(&input, &input, &mut out_l, &mut out_r);
+                if block < 30 {
+                    continue;
+                }
+                for (i, y) in out_l.iter().enumerate() {
+                    let x = wave(block * BLOCK + i - CHAIN_LATENCY);
+                    if x.abs() > 0.3 {
+                        worst = max(worst, (*y as f64 - x / (floor + knee * x.abs())).abs());
+                    }
+                }
+                assert_eq!(out_l, out_r);
+            }
+            assert!(worst < 0.03, "{drive}: {worst}");
+        }
+    }
+
+    #[test]
+    fn the_law_of_the_tube() {
+        // no drive: half of the input; the top of the drive: 33 dB of gain under a ceiling of 0.83
+        assert_eq!(tube_law(0.0), (2.0, 0.0));
+        assert_eq!(tube_law(-3.0), (2.0, 0.0));
+        let (floor, knee) = tube_law(12.0);
+        assert!((floor - 0.022).abs() < 1e-12 && (knee - 1.198668).abs() < 1e-12);
+        assert_eq!(tube_law(40.0), (floor, knee));
+        let (floor, knee) = tube_law(6.0);
+        assert!((floor - 1.011).abs() < 1e-12 && (knee - 0.599334).abs() < 1e-12);
     }
 }

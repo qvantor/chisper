@@ -15,7 +15,8 @@ import { ChainExports, createChainWasm } from './chain-wasm';
 // impulse above the ceiling of the limiter; then what a preset with routes runs: an envelope and the LFOs (one
 // with a shape) on a knob of every effect, on the lines of the delay, of the EQ, of the filter and of the mixes and
 // on the rate of an LFO; the slots faded out and in again under them in another order (the gains that glide, a unit
-// at rest, a slot that leaves the order), the delay in ping-pong, the compressor in three bands, the EQ of other
+// at rest, a slot that leaves the order), the distortion into its tube (a loop of its own, its fade with the soft
+// clip), the delay in ping-pong, the compressor in three bands, the EQ of other
 // types and the filter of another one (its crossfade); then the soft clip of the master in place of the limiter and
 // back (the fades of the switch, the curve over its knee, the limiter forgotten as it comes back: up to each change
 // and a block, what is compiled by then)
@@ -131,6 +132,7 @@ export const prewarmChain = (core: ChainExports, sampleRate: number) => {
     chain.setActive(slot, true);
     chain.setMix(slot, 0.7);
   });
+  chain.setParams(FX_KINDS.indexOf('distortion'), { mode: 2 });
   chain.setParams(FX_KINDS.indexOf('delay'), { mode: 1 });
   chain.setParams(FX_KINDS.indexOf('compressor'), { multi: 1 });
   chain.setParams(FX_KINDS.indexOf('eq'), { t1: 2, t2: 1 });

@@ -6,6 +6,7 @@ export type DistortionParam = keyof typeof FX_PARAMS.distortion;
 
 const SOFT = 0;
 const HARD = 1;
+const TUBE = 2;
 
 // the makeup gain keeps the loudness of a note at every drive: level 0 is about as loud as the dry sound, at
 // any mix (the distortion is mixed linearly)
@@ -29,6 +30,8 @@ export const DISTORTION_PRESETS: FxPreset<DistortionParam>[] = [
     mix: 0.3,
     params: { mode: HARD, drive: 12, tone: 10000, level: 3 },
   },
+  // the tube a little over the middle of its drive: thick, its peaks rounded, about as loud as the clean sound
+  { id: 'tube', name: 'Tube', mix: 1, params: { mode: TUBE, drive: 8, tone: 20000, level: 0 } },
   // dark and squashed, like a small speaker
   { id: 'lo-fi', name: 'Lo-fi', mix: 1, params: { mode: SOFT, drive: 12, tone: 2500, level: 0 } },
 ];

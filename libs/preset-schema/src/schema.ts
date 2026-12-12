@@ -136,11 +136,12 @@ export const FX_MIX_PARAMS: Record<FxType, ParamRange> = {
 export const FX_PARAMS = {
   // waveshaper, 4× oversampled
   distortion: {
-    // the curve, an index into DISTORTION_MODES of the app (0: soft clip, 1: hard clip); new modes are
+    // the curve, an index into DISTORTION_MODES of the app (0: soft clip, 1: hard clip, 2: tube); new modes are
     // appended, so the saved indexes keep their meaning
-    mode: { min: 0, max: 1, default: 0, int: true },
+    mode: { min: 0, max: 2, default: 0, int: true },
     // dB of gain into the curve; a makeup gain takes back the loudness it adds to a note. Up to 12: more
-    // folds back audibly on high notes (4× oversampling)
+    // folds back audibly on high notes (4× oversampling). The tube takes it as a place on the travel of its own
+    // drive (its curve by it, its level the curve's own)
     drive: { min: 0, max: 12, default: 8 },
     // lowpass after the curve, 20 kHz is open
     tone: { min: 500, max: 20000, default: 20000 },

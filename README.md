@@ -51,7 +51,7 @@ Every part is explained in the [manual](https://chisper.qvantor.org/manual/getti
 ### ✨ FX rack
 
 - Seven effects in a chain you reorder by drag and drop, each with its dry/wet mix, an on/off switch, presets of its own and every knob open to modulation. The delay time and the chorus rate can follow the tempo (with triplets and dotted values)
-- **Distortion**: Soft clip and Hard clip, 4× oversampled through linear phase filters (the hard clip antialiased on top: no inharmonic aliases on high notes), drive up to 12 dB with an automatic makeup gain (a note keeps its loudness at any drive), a tone lowpass, an output level and a transfer curve display
+- **Distortion**: Soft clip, Hard clip and Tube (a measured curve that bends the whole wave, its drive a travel of its own), 4× oversampled through linear phase filters (the hard clip antialiased on top: no inharmonic aliases on high notes), drive up to 12 dB with an automatic makeup gain (a note keeps its loudness at any drive of the clips), a tone lowpass, an output level and a transfer curve display
 - **Filter**: the Ladder, Low, High, Band, Peak and Notch types of the voice filter on the whole sound, with Drive, Fat and a Pan that spreads the cutoffs of the two channels
 - **Chorus**: four taps, two per channel, moved by an LFO, with feedback up to a flanger and a lowpass or highpass on the wet signal; drag the taps on its display
 - **Delay**: normal and ping-pong modes, a Pan that delays the echoes of one channel, a bandpass filter in the feedback loop, and tape-like pitch bends as the time moves
