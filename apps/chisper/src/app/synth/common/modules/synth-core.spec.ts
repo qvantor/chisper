@@ -9,15 +9,13 @@ import { workletLoads } from '../../../../test-utils/worklet-loads';
 import { ChainMessage, LIMITER_STAGE } from '../chain/chain-params';
 import { ENGINE_PROCESSOR, EngineOptions, PROBED_NODE_OPTIONS } from '../engine/engine-params';
 import { keepNormalLatency, readAutoLatency, setLatencyMode } from '../latency/latency';
+import { flush } from '../../../../test-utils/flush';
 
 interface NodeStub extends AudioWorkletNode {
   name: string;
   options: AudioWorkletNodeOptions;
   port: AudioWorkletNode['port'] & { postMessage: jest.Mock };
 }
-
-// the modules load asynchronously: the nodes exist after the pending promises settle
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 const nodesOf = (audioCtx: AudioContext, name: string) =>
   (registrar.getAudioNodes(audioCtx as never, 'AudioWorkletNode' as never) as unknown as NodeStub[]).filter(

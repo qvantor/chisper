@@ -68,8 +68,12 @@ describe('api', () => {
 
   it('returns undefined on 204', async () => {
     fetchMock.mockResolvedValue(response(204));
-    await expect(reportPreset('1')).resolves.toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledWith('/api/presets/1/report', { method: 'POST', headers: undefined });
+    await expect(reportPreset('1', 'token')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith('/api/presets/1/report', {
+      method: 'POST',
+      body: JSON.stringify({ turnstileToken: 'token' }),
+      headers: { 'Content-Type': 'application/json' },
+    });
   });
 
   it('throws ApiRequestError with the server message', async () => {

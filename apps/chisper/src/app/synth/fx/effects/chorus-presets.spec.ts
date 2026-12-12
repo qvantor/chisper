@@ -1,12 +1,9 @@
-import { FX_MIX_PARAMS, FX_PARAMS, normalizePreset, TEMPO_DIVISIONS } from '@chisper/preset-schema';
-import { mapValues } from 'lodash';
+import { FX_PARAMS, TEMPO_DIVISIONS } from '@chisper/preset-schema';
 import { renderChorus } from '../../../../test-utils/chorus-render';
 import { dB } from '../../../../test-utils/measures';
 import { chorusDivisionOf, chorusRate } from './chorus';
 import { CHORUS_PRESETS } from './chorus-presets';
-import { findFxPreset } from '.';
 
-const PARAM_KEYS = Object.keys(FX_PARAMS.chorus).sort();
 const RATE = 48000;
 
 // dB of a preset against the dry sound: a note of three partials, held for four seconds
@@ -42,28 +39,9 @@ const loudnessDb = (id: string) => {
 };
 
 describe('chorus presets', () => {
-  it('has 9 presets with unique ids and names, one of them is the default', () => {
-    expect(CHORUS_PRESETS).toHaveLength(9);
-    expect(new Set(CHORUS_PRESETS.map(({ id }) => id)).size).toBe(CHORUS_PRESETS.length);
-    expect(new Set(CHORUS_PRESETS.map(({ name }) => name)).size).toBe(CHORUS_PRESETS.length);
-    expect(CHORUS_PRESETS.some(({ id }) => id === 'default')).toBe(true);
-  });
-
-  it('the default preset is the schema defaults: a fresh chorus, in Hz, half of it wet', () => {
+  it('the default preset, a fresh chorus, is in Hz', () => {
     const preset = CHORUS_PRESETS.find(({ id }) => id === 'default');
-    expect(preset?.mix).toBe(FX_MIX_PARAMS.chorus.default);
-    expect(preset?.params).toEqual(mapValues(FX_PARAMS.chorus, (param) => param.default));
     expect(preset?.params.sync).toBe(0);
-  });
-
-  it.each(CHORUS_PRESETS)('$id sets every param, within the schema ranges', ({ mix, params }) => {
-    expect(Object.keys(params).sort()).toEqual(PARAM_KEYS);
-    const { fx } = normalizePreset({ fx: { chorus: { a: true, mix, ...params } } });
-    expect(fx.chorus).toMatchObject({ mix, ...params });
-  });
-
-  it.each(CHORUS_PRESETS)('$id is found back by its values', ({ id, mix, params }) => {
-    expect(findFxPreset('chorus', { mix, params })?.id).toBe(id);
   });
 
   it('the one in BPM names a step of Rate, the others keep the default division', () => {

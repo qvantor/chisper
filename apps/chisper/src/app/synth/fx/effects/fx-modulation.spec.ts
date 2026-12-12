@@ -15,14 +15,23 @@ import {
   RETRIG,
   stepValue,
 } from '../../common/lfo/lfo-curve';
-import { createFxModulator, createNoteLfos, FxNote, FxRoute, routedValue } from './fx-modulation';
+import { createNoteLfos, FxNote, FxRoute, movedBy, noteLevel, routeTerm } from './fx-modulation';
 
-const RATE = 48000;
 const FLAT: EnvelopeParams = { attack: 0, hold: 0, decay: 0, sustain: 1, release: 0 };
 // ENV 2: up in 100 ms, down to half in the next 100 ms, released in 200 ms
 const ENV: EnvelopeParams = { attack: 0.1, hold: 0, decay: 0.1, sustain: 0.5, release: 0.2 };
 const note = (release: number | null = null): FxNote => ({ envelopes: [FLAT, ENV, FLAT], start: 1, release });
 const drive: FxRoute = { param: 'drive', source: 1, amount: 6, min: 0, max: 12 };
+
+// a knob moved by its routes of the note at t (seconds of the context), clamped to its range: the sums the marks of
+// the knobs show (noteLevel, routeTerm, movedBy)
+const routedValue = (base: number, routes: FxRoute[], played: FxNote, t: number) => {
+  const sum = routes.reduce(
+    (total, route) => total + routeTerm(route, noteLevel(played, route.source, t - played.start)),
+    0
+  );
+  return Math.min(routes[0].max, Math.max(routes[0].min, movedBy(base, sum, routes[0])));
+};
 
 describe('routedValue', () => {
   it('moves the knob by amount × the level of the envelope of the note', () => {
@@ -76,94 +85,6 @@ describe('routedValue of NOTE', () => {
     const played: FxNote = { ...note(2), note: 0.25 };
     [0.5, 1, 3, 10].forEach((t) => expect(routedValue(2, [noted], played, t)).toBe(2 + 0.25 * drive.amount));
     expect(routedValue(2, [noted], note(), 1)).toBe(2);
-  });
-});
-
-describe('createFxModulator', () => {
-  const frame = (seconds: number) => Math.round(seconds * RATE);
-
-  it('computes nothing without routes, lets every knob through', () => {
-    const modulator = createFxModulator(RATE, { drive: 2, tone: 8000 });
-    expect(modulator.block(0)).toBeNull();
-    expect(modulator.bases({ drive: 3 })).toEqual({ drive: 3 });
-  });
-
-  it('sets a moved knob once per block where its value changed, holds back its posted value', () => {
-    const modulator = createFxModulator(RATE, { drive: 2, tone: 8000 });
-    modulator.set({ note: note(), routes: [drive] });
-    expect(modulator.block(frame(1.05))).toEqual({ drive: expect.closeTo(5, 3) });
-    expect(modulator.block(frame(1.05))).toBeNull();
-    // the sustain: once
-    expect(modulator.block(frame(2))).toEqual({ drive: 5 });
-    expect(modulator.block(frame(2.5))).toBeNull();
-    // a knob turned: its routes move it from there
-    expect(modulator.bases({ drive: 4, tone: 5000 })).toEqual({ tone: 5000 });
-    expect(modulator.block(frame(2.5))).toEqual({ drive: 7 });
-  });
-
-  it('a knob that loses its route goes back to its value', () => {
-    const modulator = createFxModulator(RATE, { drive: 2 });
-    modulator.set({ note: note(), routes: [drive] });
-    modulator.block(frame(2));
-    modulator.set(null);
-    expect(modulator.block(frame(2.1))).toEqual({ drive: 2 });
-    expect(modulator.block(frame(2.2))).toBeNull();
-  });
-
-  it('a knob that loses its route goes back to its value, also when routes change again before the block', () => {
-    const modulator = createFxModulator(RATE, { drive: 2, tone: 8000 });
-    const tone: FxRoute = { param: 'tone', source: 1, amount: -1, min: 500, max: 20000, scale: 'log' };
-    modulator.set({ note: note(), routes: [drive, tone] });
-    modulator.block(frame(2));
-    modulator.set({ note: note(), routes: [tone] });
-    // a new note within the same block
-    modulator.set({ note: { ...note(), start: 2 }, routes: [tone] });
-    expect(modulator.block(frame(2))).toEqual({ drive: 2, tone: 8000 });
-    expect(modulator.block(frame(2.1))).toEqual({ tone: expect.closeTo(4000, 6) });
-  });
-
-  it('a new note starts the envelope again', () => {
-    const modulator = createFxModulator(RATE, { drive: 2 });
-    modulator.set({ note: note(), routes: [drive] });
-    expect(modulator.block(frame(2))).toEqual({ drive: 5 });
-    modulator.set({ note: { ...note(), start: 2 }, routes: [drive] });
-    expect(modulator.block(frame(2))).toEqual({ drive: 2 });
-  });
-
-  it('a note sent ahead of its time (the track): the note before until its start, from its block the new one', () => {
-    const modulator = createFxModulator(RATE, { drive: 2 });
-    modulator.set({ note: note(), routes: [drive] });
-    expect(modulator.block(frame(2))).toEqual({ drive: 5 });
-    modulator.set({ note: { ...note(), start: 2.5 }, routes: [drive] });
-    // the blocks before it: the sustain of the note before (set again after the message), as it was
-    expect(modulator.block(frame(2.5) - 256)).toEqual({ drive: 5 });
-    expect(modulator.block(frame(2.5) - 128)).toBeNull();
-    expect(modulator.block(frame(2.5))).toEqual({ drive: 2 });
-  });
-
-  it('a note sent ahead of its time keeps a free LFO on its clock until its start', () => {
-    const wire: LfoWire = {
-      mode: FREE,
-      delay: 0,
-      rise: 0,
-      smooth: 0,
-      phase: 0,
-      anchor: { time: 0, phase: 0, period: 1 },
-      table: lfoTable('saw-up'),
-    };
-    const saw: FxRoute = { param: 'drive', source: 4, amount: 6, min: 0, max: 12 };
-    const modulator = createFxModulator(
-      RATE,
-      { drive: 2 },
-      { at: 0, instantly: true, lfos: [wire, wire, wire, wire] }
-    );
-    modulator.set({ note: note(), routes: [saw] });
-    modulator.block(frame(1.5));
-    modulator.set({ note: { ...note(), start: 2.25 }, routes: [saw] });
-    // a saw of 1 s, not its left point (0) ahead of the note
-    const before = frame(2.25) - 128;
-    expect(modulator.block(before)?.['drive']).toBeCloseTo(2 + 6 * frac(before / RATE), 5);
-    expect(modulator.block(frame(2.25))?.['drive']).toBeCloseTo(2 + 6 * 0.25, 5);
   });
 });
 

@@ -9,10 +9,10 @@ import {
   createTrack,
   stopModels,
 } from '../../test-utils/models';
+import { flush } from '../../test-utils/flush';
 import { navigation, setLatencyMode, switchToNormalLatency } from './common/latency/latency';
 
 // feature_used (common/services/analytics.ts): what a user does, never a state a preset, an undo or a restore sets
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const setup = async () => {

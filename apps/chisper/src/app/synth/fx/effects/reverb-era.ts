@@ -21,20 +21,3 @@ export const REVERB_ERAS: ReverbEra[] = [
 ];
 
 export const eraIndex = (value: number) => number.thresholds(Math.round(value), 0, REVERB_ERAS.length - 1);
-
-// the tube takes the input up to ±TUBE_RANGE, louder peaks are clipped
-export const TUBE_RANGE = 8;
-// operating point on the tanh: the curve is asymmetric, it adds even harmonics like a single-ended triode
-const TUBE_BIAS = 0.3;
-const TUBE_OFFSET = Math.tanh(TUBE_BIAS);
-// below this drive the curve is a straight line within float precision
-const MIN_DRIVE = 1e-4;
-
-// the slope at 0 is 1 for every drive: quiet signals pass unchanged, louder ones get the 2nd and then
-// the 3rd harmonic and are softly compressed; drive 0 is a straight line, and the curve bends into it
-// continuously, so a gliding drive doesn't click
-export const tube = (input: number, drive: number) => {
-  const x = Math.max(-TUBE_RANGE, Math.min(TUBE_RANGE, input));
-  if (drive < MIN_DRIVE) return x;
-  return (Math.tanh(drive * x + TUBE_BIAS) - TUBE_OFFSET) / (drive * (1 - TUBE_OFFSET ** 2));
-};

@@ -2,10 +2,8 @@ import { applySnapshot, getSnapshot } from '../../../app';
 import { chainNode, chainPosts } from '../../../../test-utils/chain-node';
 import { createFx, createSynth, initModel, stopModels } from '../../../../test-utils/models';
 import { voiceEvents } from '../../../../test-utils/voice-events';
+import { flush } from '../../../../test-utils/flush';
 import { soundSwitch } from './sound-switch';
-
-// the wavetable oscillator loads its module asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 const setup = async ({ running = true } = {}) => {
   const modules = createSynth();

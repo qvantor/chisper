@@ -7,11 +7,11 @@ import { isEqual, mapValues } from 'lodash';
 import { FxType } from '@chisper/preset-schema';
 import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
 import { Lamp, SortableList, text10, textBold12, theme } from '@chisper/ui-kit';
+import { audioStatusMessage, RetryKey } from '../../../common/components';
 import { useFx } from '../modules';
 import { FX_REGISTRY, isFxUsable } from '../effects';
 import { FX_ICONS } from './fx-icons';
 import { FX_COLORS } from './fx-colors';
-import { fxStatusMessage } from './fx-status-message';
 
 const Root = styled.div`
   padding: 10px;
@@ -117,27 +117,6 @@ const Warning = styled.span`
   }
 `;
 
-// a text button in the warning of a failed effect
-const Retry = styled.button`
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: bold;
-  color: ${theme.colors.secondAccent};
-  text-decoration: underline;
-  cursor: pointer;
-
-  &:focus {
-    outline: none;
-  }
-
-  &:focus-visible {
-    outline: 1px solid ${theme.colors.secondAccent};
-    outline-offset: 2px;
-  }
-`;
-
 const Grip = styled(MdDragIndicator)`
   flex: 0 0 auto;
   opacity: 0.7;
@@ -173,7 +152,7 @@ export const FxList = () => {
           const color = FX_COLORS[type];
           const usable = isFxUsable(status[type]);
           const on = added[type];
-          const warning = fxStatusMessage(status[type]);
+          const warning = audioStatusMessage(status[type]);
           const warningId = `fx-warning-${type}`;
           return (
             <Row
@@ -205,8 +184,7 @@ export const FxList = () => {
                     <MdWarningAmber aria-hidden />
                     <span id={warningId}>{warning}</span>
                     {status[type] === 'failed' && (
-                      <Retry
-                        type='button'
+                      <RetryKey
                         aria-label={`Retry ${label}`}
                         // not a toggle of the row
                         onClick={(event) => {
@@ -215,7 +193,7 @@ export const FxList = () => {
                         }}
                       >
                         Retry
-                      </Retry>
+                      </RetryKey>
                     )}
                   </Warning>
                 )}

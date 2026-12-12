@@ -153,7 +153,9 @@ if (checkReports) {
   const ids = [...new Set([...items, ...more].map(({ id }) => id))].slice(0, 21);
   if (ids.length < 21) console.log(`     need 21 presets to check reports limit, found ${ids.length}`);
   const statuses = [];
-  for (const id of ids) statuses.push((await api(`/api/presets/${id}/report`, { method: 'POST' })).status);
+  const body = JSON.stringify({ turnstileToken: TOKEN });
+  for (const id of ids)
+    statuses.push((await api(`/api/presets/${id}/report`, { method: 'POST', body })).status);
   check('report rate limit: 21st report in an hour is 429', statuses.at(-1) === 429, statuses);
 }
 

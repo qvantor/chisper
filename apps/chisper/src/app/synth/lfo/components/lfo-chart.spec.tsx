@@ -1,7 +1,7 @@
 import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { drawn, withElementSize } from '@chisper/ui-kit/test-utils';
+import { drawn, pointer, withElementSize } from '@chisper/ui-kit/test-utils';
 import { NOTE_DOT_COLOR } from '@chisper/ui-kit';
 import { divisionIndex, LFO_DEFAULTS } from '@chisper/preset-schema';
 import { createLfos, createModulation, createSynthCore } from '../../../../test-utils/models';
@@ -70,23 +70,6 @@ const setup = (change: Partial<LfoParams> = {}) => {
   // the dot on the canvas of the chart
   const dot = () => drawn(screen.getByTestId('lfo-dot'));
   return { modulation, audioCtx, play, frame, dot, rerender, $voicesCount, onPointsChange };
-};
-
-// jsdom has no PointerEvent: a mouse event with the pointer type name and a pointerId works for React and the
-// document listeners of the drag
-const pointer = (type: string, target: EventTarget, [clientX, clientY]: [number, number]) => {
-  const event = new MouseEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    clientX,
-    clientY,
-    button: 0,
-    buttons: 1,
-  });
-  Object.defineProperty(event, 'pointerId', { value: 1 });
-  act(() => {
-    target.dispatchEvent(event);
-  });
 };
 
 describe('LfoChart', () => {

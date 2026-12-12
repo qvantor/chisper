@@ -3,13 +3,9 @@ import '@testing-library/jest-dom';
 import {
   AudioContext as AudioContextMock,
   AudioWorkletNode as AudioWorkletNodeMock,
-  ChannelMergerNode as ChannelMergerNodeMock,
   ChannelSplitterNode as ChannelSplitterNodeMock,
-  DelayNode as DelayNodeMock,
-  PeriodicWave as PeriodicWaveMock,
   registrar,
   setMockingImplementation,
-  WaveShaperNode as WaveShaperNodeMock,
 } from 'standardized-audio-context-mock';
 import { installCanvasStub } from '@chisper/ui-kit/test-utils';
 import { resetAnalytics } from './app/common/services/analytics';
@@ -20,20 +16,8 @@ import { WorkerStub } from './test-utils/worker-stub';
 // every node/param method of the mock becomes a jest.fn, so calls can be asserted
 setMockingImplementation((implementation) => jest.fn(implementation));
 
-// the mock returns empty objects for these, the synth needs real nodes and inspectable waves
+// the mock returns an empty object for it, the analysers need a real node
 Object.assign(AudioContextMock.prototype, {
-  createChannelMerger(this: AudioContextMock, numberOfInputs = 6) {
-    const node = new ChannelMergerNodeMock({
-      context: this,
-      channelCount: 1,
-      channelCountMode: 'explicit',
-      channelInterpretation: 'speakers',
-      numberOfInputs,
-      numberOfOutputs: 1,
-    } as never);
-    registrar.addAudioNode(this, 'ChannelMergerNode' as never, node as never);
-    return node;
-  },
   createChannelSplitter(this: AudioContextMock, numberOfOutputs = 6) {
     const node = new ChannelSplitterNodeMock({
       context: this,
@@ -45,34 +29,6 @@ Object.assign(AudioContextMock.prototype, {
     } as never);
     registrar.addAudioNode(this, 'ChannelSplitterNode' as never, node as never);
     return node;
-  },
-  createDelay(this: AudioContextMock) {
-    const node = new DelayNodeMock({
-      context: this,
-      channelCount: 2,
-      channelCountMode: 'max',
-      channelInterpretation: 'speakers',
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-    } as never);
-    registrar.addAudioNode(this, 'DelayNode' as never, node as never);
-    // the mock has no delayTime and doesn't export AudioParamMock, a gain param is the same mock
-    return Object.assign(node, { delayTime: this.createGain().gain });
-  },
-  createWaveShaper(this: AudioContextMock) {
-    const node = new WaveShaperNodeMock({
-      context: this,
-      channelCount: 2,
-      channelCountMode: 'max',
-      channelInterpretation: 'speakers',
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-    } as never);
-    registrar.addAudioNode(this, 'WaveShaperNode' as never, node as never);
-    return Object.assign(node, { curve: null, oversample: 'none' });
-  },
-  createPeriodicWave(real: Iterable<number>, imag: Iterable<number>) {
-    return Object.assign(new PeriodicWaveMock(), { real: [...real], imag: [...imag] });
   },
 });
 

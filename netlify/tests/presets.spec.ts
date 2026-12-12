@@ -1145,7 +1145,8 @@ describe('GET /api/presets', () => {
 });
 
 describe('POST /api/presets/:id/report', () => {
-  const report = (id = ID) => call('POST', `/api/presets/${id}/report`);
+  const report = (id = ID, body: unknown = { turnstileToken: 'turnstile' }) =>
+    call('POST', `/api/presets/${id}/report`, body);
 
   it('stores the report and hides the preset over the threshold', async () => {
     mockSql.respond(Q.exists, [{ id: ID }]);
@@ -1160,7 +1161,10 @@ describe('POST /api/presets/:id/report', () => {
     const [hide] = mockSql.find(Q.hide);
     expect(hide.values).toEqual([ID, ID, 5]);
     expect(hide.text).toContain('AND NOT hidden');
+    // reports never hide a preset of the synth nor a featured one
+    expect(hide.text).toContain('AND NOT factory AND NOT featured');
     expect(hide.text).toContain('RETURNING id');
+    expect(verifyTurnstileMock).toHaveBeenCalledWith('turnstile', '1.2.3.4');
     // under the threshold: nothing hidden, nothing purged
     expect(purgeCacheMock).not.toHaveBeenCalled();
   });
@@ -1202,11 +1206,40 @@ describe('POST /api/presets/:id/report', () => {
     mockSql.respond(Q.exists, [{ id: ID }]);
     expect((await report()).status).toBe(429);
     expect(mockSql.find(Q.insertReport)).toHaveLength(0);
+    expect(verifyTurnstileMock).not.toHaveBeenCalled();
   });
 
-  it('returns 404 for a missing preset', async () => {
+  it('returns 404 for a missing preset, its captcha not spent', async () => {
     expect((await report()).status).toBe(404);
     expect(mockSql.find(Q.insertReport)).toHaveLength(0);
+    expect(verifyTurnstileMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a report without a body (older clients)', async () => {
+    const { status, body } = await call('POST', `/api/presets/${ID}/report`);
+    expect(status).toBe(400);
+    expect(body).toEqual({ error: 'Invalid JSON' });
+    expect(mockSql.queries).toHaveLength(0);
+    expect(verifyTurnstileMock).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { turnstileToken: '' }])('refuses a report without a captcha token: %j', async (body) => {
+    const { status, body: answer } = await report(ID, body);
+    expect(status).toBe(400);
+    expect(answer).toEqual({ error: 'Invalid report' });
+    expect(mockSql.queries).toHaveLength(0);
+    expect(verifyTurnstileMock).not.toHaveBeenCalled();
+  });
+
+  it('stores no report and hides nothing when the captcha fails', async () => {
+    mockSql.respond(Q.exists, [{ id: ID }]);
+    verifyTurnstileMock.mockResolvedValue(false);
+    const { status, body } = await report();
+    expect(status).toBe(403);
+    expect(body).toEqual({ error: 'Captcha check failed, try again' });
+    expect(mockSql.find(Q.insertReport)).toHaveLength(0);
+    expect(mockSql.find(Q.hide)).toHaveLength(0);
+    expect(purgeCacheMock).not.toHaveBeenCalled();
   });
 
   it('returns 404 for an invalid id without a query', async () => {

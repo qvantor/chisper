@@ -13,10 +13,9 @@ import {
   phaseAt,
   RETRIG,
 } from '../lfo/lfo-curve';
+import { flush } from '../../../../test-utils/flush';
 import { lfoDivision, rateStepsAt } from './lfos';
 
-// the wavetable oscillator loads its module asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 // a second change within LFO_STATE_INTERVAL goes out after it
 const interval = () => new Promise((resolve) => setTimeout(resolve, LFO_STATE_INTERVAL * 1000 + 5));
 

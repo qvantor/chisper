@@ -62,14 +62,6 @@ export interface FxRoute {
   bipolar?: boolean;
 }
 
-// what an effect follows: the last note (null: none yet, or a preset switch paused it: only the LFOs move, on their
-// clocks) and the routes to its knobs and to the knobs of the LFOs; null while it isn't modulated (no route, no
-// note and no route of an LFO, or the effect isn't in the chain or bypassed: then nothing is computed)
-export interface FxModulation {
-  note: FxNote | null;
-  routes: FxRoute[];
-}
-
 // (the index of LFO 1 among the sources)
 export { LFO_SOURCE };
 const LFO_COUNT = 4;
@@ -110,57 +102,10 @@ export const movedBy = (base: number, sum: number, { scale, max }: FxRoute) => {
   return base + sum;
 };
 
-// a knob moved from `base` by its routes, the level of each route by `level`, not clamped
-export const movedUnclamped = (base: number, routes: FxRoute[], level: (route: FxRoute) => number) => {
-  let sum = 0;
-  for (let r = 0; r < routes.length; r++) sum += routeTerm(routes[r], level(routes[r]));
-  return movedBy(base, sum, routes[0]);
-};
-
 const clampTo = (value: number, { min, max }: FxRoute) => Math.min(max, Math.max(min, value));
-
-// a knob moved by its routes of the note at t (seconds of the context), clamped to its range (the envelopes and VELO
-// of the note; an LFO there: 0)
-export const routedValue = (base: number, routes: FxRoute[], note: FxNote, t: number) =>
-  clampTo(
-    movedUnclamped(base, routes, (route) => noteLevel(note, route.source, t - note.start)),
-    routes[0]
-  );
-
-// the fx take a note at the block of `frame`: none (null) at once, a note from the first block at or after its
-// start. The track sends its notes ahead of their time (followFx: FX_EARLY): until its start the note before goes
-// on, its envelopes and its LFOs (a runner started ahead of its note would hold the left point of its shape until
-// then, a free LFO stepped off its clock and back), as a note of the keys, which comes after its start
-const noteDue = (note: FxNote | null, frame: number, sampleRate: number) =>
-  note === null || note.start * sampleRate <= frame;
-
-// the note of the last message until its block: take() gives it once it is due (noteDue), else undefined (none waits,
-// or not yet)
-export const createDueNote = (sampleRate: number) => {
-  let next: FxNote | null | undefined;
-  return {
-    set: (note: FxNote | null) => {
-      next = note;
-    },
-    take: (frame: number): FxNote | null | undefined => {
-      if (next === undefined || !noteDue(next, frame, sampleRate)) return undefined;
-      const note = next;
-      next = undefined;
-      return note;
-    },
-  };
-};
-
-// the routes grouped by knob
-export const routesByParam = (routes: FxRoute[]) =>
-  routes.reduce<Record<string, FxRoute[]>>((groups, route) => {
-    (groups[route.param] ??= []).push(route);
-    return groups;
-  }, {});
 
 // a route to a knob of an LFO: lfo1.rate…
 const LFO_KNOB = new RegExp(`^lfo([1-4])\\.(${LFO_KNOBS.join('|')})$`);
-export const isLfoKnob = (param: string) => LFO_KNOB.test(param);
 // its LFO (from 0) and its knob (the index in LFO_KNOBS); null: another param
 export const lfoKnobOf = (param: string) => {
   const match = LFO_KNOB.exec(param);
@@ -291,78 +236,3 @@ export const createNoteLfos = (
   };
 };
 export type NoteLfos = ReturnType<typeof createNoteLfos>;
-
-// the modulation in an fx worklet: bases() takes the knobs posted to it and lets through those no route moves
-// (the moved ones are set at the next block), block() gives the values to set at the block of `frame`: the
-// moved knobs whose value has changed (one value per block: the dsp glides to it; the LFOs worked out in points of
-// 32 samples to it), and a knob that lost its route back at its base. Without a route nothing is computed; without
-// a note only the routes of the LFOs move (on their clocks: the envelopes and VELO are 0). set() takes the routes at
-// once, the note at its time (noteDue)
-export const createFxModulator = (
-  sampleRate: number,
-  initial: Record<string, number>,
-  lfos: LfosState | null = null
-) => {
-  const bases: Record<string, number> = { ...initial };
-  const noteLfos = createNoteLfos(sampleRate);
-  if (lfos) noteLfos.setLfos(lfos);
-  let note: FxNote | null = null;
-  const due = createDueNote(sampleRate);
-  let moved: { param: string; routes: FxRoute[]; last: number }[] = [];
-  // knobs to set at the next block: back at their base, or moved anew
-  let pending: string[] = [];
-
-  const level = (route: FxRoute, frame: number) => {
-    if (isLfoSource(route.source)) return noteLfos.level(route.source - LFO_SOURCE, frame);
-    return note ? noteLevel(note, route.source, frame / sampleRate - note.start) : 0;
-  };
-
-  return {
-    set: (mod: FxModulation | null) => {
-      const before = moved.map(({ param }) => param);
-      // (the note from its time, the routes at once)
-      due.set(mod?.note ?? null);
-      noteLfos.setRoutes(mod?.routes ?? []);
-      const groups = routesByParam((mod?.routes ?? []).filter(({ param }) => !isLfoKnob(param)));
-      moved = Object.keys(groups).map((param) => ({ param, routes: groups[param], last: NaN }));
-      // the knobs that lost their routes, also in a set before the next block
-      pending = [...new Set([...pending, ...before])].filter((param) => !(param in groups));
-    },
-    lfos: (state: LfosState) => {
-      noteLfos.setLfos(state);
-      moved.forEach((knob) => (knob.last = NaN));
-    },
-    bases: (params: Record<string, number>) => {
-      let passed: Record<string, number> | null = null;
-      Object.keys(params).forEach((key) => {
-        bases[key] = params[key];
-        const knob = moved.find(({ param }) => param === key);
-        if (knob) knob.last = NaN;
-        else (passed ??= {})[key] = params[key];
-      });
-      return passed;
-    },
-    block: (frame: number) => {
-      const taken = due.take(frame);
-      if (taken !== undefined) {
-        note = taken;
-        noteLfos.follow(note);
-      }
-      if (moved.length === 0 && pending.length === 0) return null;
-      let values: Record<string, number> | null = null;
-      for (let i = 0; i < pending.length; i++) (values ??= {})[pending[i]] = bases[pending[i]];
-      pending = [];
-      for (let i = 0; i < moved.length; i++) {
-        const knob = moved[i];
-        const value = clampTo(
-          movedUnclamped(bases[knob.param], knob.routes, (route) => level(route, frame)),
-          knob.routes[0]
-        );
-        if (value === knob.last) continue;
-        knob.last = value;
-        (values ??= {})[knob.param] = value;
-      }
-      return values;
-    },
-  };
-};

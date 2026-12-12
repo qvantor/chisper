@@ -1,9 +1,8 @@
 import React from 'react';
 import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
-import { SourceAlert } from '../../../common/components';
+import { audioStatusMessage, SourceAlert } from '../../../common/components';
 import { useNoise, useSynthCore } from '../../common/modules';
 import type { TableState } from '../../common/wavetable/wavetable-engine';
-import { oscillatorStatusMessage } from '../../oscillator/components/oscillator-status';
 
 // why the sample of the noise doesn't play (the one before it does); none: it plays, or it is on its way
 export const sampleStateMessage = (state: TableState | null) => {
@@ -26,7 +25,7 @@ export const NoiseStatus = () => {
   const status = useBehaviorSubject(wavetables.$status);
   const sampleState = useObservable($sampleState, null);
   if (!active) return null;
-  const message = oscillatorStatusMessage(status);
+  const message = audioStatusMessage(status);
   const sampleMessage = sampleStateMessage(sampleState);
   if (!message && !sampleMessage) return null;
   return (

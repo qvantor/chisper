@@ -72,14 +72,3 @@ export const work = (audioCtx: BaseAudioContext, operation: () => void): AudioWo
     automation: after.automation - before.automation,
   };
 };
-
-// the node was taken off the graph: disconnected from everything after it was last connected
-export const isOff = (node: AudioNode) => {
-  const { connect, disconnect } = node as unknown as Record<'connect' | 'disconnect', jest.Mock>;
-  const last = (mock: jest.Mock, filter: (args: unknown[]) => boolean = () => true) =>
-    Math.max(
-      -1,
-      ...mock.mock.calls.flatMap((args, i) => (filter(args) ? [mock.mock.invocationCallOrder[i]] : []))
-    );
-  return last(disconnect, (args) => args.length === 0) > last(connect);
-};

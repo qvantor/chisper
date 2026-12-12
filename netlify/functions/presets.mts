@@ -14,6 +14,7 @@ import {
   presetNameSchema,
   presetOpenedRequestSchema,
   profaneMacroName,
+  reportPresetRequestSchema,
   savePresetRequestSchema,
   sortFeatures,
   tagsMatching,
@@ -484,8 +485,12 @@ const listPresets = async (url: URL) => {
   return json(page, 200, { 'Cache-Control': q ? 'no-store' : 'public, s-maxage=60' });
 };
 
-const reportPreset = async (id: string, context: Context) => {
+// a report costs a captcha (after what is cheap to refuse, as a save); reports never hide a preset of the synth nor a
+// featured one (they are stored all the same)
+const reportPreset = async (id: string, req: Request, context: Context) => {
   const presetId = parseId(id);
+  const parsed = reportPresetRequestSchema.safeParse(await readJson(req, MAX_BODY_BYTES));
+  if (!parsed.success) throw new HttpError(400, 'Invalid report');
   const sql = db();
   const ipHash = getIpHash(context);
   if ((await countLastHour('reports', ipHash)) >= REPORTS_PER_HOUR)
@@ -493,11 +498,13 @@ const reportPreset = async (id: string, context: Context) => {
 
   const [preset] = await sql`SELECT id FROM presets WHERE id = ${presetId}`;
   if (!preset) throw new HttpError(404, 'Preset not found');
+  if (!(await verifyTurnstile(parsed.data.turnstileToken, context.ip)))
+    throw new HttpError(403, 'Captcha check failed, try again');
 
   await sql`INSERT INTO reports (preset_id, ip_hash) VALUES (${presetId}, ${ipHash}) ON CONFLICT DO NOTHING`;
   const hidden = await sql`
     UPDATE presets SET hidden = true
-    WHERE id = ${presetId} AND NOT hidden
+    WHERE id = ${presetId} AND NOT hidden AND NOT factory AND NOT featured
       AND (SELECT count(*) FROM reports WHERE preset_id = ${presetId}) >= ${envNumber(
         'REPORT_HIDE_THRESHOLD',
         5
@@ -530,7 +537,7 @@ export default async (req: Request, context: Context) => {
       if (req.method === 'GET') return await getPreset(id);
       if (req.method === 'PUT') return await updatePreset(id, req, context);
     } else if (action === 'report') {
-      if (req.method === 'POST') return await reportPreset(id, context);
+      if (req.method === 'POST') return await reportPreset(id, req, context);
     } else if (action === 'opened') {
       if (req.method === 'POST') return await markOpened(id, req);
     } else if (action === 'info') {

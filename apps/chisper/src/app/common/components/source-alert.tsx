@@ -26,8 +26,21 @@ const Root = styled.div`
   }
 `;
 
-// a text button, as in the warning of a failed effect
-const Retry = styled.button`
+// why the audio module can't play (there is no native fallback); none: it can (or it is loading)
+export const audioStatusMessage = (status: 'loading' | 'ready' | 'unsupported' | 'failed') => {
+  switch (status) {
+    // browsers expose AudioWorklet only on https and localhost (e.g. not on http://<LAN IP>)
+    case 'unsupported':
+      return window.isSecureContext === false ? 'Needs HTTPS or localhost' : 'Not supported by this browser';
+    case 'failed':
+      return 'Failed to load';
+    default:
+      return undefined;
+  }
+};
+
+// a text button: the Retry of a warning
+export const RetryKey = styled.button.attrs({ type: 'button' })`
   padding: 0;
   border: none;
   background: none;
@@ -59,10 +72,6 @@ export const SourceAlert = ({ onRetry, className, children }: React.PropsWithChi
   <Root role='alert' className={className}>
     <MdWarningAmber aria-hidden />
     <span>{children}</span>
-    {onRetry && (
-      <Retry type='button' onClick={onRetry}>
-        Retry
-      </Retry>
-    )}
+    {onRetry && <RetryKey onClick={onRetry}>Retry</RetryKey>}
   </Root>
 );

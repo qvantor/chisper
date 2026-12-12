@@ -1,13 +1,12 @@
 import { CLIP_PPQ, ClipNote } from '@chisper/preset-schema';
 import { createSynth, createTrack, stopModels } from '../../../../test-utils/models';
 import { createOfflineEngine } from '../../../../test-utils/offline-engine';
+import { flush } from '../../../../test-utils/flush';
 import { TRACK_LEAD } from './track';
 
 // the track played into the node of the core, offline (the voices through the chain; without the limiter the
 // samples of the voices are at their frames): a note of the clip sounds from the first frame of its time on the
 // transport, ceil(timeAt · rate), not from the block its event was sent in; with the limiter, its latency later
-
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 afterEach(() => {
   stopModels();

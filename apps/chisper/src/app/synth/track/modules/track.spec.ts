@@ -16,10 +16,9 @@ import { voiceEvents } from '../../../../test-utils/voice-events';
 import { NoteOff, NoteOn, NoteSource } from '../../common/modules/input-controller';
 import { getFq, midiToNote, noteToString, stringToNote } from '../../services';
 import { writeMidiFile } from '../midi-file';
+import { flush } from '../../../../test-utils/flush';
 import { TRACK_LEAD } from './track';
 
-// the wavetable oscillator loads its module asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // a note of the clip: from beat `start`, `beats` long

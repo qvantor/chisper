@@ -3,7 +3,7 @@ import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { Clip, CLIP_NAME_REFUSED, clipHash, clipNameAllowed } from '@chisper/preset-schema';
-import { CAPTCHA_TIMEOUT_MS, shareClip, TURNSTILE_SITE_KEY } from '../../../presets/services';
+import { shareClip, TURNSTILE_SITE_KEY, useCaptchaTimeout } from '../../../presets/services';
 import { useTrack } from '../modules/track';
 import { getClipEditToken, setClipEditToken } from '../services/clip-edit-tokens';
 import { saveClip, updateClip } from '../services/clips-api';
@@ -97,11 +97,8 @@ export const usePersistClip = () => {
     waiting.resolve(null);
   }, []);
 
-  React.useEffect(() => {
-    if (!pending) return undefined;
-    const timeout = setTimeout(() => fail(pending, 'The captcha did not answer'), CAPTCHA_TIMEOUT_MS);
-    return () => clearTimeout(timeout);
-  }, [pending, fail]);
+  const giveUp = React.useCallback((waiting: Pending) => fail(waiting, 'The captcha did not answer'), [fail]);
+  const onBeforeInteractive = useCaptchaTimeout(pending, giveUp);
 
   const captcha = pending && (
     <Turnstile
@@ -112,6 +109,7 @@ export const usePersistClip = () => {
         setPending(null);
         pending.resolve(token);
       }}
+      onBeforeInteractive={onBeforeInteractive}
       onError={() => fail(pending, 'The captcha failed, try again')}
       onUnsupported={() => fail(pending, 'Captcha is not supported by this browser')}
     />

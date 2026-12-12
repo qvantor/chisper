@@ -1,7 +1,6 @@
 import { firstValueFrom, lastValueFrom, retry, toArray } from 'rxjs';
+import { flush } from '../../../test-utils/flush';
 import { abortable } from './abortable';
-
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 describe('abortable', () => {
   it('gives the value of the load and completes, its signal not aborted', async () => {

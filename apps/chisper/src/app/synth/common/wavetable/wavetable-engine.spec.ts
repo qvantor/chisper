@@ -7,11 +7,10 @@ import { MessageChannelStub, WorkerStub } from '../../../../test-utils/worker-st
 import { createEngineNode } from '../engine/engine-node';
 import { ENGINE_PROCESSOR } from '../engine/engine-params';
 import { LfoWire, lfoTable, RETRIG } from '../lfo/lfo-curve';
+import { flush } from '../../../../test-utils/flush';
 import { createWavetableEngine, WavetableStatus } from './wavetable-engine';
 import type { VoiceOptions } from './voice-options';
 
-// the module loads asynchronously
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 const createChannel = () => new MessageChannelStub() as unknown as MessageChannel;
 
 const setup = ({ failFirstLoad = false } = {}) => {

@@ -3,8 +3,8 @@ import { recordAnalytics } from '../../../../test-utils/analytics';
 import { createNoise, createSynthCore, stopModels } from '../../../../test-utils/models';
 import type { NoiseSample } from '../../services';
 import type { TableState } from '../wavetable/wavetable-engine';
+import { flush } from '../../../../test-utils/flush';
 
-const flush = () => new Promise((resolve) => setTimeout(resolve));
 const SAMPLE: NoiseSample = { channels: [Float32Array.of(0.5, -0.5, 0.25)], sampleRate: 44100 };
 
 // a noise whose loads stay pending until the test settles them, the latest one per key (with the signal it got:

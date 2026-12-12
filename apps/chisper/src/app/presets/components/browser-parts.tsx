@@ -16,7 +16,7 @@ import {
 import { text12, theme } from '@chisper/ui-kit';
 import { categoryPath, PresetInfo, PresetListItem, PresetSort, tagLabel } from '@chisper/preset-schema';
 import { PrimitiveBS, useBehaviorSubject } from '@chisper/rxjs-react';
-import { Choice, Key, ScreenKey, ScreenTheme, TipWrap } from '../../common/components';
+import { Choice, Key, RetryKey, ScreenKey, ScreenTheme, TipWrap } from '../../common/components';
 import { ListTab, PresetBrowserState, RowActions } from '../hooks/use-preset-browser';
 import { PlayIcon, StopIcon } from './feature-icons';
 
@@ -214,27 +214,6 @@ const Note = styled.div`
   color: ${colors.primaryDarkHighContrast};
 `;
 
-// a text button, as the Retry of a failed effect
-const Retry = styled.button.attrs({ type: 'button' })`
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: bold;
-  color: ${colors.secondAccent};
-  text-decoration: underline;
-  cursor: pointer;
-
-  &:focus {
-    outline: none;
-  }
-
-  &:focus-visible {
-    outline: 1px solid ${colors.secondAccent};
-    outline-offset: 2px;
-  }
-`;
-
 // under the rows of a list: the spinner while it loads, Retry where it (or its next page) failed, the note of an
 // empty one; the sentinel of its next page (`useListScroll`)
 export const ListEnd = ({
@@ -253,7 +232,7 @@ export const ListEnd = ({
     {!loading && retry && (
       <Note role='alert'>
         Couldn't load the presets
-        <Retry onClick={retry}>Retry</Retry>
+        <RetryKey onClick={retry}>Retry</RetryKey>
       </Note>
     )}
     {!loading && !retry && items.length === 0 && <Note>{empty}</Note>}

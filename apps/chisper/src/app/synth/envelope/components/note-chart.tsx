@@ -1,7 +1,6 @@
 import React from 'react';
 import { styled } from 'styled-components';
 import cls from 'classnames';
-import { BehaviorSubject, distinctUntilChanged, map } from 'rxjs';
 import { number } from '@chisper/math';
 import {
   CurvePoint,
@@ -19,9 +18,9 @@ import {
   XAxis,
   YAxis,
 } from '@chisper/ui-kit';
-import { useObservable } from '@chisper/rxjs-react';
 import { NOTE_CURVE_MAX, NotePoint } from '@chisper/preset-schema';
 import { SynthContext } from '../../common/modules/synth';
+import { useSounding } from '../../modulation/use-sounding';
 import { SynthCoreContext } from '../../common/modules/synth-core';
 import { noteCurveLevel } from '../../common/envelope/note-curve';
 import { insertPoint, movePoint, noteLine, removePoint, setCurve } from '../note-edit';
@@ -35,8 +34,6 @@ const INSET = Math.ceil(POINT_RADIUS);
 const PADDING: [number, number] = [INSET, INSET];
 // px of a segment at least that has a point of its curve: narrower ones crowd it
 const HANDLE_MIN_WIDTH = 12;
-
-const NO_VOICES = new BehaviorSubject(0);
 
 const Root = styled.div`
   height: 100%;
@@ -81,16 +78,7 @@ const VoiceDots = ({ points }: { points: readonly NotePoint[] }) => {
   const [canvas, begin] = useLiveCanvas('note-dots');
   const synth = React.useContext(SynthContext);
   const core = React.useContext(SynthCoreContext);
-  const $voices = synth?.[0].$voicesCount ?? NO_VOICES;
-  const $sounds = React.useMemo(
-    () =>
-      $voices.pipe(
-        map((count) => count > 0),
-        distinctUntilChanged()
-      ),
-    [$voices]
-  );
-  const sounds = useObservable($sounds, $voices.value > 0);
+  const sounds = useSounding();
   React.useEffect(() => {
     if (!sounds || !synth || !core) return;
     const [{ audioCtx }] = core;

@@ -9,7 +9,7 @@ import {
   Observable,
 } from 'rxjs';
 import { Plugin } from '../../types';
-import { isSnapshotable } from '../snapshot';
+import { isSnapshotable } from '../../observables/snapshotable';
 
 // values are JSON: in the url every model key is a separate search param with a JSON value
 type SnapValue = string | number | boolean | null | SnapValue[] | { [key: string]: SnapValue };
