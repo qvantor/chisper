@@ -32,8 +32,8 @@ const loudnessDb = (id: string) => {
 };
 
 describe('distortion presets', () => {
-  it('has 7 presets with unique ids and names, one of them is the default', () => {
-    expect(DISTORTION_PRESETS).toHaveLength(7);
+  it('has 8 presets with unique ids and names, one of them is the default', () => {
+    expect(DISTORTION_PRESETS).toHaveLength(8);
     expect(new Set(DISTORTION_PRESETS.map(({ id }) => id)).size).toBe(DISTORTION_PRESETS.length);
     expect(new Set(DISTORTION_PRESETS.map(({ name }) => name)).size).toBe(DISTORTION_PRESETS.length);
     expect(DISTORTION_PRESETS.some(({ id }) => id === 'default')).toBe(true);
@@ -63,6 +63,10 @@ describe('distortion presets', () => {
     const loudness = loudnessDb('parallel-grit');
     expect(loudness).toBeGreaterThan(0.3);
     expect(loudness).toBeLessThan(2);
+  });
+
+  it('Tube is about as loud as the clean sound', () => {
+    expect(Math.abs(loudnessDb('tube'))).toBeLessThan(0.5);
   });
 
   it('findFxPreset finds every preset by its mix and params', () => {

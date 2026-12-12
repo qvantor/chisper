@@ -2,6 +2,7 @@ import { CURVE_POINTS, curveInput, transferCurve } from './distortion-curve';
 
 const SOFT = 0;
 const HARD = 1;
+const TUBE = 2;
 const CENTER = (CURVE_POINTS - 1) / 2;
 
 describe('transferCurve', () => {
@@ -29,7 +30,7 @@ describe('transferCurve', () => {
   });
 
   it('stays within ±1 at every drive, so it always fits the chart', () => {
-    [SOFT, HARD].forEach((mode) =>
+    [SOFT, HARD, TUBE].forEach((mode) =>
       [0, 6, 12].forEach((drive) =>
         transferCurve(mode, drive).forEach((y) => expect(Math.abs(y)).toBeLessThanOrEqual(1))
       )
@@ -37,7 +38,7 @@ describe('transferCurve', () => {
   });
 
   it('is odd and rises with the input', () => {
-    [SOFT, HARD].forEach((mode) => {
+    [SOFT, HARD, TUBE].forEach((mode) => {
       const curve = transferCurve(mode, 12);
       curve.forEach((y, i) => {
         expect(y).toBeCloseTo(-curve[CURVE_POINTS - 1 - i], 12);
@@ -51,7 +52,23 @@ describe('transferCurve', () => {
     expect(transferCurve(SOFT, 12)[quarter]).toBeGreaterThan(transferCurve(SOFT, 6)[quarter]);
   });
 
+  it('tube without drive is half of the input, at the top of the drive a steep start under its ceiling', () => {
+    transferCurve(TUBE, 0).forEach((y, i) => expect(y).toBeCloseTo(curveInput(i) / 2, 12));
+    const driven = transferCurve(TUBE, 12);
+    // x / (0.022 + 1.1987·|x|) of the input
+    driven.forEach((y, i) => {
+      const x = curveInput(i);
+      expect(y).toBeCloseTo(x / (0.022 + 1.198668 * Math.abs(x)), 12);
+    });
+    expect(driven[CENTER + 1]).toBeGreaterThan(0.5);
+    expect(Math.max(...driven)).toBeLessThan(0.83);
+    // the knob moves the curve all along its travel
+    const quarter = (CURVE_POINTS - 1) * 0.625;
+    expect(transferCurve(TUBE, 9)[quarter]).toBeGreaterThan(transferCurve(TUBE, 6)[quarter] + 0.05);
+  });
+
   it('a mode out of range takes the nearest one', () => {
-    expect(transferCurve(9, 12)).toEqual(transferCurve(HARD, 12));
+    expect(transferCurve(9, 12)).toEqual(transferCurve(TUBE, 12));
+    expect(transferCurve(-2, 12)).toEqual(transferCurve(SOFT, 12));
   });
 });

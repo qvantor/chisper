@@ -851,6 +851,8 @@ describe('normalizePreset', () => {
     [
       { a: true, on: false, mix: 0, mode: 0, drive: 0, tone: 500, level: -24 },
       { a: true, on: true, mix: 1, mode: 1, drive: 12, tone: 20000, level: 12 },
+      // the last mode (the tube)
+      { a: true, on: true, mix: 0.5, mode: 2, drive: 8, tone: 20000, level: 0 },
     ].forEach((distortion) =>
       expect(normalizePreset({ ...preset, fx: { ...preset.fx, distortion } }).fx.distortion).toEqual(
         distortion
@@ -859,7 +861,7 @@ describe('normalizePreset', () => {
   });
 
   it.each([
-    ['a mode out of range', { mode: 2 }],
+    ['a mode out of range', { mode: 3 }],
     ['a fractional mode', { mode: 0.5 }],
     ['too much drive', { drive: 13 }],
     ['a tone below its range', { tone: 400 }],
@@ -1613,7 +1615,7 @@ describe('fxSnapSchema', () => {
     expect(fxSnapSchema.parse({ fxfilter: { type: -0.4 } }).fxfilter.type).toBe(0);
     expect(fxSnapSchema.parse({ reverb: { era: 7 } }).reverb.era).toBe(2);
     expect(fxSnapSchema.parse({ reverb: { era: -3 } }).reverb.era).toBe(0);
-    expect(fxSnapSchema.parse({ distortion: { mode: 5 } }).distortion.mode).toBe(1);
+    expect(fxSnapSchema.parse({ distortion: { mode: 5 } }).distortion.mode).toBe(2);
   });
 
   it('accepts every value the preset schema accepts', () => {

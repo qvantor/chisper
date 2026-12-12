@@ -103,7 +103,7 @@ note you played. A route works only while its effect is in the chain and switche
 **MIDI Learn** binds any knob, mode, type or key of an effect, and the checkbox in its title bar, to a control of
 your MIDI controller: right-click it ([MIDI keyboards and devices](/manual/midi-keyboard-setup/)).
 
-## Distortion: soft clip and hard clip
+## Distortion: soft clip, hard clip and tube
 
 Distortion drives the signal into a waveshaping curve that rounds off or clips its peaks. This adds harmonics, so the
 sound gets brighter, denser and grittier. The chart shows the curve: input level on the horizontal axis,
@@ -111,13 +111,16 @@ output level on the vertical axis, and the thin diagonal is the clean signal.
 
 | Knob | Range | Default | What it does |
 |---|---|---|---|
-| Mode | Soft clip, Hard clip | Soft clip | **Soft clip** rounds off the peaks for a warmer sound; **Hard clip** cuts them flat for a harsher one |
+| Mode | Soft clip, Hard clip, Tube | Soft clip | **Soft clip** rounds off the peaks for a warmer sound; **Hard clip** cuts them flat for a harsher one; **Tube** bends the whole wave, not just its peaks, for a thick saturation that turns into a buzz at the top of **Drive** |
 | Drive | 0 to +12 dB | +8 dB | How hard the input is driven into the curve |
 | Tone | 500 Hz to 20 kHz | Open | A lowpass filter after the curve; lower it for a darker distortion |
 | Level | −24 to +12 dB | 0 dB | Output level; at 0 dB a note sounds about as loud as without the distortion |
 
+In **Tube** mode, **Drive** sets how far the curve bends: at 0 dB the signal stays clean and comes out at half its
+level, and the sound gets louder as you turn **Drive** up. Around +8 dB it is about as loud as the clean sound.
+
 Click the **Mode** selector (or its ◀ ▶) to switch the mode. Presets: *Warm*, *Overdrive*, *Crunch*, *Fuzz*,
-*Parallel grit*, *Lo-fi*.
+*Parallel grit*, *Tube*, *Lo-fi*.
 
 ## Filter: a filter on the whole sound
 

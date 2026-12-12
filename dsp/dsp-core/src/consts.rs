@@ -309,8 +309,9 @@ pub const CASCADE_HALF_DOWN: [f64; 3] = [
     f64::from_bits(0x3fd326ee5cde2991),
 ];
 
-// the makeup gain (dB) of each mode of the distortion from 0 dB of drive up, every 0.25 dB
-pub const MAKEUP_TABLES: [[f64; 49]; 2] = [
+// the makeup gain (dB) of each mode of the distortion from 0 dB of drive up, every 0.25 dB: the soft clip, the
+// hard clip, the tube
+pub const MAKEUP_TABLES: [[f64; 49]; 3] = [
     [
         f64::from_bits(0x3fe0783c882bd840),
         f64::from_bits(0x3fd2c91f18fba132),
@@ -413,4 +414,6 @@ pub const MAKEUP_TABLES: [[f64; 49]; 2] = [
         f64::from_bits(0xc01fae7af2485253),
         f64::from_bits(0xc01fd35d3d43cfdc),
     ],
+    // the tube: its curve is the level of the reference at every drive, as measured
+    [0.0; 49],
 ];

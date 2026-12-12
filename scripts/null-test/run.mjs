@@ -5,7 +5,7 @@
 // the reference doesn't have (the chain: its effects were cores of their own before it), of its chain with other
 // kinds (an effect added: the ABI of the slots differs), of its voices with other options (the warp of an
 // oscillator: two values more of each; NOTE of a voice: four more; the seed of its LFOs: one more; a mode of the warp it
-// has not), with LFOs of another state (LFO_STATE), or
+// has not; a mode of the distortion it has not), with LFOs of another state (LFO_STATE), or
 // through the soft clip of the master a reference has not (masterStage), is compared with the scene of the same name of
 // the reference, rendered by its own scenes.mjs: its facades, its cores.
 //   node scripts/null-test/run.mjs --against=main [--only=reverb] [--limit=-90]
@@ -110,6 +110,14 @@ const sameOptions = [hasOscWarp, hasOscPan, hasVoiceNote, hasVoiceSeed].every(
 );
 // the modes of the warp of the reference: a scene of one it has not (`warps` of the scene) is its own
 const theirWarps = warpModesOf(reference.dir);
+// the modes of its distortion (FX_PARAMS.distortion.mode.max of its schema): a scene of one it has not
+// (`distortionModes` of the scene) is its own
+const theirDistortion = (() => {
+  const file = path.join(reference.dir, 'libs/preset-schema/src/schema.ts');
+  const schema = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const top = schema.slice(schema.indexOf('  distortion: {')).match(/mode: \{ min: 0, max: (\d+)/)?.[1];
+  return top === undefined ? 0 : Number(top) + 1;
+})();
 // the values of the state of an LFO in the buffers of the cores of a tree (LFO_STATE of its chain-params.ts): of
 // another count (the loopback point of Env added) its scenes with LFOs are its own
 const lfoStateOf = (dir) => chainParams(dir).match(/LFO_STATE = (\d+)/)?.[1] ?? null;
@@ -146,9 +154,17 @@ const renders = async (scene) => {
   const stage =
     theirStage || !(scene.state?.masterStage || scene.options?.processorOptions?.state?.masterStage);
   const warps = (scene.warps ?? []).every((mode) => theirWarps.includes(mode));
+  const modes = (scene.distortionModes ?? []).every((mode) => mode < theirDistortion);
   if (
     !scene.module ||
-    (theirCore && (sameChain || !chained) && (sameOptions || !voiced) && macros && lfos && stage && warps)
+    (theirCore &&
+      (sameChain || !chained) &&
+      (sameOptions || !voiced) &&
+      macros &&
+      lfos &&
+      stage &&
+      warps &&
+      modes)
   )
     return [await seeded(() => nodeRender(scene)), await seeded(() => nodeRender(scene, theirs))];
   const module = await ownScenes();

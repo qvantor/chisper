@@ -840,6 +840,15 @@ export const SCENES = [
       { frames: RATE / 2, amplitude: 0.6 }
     )
   ),
+  // the tube (`distortionModes`: a reference without the mode has no such scene, the null test)
+  {
+    ...chainScene(
+      'distortion, tube at 9 dB, tone 6 kHz',
+      chainState(['distortion'], { distortion: { params: { mode: 2, drive: 9, tone: 6000, level: -2 } } }),
+      { frames: RATE / 2, amplitude: 0.6 }
+    ),
+    distortionModes: [2],
+  },
   // one band deep under its threshold, then three bands pressed down and lifted: notes and silences (the gains
   // move, the core goes idle and wakes)
   ...[
