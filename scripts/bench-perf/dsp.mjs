@@ -1358,7 +1358,7 @@ const createCases = (dsp) => {
       null
     ),
     ...withTs(
-      { 'distortion soft': [0], 'distortion hard': [1] },
+      { 'distortion soft': [0], 'distortion hard': [1], 'distortion tube': [2] },
       dsp.wasm.distortion &&
         ((mode) =>
           effect(

@@ -126,6 +126,7 @@ impl QuadBiquad {
 }
 
 /// createDcBlocker of both channels
+#[derive(Clone)]
 pub struct StereoDcBlocker {
     r: f64,
     x1: F64x2,
@@ -139,6 +140,14 @@ impl StereoDcBlocker {
             x1: F64x2::default(),
             y1: F64x2::default(),
         }
+    }
+
+    /// one sample of both channels
+    #[inline(always)]
+    pub fn process(&mut self, input: F64x2) -> F64x2 {
+        self.y1 = input.sub(self.x1).add(F64x2::splat(self.r).mul(self.y1));
+        self.x1 = input;
+        self.y1
     }
 
     /// data[0..frames) in place
@@ -235,6 +244,14 @@ fn clip_mean(a: F32x4, b: F32x4) -> F32x4 {
         .or_else(d.equal(F32x4::default()), mean)
 }
 
+/// The curve of the tube of four points: x / (floor + knee × |x|), odd, a line of the slope 1 / floor at 0 that
+/// levels off towards ±1 / knee (a knee of 0: the line). As measured (dsp/measurements/distortion-modes.json): the
+/// floor and the knee are lines of the drive
+#[inline(always)]
+pub fn tube4(x: F32x4, floor: F32x4, knee: F32x4) -> F32x4 {
+    x / (floor + knee * x.abs())
+}
+
 impl Chain {
     pub fn new(hard: bool) -> Chain {
         Chain {
@@ -277,7 +294,8 @@ impl Chain {
     }
 
     /// The points at 4× of the block with the curve and the gain of their sample on them: tanh, or the mean of
-    /// the clip (a `hard` chain). `gains` holds frames + 3 values. The even points are a FIR of the points at 2×
+    /// the clip (a `hard` chain). `gains` holds the gain of each sample twice, one a point of a plane (2 × frames + 4
+    /// values). The even points are a FIR of the points at 2×
     /// (the halfband: 4 taps), the odd ones those points themselves, 1 before
     pub fn shape(&mut self, gains: &[f32], frames: usize) {
         let [c0, c1] = HALF_UP_TAPS.map(F32x4::splat);
@@ -289,8 +307,7 @@ impl Chain {
                 let at = |k: usize| F32x4::load(&points[2 * BEFORE + j - k..]);
                 let e = (at(0) + at(3)) * c0 + (at(1) + at(2)) * c1;
                 let o = at(1);
-                let (g0, g1) = (gains[j / 2], gains[j / 2 + 1]);
-                let gain = F32x4::new(g0, g0, g1, g1);
+                let gain = F32x4::load(&gains[j..]);
                 let (e, o) = if self.hard {
                     // (in time: the odd point before, the even one, the odd one)
                     (clip_mean(e, at(2)), clip_mean(o, e))
@@ -299,6 +316,27 @@ impl Chain {
                 };
                 (e * gain).store(&mut even[j..]);
                 (o * gain).store(&mut odd[j..]);
+                j += 4;
+            }
+        }
+    }
+
+    /// The points at 4× of the block through the curve of the tube, x / (floor + knee × |x|), with the gain of
+    /// their sample on them: one division a point, no state. `gains`, `floors` and `knees` hold frames + 3 values,
+    /// a floor over 0. The points are those of shape() (a chain that is not `hard`)
+    pub fn shape_tube(&mut self, gains: &[f32], floors: &[f32], knees: &[f32], frames: usize) {
+        let [c0, c1] = HALF_UP_TAPS.map(F32x4::splat);
+        for (points, [even, odd]) in self.points.iter().zip(self.shaped.iter_mut()) {
+            let (even, odd) = (&mut even[SHAPED_BEFORE..], &mut odd[SHAPED_BEFORE..]);
+            let mut j = 0;
+            while j < 2 * frames {
+                let at = |k: usize| F32x4::load(&points[2 * BEFORE + j - k..]);
+                let e = (at(0) + at(3)) * c0 + (at(1) + at(2)) * c1;
+                let o = at(1);
+                let pair = |values: &[f32]| F32x4::load(&values[j..]);
+                let (gain, floor, knee) = (pair(gains), pair(floors), pair(knees));
+                (tube4(e, floor, knee) * gain).store(&mut even[j..]);
+                (tube4(o, floor, knee) * gain).store(&mut odd[j..]);
                 j += 4;
             }
         }
@@ -316,11 +354,25 @@ impl Chain {
     /// nyquist (the even stream at its centre alone, the odd one through its taps), the streams averaged. The
     /// block is then the one before
     pub fn down(&mut self, output: [&mut [f32]; 2], frames: usize, add: bool) {
+        self.halve(frames);
+        let streams = self.streams();
+        for (channel, output) in output.into_iter().enumerate() {
+            for (s, out) in output[..frames].iter_mut().enumerate() {
+                let value = 0.5 * streams.center[channel][s];
+                *out = if add { *out + value } else { value };
+                *out += dot(&streams.window[channel][s..], &streams.taps);
+            }
+        }
+        self.keep(frames);
+    }
+
+    /// the halfband of down(): the points of the block to the streams at 2× (streams() reads them, keep() ends
+    /// the block)
+    pub fn halve(&mut self, frames: usize) {
         let [h0, h1, h2] = HALF_DOWN_TAPS.map(F32x4::splat);
         let half = F32x4::splat(0.5);
-        let taps = lanes_of(&DOWN.0[0]);
         let streams = self.center.iter_mut().zip(self.window.iter_mut());
-        for (([even, odd], (center, window)), output) in self.shaped.iter_mut().zip(streams).zip(output) {
+        for ([even, odd], (center, window)) in self.shaped.iter().zip(streams) {
             let mut j = 0;
             while j < 2 * frames {
                 let at = |k: usize| F32x4::load(&even[SHAPED_BEFORE + j - k..]);
@@ -333,16 +385,26 @@ impl Chain {
                 window[TAPS + s + 1] = u3;
                 j += 4;
             }
-            for (s, out) in output[..frames].iter_mut().enumerate() {
-                let value = 0.5 * center[s];
-                *out = if add { *out + value } else { value };
-                *out += dot(&window[s..], &taps);
-            }
-            for plane in [even, odd] {
-                plane.copy_within(2 * frames..2 * frames + SHAPED_BEFORE, 0);
-            }
-            center.copy_within(frames..frames + CENTER, 0);
-            window.copy_within(frames..frames + TAPS, 0);
+        }
+    }
+
+    /// the streams of the block after halve(): its samples at the input rate, one at a time
+    pub fn streams(&self) -> Streams<'_> {
+        Streams {
+            center: [&self.center[0], &self.center[1]],
+            window: [&self.window[0], &self.window[1]],
+            taps: lanes_of(&DOWN.0[0]),
+        }
+    }
+
+    /// the block is the one before (after halve() and the samples read)
+    pub fn keep(&mut self, frames: usize) {
+        for plane in self.shaped.iter_mut().flatten() {
+            plane.copy_within(2 * frames..2 * frames + SHAPED_BEFORE, 0);
+        }
+        for channel in 0..2 {
+            self.center[channel].copy_within(frames..frames + CENTER, 0);
+            self.window[channel].copy_within(frames..frames + TAPS, 0);
         }
     }
 
@@ -355,6 +417,21 @@ impl Chain {
             self.center[channel][..CENTER].fill(0.0);
             self.window[channel][..TAPS].fill(0.0);
         }
+    }
+}
+
+/// the streams at 2× of a block of a chain (Chain::streams)
+pub struct Streams<'a> {
+    center: [&'a [f32]; 2],
+    window: [&'a [f32]; 2],
+    taps: [F32x4; TAPS / 4],
+}
+
+impl Streams<'_> {
+    /// sample s of both channels at the input rate: what down() writes of a chain alone
+    #[inline(always)]
+    pub fn at(&self, s: usize) -> [f32; 2] {
+        [0, 1].map(|channel| 0.5 * self.center[channel][s] + dot(&self.window[channel][s..], &self.taps))
     }
 }
 
@@ -413,6 +490,104 @@ mod tests {
     }
 
     #[test]
+    fn the_curve_of_the_tube() {
+        let points = [-3.7f32, -1.0, -0.3, -1e-7, 0.0, 1e-7, 0.4, 1.0, 2.5];
+        for (floor, knee) in [(2.0f32, 0.0f32), (0.681, 0.8), (0.022, 1.2)] {
+            for &x in &points {
+                let y = tube4(F32x4::new(x, -x, x, 0.0), F32x4::splat(floor), F32x4::splat(knee)).lanes();
+                let exact = x as f64 / (floor as f64 + knee as f64 * (x as f64).abs());
+                assert!(
+                    (y[0] as f64 - exact).abs() <= jsmath::max(1e-6 * exact.abs(), 1e-30),
+                    "{x}: {}",
+                    y[0]
+                );
+                // odd, 0 at 0, under its ceiling
+                assert_eq!(y[0].to_bits(), (-y[1]).to_bits());
+                assert_eq!(y[0].to_bits(), y[2].to_bits());
+                assert_eq!(y[3], 0.0);
+                assert!(knee == 0.0 || y[0].abs() < 1.0 / knee);
+            }
+        }
+        // each lane its own floor and knee
+        let y = tube4(
+            F32x4::new(0.5, 0.5, -0.5, 2.0),
+            F32x4::new(2.0, 1.0, 1.0, 0.5),
+            F32x4::new(0.0, 1.0, 2.0, 0.25),
+        )
+        .lanes();
+        assert_eq!(y, [0.25, 0.5 / 1.5, -0.25, 2.0]);
+    }
+
+    #[test]
+    fn the_points_of_the_tube_are_those_of_the_soft_chain_through_its_curve() {
+        // a quiet sine through a floor of 2 and no knee is half of it, delayed by the latency of the chain
+        let frames = 256;
+        let mut chain = Chain::new(false);
+        chain.grow(frames);
+        let wave = |i: usize| 0.5 * jsmath::sin(2.0 * PI * 1000.0 * i as f64 / 48000.0);
+        let input: Vec<f32> = (0..INPUT_CARRY + 2 * frames).map(|i| wave(i) as f32).collect();
+        let gains = vec![1.0f32; 2 * frames + 4];
+        let floors = vec![2.0f32; 2 * frames + 4];
+        let knees = vec![0.0f32; 2 * frames + 4];
+        let (mut left, mut right) = (vec![0.0f32; frames], vec![0.0f32; frames]);
+        for block in 0..2 {
+            let window = &input[block * frames..];
+            chain.up([window, window], frames);
+            chain.shape_tube(&gains, &floors, &knees, frames);
+            chain.down([&mut left, &mut right], frames, false);
+        }
+        for s in 0..frames {
+            let dry = 0.5 * wave(INPUT_CARRY + frames + s - CHAIN_LATENCY);
+            // (the chain itself is within 0.3 % of its input there)
+            assert!((left[s] as f64 - dry).abs() < 1e-3, "{s}: {} {dry}", left[s]);
+            assert_eq!(left[s].to_bits(), right[s].to_bits());
+        }
+    }
+
+    #[test]
+    fn the_samples_of_the_streams_are_those_of_down() {
+        // a chain read a sample at a time (halve, Streams::at, keep) against down(), blocks of other lengths
+        let lengths = [128, 64, 37, 128, 5, 256];
+        let total: usize = lengths.iter().sum();
+        let mut x = 0.3;
+        let input: Vec<f32> = (0..INPUT_CARRY + total + 1)
+            .map(|i| {
+                x = jsmath::sin(x * 3.7 + i as f64);
+                (1.5 * x) as f32
+            })
+            .collect();
+        let gains: Vec<f32> = (0..2 * 256 + 4).map(|i| 0.5 + (i / 2) as f32 / 300.0).collect();
+        for hard in [false, true] {
+            let (mut whole, mut sampled) = (Chain::new(hard), Chain::new(hard));
+            whole.grow(256);
+            sampled.grow(256);
+            let mut at = 0;
+            for frames in lengths {
+                let (left, right) = (&input[at..], &input[at + 1..]);
+                let (mut out_l, mut out_r) = (vec![0.0f32; frames], vec![0.0f32; frames]);
+                whole.up([left, right], frames);
+                whole.shape(&gains, frames);
+                whole.down([&mut out_l, &mut out_r], frames, false);
+                sampled.up([left, right], frames);
+                sampled.shape(&gains, frames);
+                sampled.halve(frames);
+                let streams = sampled.streams();
+                for s in 0..frames {
+                    let [l, r] = streams.at(s);
+                    assert_eq!(
+                        [l.to_bits(), r.to_bits()],
+                        [out_l[s].to_bits(), out_r[s].to_bits()],
+                        "{hard} {frames} {s}"
+                    );
+                }
+                sampled.keep(frames);
+                assert!(out_l.iter().any(|x| x.abs() > 0.01));
+                at += frames;
+            }
+        }
+    }
+
+    #[test]
     fn a_chain_passes_a_sound_under_the_ceiling_delayed_by_its_latency() {
         for hard in [false, true] {
             let frames = 256;
@@ -421,7 +596,7 @@ mod tests {
             // a quiet sine of 1 kHz at 48 kHz: tanh and the clip are the sound itself there
             let wave = |i: usize| 1e-3 * jsmath::sin(2.0 * PI * 1000.0 * i as f64 / 48000.0);
             let input: Vec<f32> = (0..INPUT_CARRY + 2 * frames).map(|i| wave(i) as f32).collect();
-            let gains = vec![1.0f32; frames + 3];
+            let gains = vec![1.0f32; 2 * frames + 4];
             let (mut left, mut right) = (vec![0.0f32; frames], vec![0.0f32; frames]);
             for block in 0..2 {
                 let window = &input[block * frames..];

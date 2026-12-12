@@ -24,9 +24,13 @@ export const DISTORTION_LATENCY = 32;
 // highs by half a sample, the mix would dull them)
 export const TONE_OPEN = 20000;
 
+// the top of the drive, dB (FX_PARAMS.distortion.drive.max, not imported either)
+export const MAX_DRIVE = 12;
+
 // Hz of the dc blocker, the last stage
 export const DC_CUTOFF = 5;
 
 // the peak of the reference sine of the makeup gains (a note at the fx input): its RMS is kept at every drive while
-// it is not clipped, then the gain levels off (-9 dB, -7.1 dB soft and -8 dB hard at the top of the drive)
+// it is not clipped, then the gain levels off (-9 dB, -7.1 dB soft and -8 dB hard at the top of the drive; the tube
+// has none: its level is the one of its curve)
 export const REFERENCE_PEAK = 0.5;
