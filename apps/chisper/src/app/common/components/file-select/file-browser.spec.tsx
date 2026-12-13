@@ -15,7 +15,7 @@ const options: FileOption[] = [
   { value: 'Basics', label: 'Basics', children: [{ value: 'Basics/Sine.wav', label: 'Sine' }] },
 ];
 const packs: FileOption[] = [
-  { value: 'ESW', label: 'ESW', children: options },
+  { value: 'Lib', label: 'Lib', children: options },
   {
     value: 'Other',
     label: 'Other',
@@ -106,18 +106,18 @@ describe('FileBrowser', () => {
   });
 
   it('has a column of packs where there are several: a pack opens its first category', async () => {
-    const { container, onChoose } = setup(['ESW', 'Basics', 'Basics/Sine.wav'], { opts: packs });
-    expect(columns(container).map(names)).toEqual([['ESW4', 'Other1'], ['Analog3', 'Basics1'], ['Sine']]);
+    const { container, onChoose } = setup(['Lib', 'Basics', 'Basics/Sine.wav'], { opts: packs });
+    expect(columns(container).map(names)).toEqual([['Lib4', 'Other1'], ['Analog3', 'Basics1'], ['Sine']]);
     expect(columns(container).map((column) => column.classList.contains('folders'))).toEqual([
       true,
       true,
       false,
     ]);
-    expect(fileRow('ESW')).toHaveClass('current');
+    expect(fileRow('Lib')).toHaveClass('current');
     expect(fileRow('Basics')).toHaveClass('current');
 
     await userEvent.click(fileRow('Other'));
-    expect(columns(container).map(names)).toEqual([['ESW4', 'Other1'], ['Keys1'], ['Rhodes']]);
+    expect(columns(container).map(names)).toEqual([['Lib4', 'Other1'], ['Keys1'], ['Rhodes']]);
     await userEvent.click(fileRow('Rhodes'));
     expect(onChoose).toHaveBeenCalledWith(['Other', 'Keys', 'Other/Keys/Rhodes.wav']);
   });
@@ -251,9 +251,9 @@ describe('FileBrowser', () => {
 
 describe('browserWidth', () => {
   it('gives a column of folders to each level of them, the rest to the files', () => {
-    expect(browserWidth(options)).toBe(360);
-    expect(browserWidth(packs)).toBe(480);
-    expect(browserWidth(analog)).toBe(360);
-    expect(browserWidth([])).toBe(360);
+    expect(browserWidth(options)).toBe(380);
+    expect(browserWidth(packs)).toBe(520);
+    expect(browserWidth(analog)).toBe(380);
+    expect(browserWidth([])).toBe(380);
   });
 });

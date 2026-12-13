@@ -22,7 +22,8 @@ import {
 
 const { colors } = theme;
 
-const FOLDERS_WIDTH = 120;
+// a column of folders: as wide as the longest category of the tables with its count (Spectral & Texture)
+const FOLDERS_WIDTH = 140;
 const FILES_WIDTH = 240;
 
 // the width of the browser: a column of folders for each level of them, the files in the rest (as wide for a list of
@@ -51,7 +52,8 @@ const Column = styled.div`
   padding: 3px;
 
   &.folders {
-    flex: 0 0 ${FOLDERS_WIDTH}px;
+    /* within the width of a phone a share of the browser: the files keep their room, a long folder is cut */
+    flex: 0 0 min(${FOLDERS_WIDTH}px, 42%);
   }
 
   & + & {

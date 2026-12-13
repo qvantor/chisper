@@ -26,6 +26,8 @@
     "scripts/noises/process.mjs",
     "scripts/noises/add.mjs",
     "scripts/noises/upload.mjs",
+    "scripts/wavetables/add.mjs",
+    "scripts/wavetables/upload.mjs",
     "scripts/**/*.test.mjs",
     "{apps/*,libs/*,netlify}/jest.config.ts",
     "{apps,libs,netlify}/**/*.spec.{ts,tsx}",

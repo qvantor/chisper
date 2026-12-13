@@ -3,11 +3,7 @@
 // at and the analysis of a render
 import FFT from 'fft.js';
 
-export const TABLES = [
-  'ESW Core Tables/Basics/ESW Basics - Saw Collection.wav',
-  'ESW Core Tables/Digital/ESW Digital - Air Lazer.wav',
-  'ESW Core Tables/Vocal/ESW Vocal - Ahhh 01.wav',
-];
+export const TABLES = ['Basic/Saw Variations.wav', 'Digital/Sky Beam.wav', 'Vocal/Open Ah 1.wav'];
 export const PITCHES = [55, 220, 1046, 3520, 7040];
 // samples of a spectrum (the last ones of a render)
 export const SIZE = 65536;

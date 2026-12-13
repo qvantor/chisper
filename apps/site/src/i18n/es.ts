@@ -147,7 +147,7 @@ export const es: Messages = {
   },
   figures: {
     wavetables:
-      'Los dos osciladores de Chisper: el Osc 1 en el frame 33 de la wavetable Spectral Gyro, el Osc 2 una octava abajo en el frame 17 de Growl Outer Space, cada uno con Gain, Pan, Wave, Warp, Detune y Blend',
+      'Los dos osciladores de Chisper: el Osc 1 en el frame 33 de la wavetable Gyroscope, el Osc 2 una octava abajo en el frame 17 de Orbit, cada uno con Gain, Pan, Wave, Warp, Detune y Blend',
     unison:
       'Detune pulsado en el Osc 1: las 8 voces de su unísono sobre una onda de sierra, las centrales en verde',
     filter:
