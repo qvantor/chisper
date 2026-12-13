@@ -26,11 +26,8 @@ import {
   TIME_DIVISIONS,
 } from './tempo';
 
-export const DEFAULT_WAVETABLE_PATH = [
-  'ESW Core Tables',
-  'Basics',
-  'ESW Core Tables/Basics/Basic Shapes.wav',
-];
+// the table of a fresh oscillator: its category (a folder of the bucket) and its key, two levels as a noise has
+export const DEFAULT_WAVETABLE_PATH = ['Basic', 'Basic/Basic Shapes.wav'];
 
 // the types of the filter of a voice, an index of the core (only appended): the responses of a BiquadFilterNode,
 // then those of the Audio Unit of the renders (dsp/measurements/filter-types.json): its Normal ones (MG Low 6–24 as

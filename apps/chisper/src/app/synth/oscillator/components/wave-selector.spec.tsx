@@ -15,21 +15,21 @@ jest.mock('../hooks/use-wavetables', () => ({
 }));
 
 const files: FileOption[] = [
-  { value: 'ESW/Analog/Saw.wav', label: 'Saw', note: '2.1 MB' },
-  { value: 'ESW/Analog/Square.wav', label: 'Square', note: '2.1 MB' },
+  { value: 'Lib/Analog/Saw.wav', label: 'Saw', note: '2.1 MB' },
+  { value: 'Lib/Analog/Square.wav', label: 'Square', note: '2.1 MB' },
 ];
 
 const categories: FileOption[] = [
   { value: 'Analog', label: 'Analog', children: files },
-  { value: 'Basics', label: 'Basics', children: [{ value: 'ESW/Basics/Sine.wav', label: 'Sine' }] },
+  { value: 'Basics', label: 'Basics', children: [{ value: 'Lib/Basics/Sine.wav', label: 'Sine' }] },
 ];
 
-const wavetables: FileOption[] = [{ value: 'ESW', label: 'ESW', children: categories }];
+const wavetables: FileOption[] = [{ value: 'Lib', label: 'Lib', children: categories }];
 
 // the tables load at once: the first one before the render, the ones switched to inside the click
 // (user-event has its own @testing-library/dom, without the act of @testing-library/react)
 const setup = async (
-  initialWavePath = ['ESW', 'Analog', 'ESW/Analog/Square.wav'],
+  initialWavePath = ['Lib', 'Analog', 'Lib/Analog/Square.wav'],
   options = wavetables,
   status = 'success'
 ) => {
@@ -89,7 +89,7 @@ describe('WaveSelector', () => {
     await click(nameKey());
     await click(row('Basics'));
     await click(row('Sine'));
-    expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+    expect(path()).toEqual(['Lib', 'Basics', 'Lib/Basics/Sine.wav']);
     expect(nameKey()).toHaveTextContent(/^Sine$/);
   });
 
@@ -101,27 +101,27 @@ describe('WaveSelector', () => {
   });
 
   it('next switches to the next wavetable, also in the next folder', async () => {
-    const { click, path, model } = await setup(['ESW', 'Analog', 'ESW/Analog/Saw.wav']);
+    const { click, path, model } = await setup(['Lib', 'Analog', 'Lib/Analog/Saw.wav']);
     await click(next());
-    expect(path()).toEqual(['ESW', 'Analog', 'ESW/Analog/Square.wav']);
+    expect(path()).toEqual(['Lib', 'Analog', 'Lib/Analog/Square.wav']);
     expect(screen.getByText('Square')).toBeInTheDocument();
     await click(next());
-    expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+    expect(path()).toEqual(['Lib', 'Basics', 'Lib/Basics/Sine.wav']);
     expect(screen.getByText('Sine')).toBeInTheDocument();
     expect(model.$waveTableLoading.value).toBe(false);
   });
 
   it('previous from the first wavetable goes to the last one', async () => {
-    const { click, path } = await setup(['ESW', 'Analog', 'ESW/Analog/Saw.wav']);
+    const { click, path } = await setup(['Lib', 'Analog', 'Lib/Analog/Saw.wav']);
     await click(previous());
-    expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+    expect(path()).toEqual(['Lib', 'Basics', 'Lib/Basics/Sine.wav']);
     expect(screen.getByText('Sine')).toBeInTheDocument();
   });
 
   it('next from a path without the pack goes to the next wavetable', async () => {
-    const { click, path } = await setup(['Analog', 'ESW/Analog/Saw.wav']);
+    const { click, path } = await setup(['Analog', 'Lib/Analog/Saw.wav']);
     await click(next());
-    expect(path()).toEqual(['ESW', 'Analog', 'ESW/Analog/Square.wav']);
+    expect(path()).toEqual(['Lib', 'Analog', 'Lib/Analog/Square.wav']);
   });
 
   it('with several packs the pack is a column', async () => {
@@ -129,15 +129,15 @@ describe('WaveSelector', () => {
       ...wavetables,
       { value: 'Other', label: 'Other', children: [{ value: 'Other/Pulse.wav', label: 'Pulse' }] },
     ];
-    const { click, path } = await setup(['ESW', 'Basics', 'ESW/Basics/Sine.wav'], options);
+    const { click, path } = await setup(['Lib', 'Basics', 'Lib/Basics/Sine.wav'], options);
     await click(nameKey());
-    expect(columns()).toEqual([['ESW', 'Other'], ['Analog', 'Basics'], ['Sine']]);
+    expect(columns()).toEqual([['Lib', 'Other'], ['Analog', 'Basics'], ['Sine']]);
     expect(row('Sine')).toHaveAttribute('aria-current', 'true');
     await click(row('Other'));
     await click(row('Pulse'));
     expect(path()).toEqual(['Other', 'Other/Pulse.wav']);
     await click(previous());
-    expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+    expect(path()).toEqual(['Lib', 'Basics', 'Lib/Basics/Sine.wav']);
   });
 
   it('asks before another table replaces a drawn one: Cancel keeps it, Replace takes the other', async () => {
@@ -150,7 +150,7 @@ describe('WaveSelector', () => {
     await click(next());
     const dialog = screen.getByRole('dialog', { name: 'Replace the drawn table of Osc 1?' });
     await click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(path()).toEqual(['ESW', 'Analog', 'ESW/Analog/Square.wav']);
+    expect(path()).toEqual(['Lib', 'Analog', 'Lib/Analog/Square.wav']);
     expect(model.$edited.value).toBe(true);
 
     await click(next());
@@ -159,7 +159,7 @@ describe('WaveSelector', () => {
         name: 'Replace',
       })
     );
-    expect(path()).toEqual(['ESW', 'Basics', 'ESW/Basics/Sine.wav']);
+    expect(path()).toEqual(['Lib', 'Basics', 'Lib/Basics/Sine.wav']);
     await waitFor(() => expect(model.$edited.value).toBe(false));
   });
 });

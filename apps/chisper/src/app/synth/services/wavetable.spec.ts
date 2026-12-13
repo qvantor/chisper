@@ -40,7 +40,7 @@ describe('loadWavetable', () => {
 
     const wavetable = await loadWavetable('Basics/Saw & Square #1.wav');
 
-    expect(urls()).toEqual(['https://wavetables.chisper.qvantor.org/Basics/Saw%20%26%20Square%20%231.wav']);
+    expect(urls()).toEqual(['https://tables.chisper.qvantor.org/Basics/Saw%20%26%20Square%20%231.wav']);
     // (its mark: a morph)
     expect(wavetable).toEqual({ frames: waves, morph: true });
   });
@@ -76,10 +76,10 @@ describe('loadWavetable', () => {
     respondOk();
     await loadWavetable('Basics/Sine.wav');
     expect(urls()).toEqual([
-      'https://wavetables.chisper.qvantor.org/Basics/Saw%20%26%20Square.wav',
+      'https://tables.chisper.qvantor.org/Basics/Saw%20%26%20Square.wav',
       '/files/wavetables/Basics/Saw%20%26%20Square.wav',
       '/files/wavetables/Basics/Sine.wav',
-      'https://wavetables.chisper.qvantor.org/Basics/Sine.wav',
+      'https://tables.chisper.qvantor.org/Basics/Sine.wav',
     ]);
   });
 
@@ -118,7 +118,7 @@ describe('loadWavetable', () => {
 
 describe('wavetableId', () => {
   it('is the last element of the path', () => {
-    expect(wavetableId(['ESW', 'Basics', 'ESW/Basics/Saw.wav'])).toBe('ESW/Basics/Saw.wav');
+    expect(wavetableId(['Lib', 'Basics', 'Lib/Basics/Saw.wav'])).toBe('Lib/Basics/Saw.wav');
     expect(wavetableId(['folder', 1])).toBe('1');
     expect(wavetableId([])).toBe('');
   });

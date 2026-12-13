@@ -1,13 +1,13 @@
-import { ListObjectsCommand } from '@aws-sdk/client-s3';
-import { client, listResponse, serverError } from '../utils';
-import { listToTree } from '../utils/tree';
+import { listResponse, serverError } from '../utils';
+import { bucketTree } from '../utils/bucket-tree';
 
-// the wavetables of the bucket as a folder tree, cached by the CDN (listResponse); at /.netlify/functions/<name> (no
-// path of its own)
+// the wavetables of the bucket R2_BUCKET as a tree of their folders, a leaf its key and size; in the order of its
+// order.json (the categories in an order of their own, Basic first), those it hasn't after them by key. Cached by
+// the CDN (listResponse); a failure of the list or of order.json isn't cached (serverError). At
+// /.netlify/functions/<name> (no path of its own)
 export default async () => {
   try {
-    const result = await client.send(new ListObjectsCommand({ Bucket: process.env.R2_BUCKET }));
-    return listResponse(listToTree(result.Contents ?? []));
+    return listResponse(await bucketTree(process.env.R2_BUCKET));
   } catch (error) {
     return serverError(error);
   }

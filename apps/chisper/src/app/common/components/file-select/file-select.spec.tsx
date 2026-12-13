@@ -142,7 +142,7 @@ describe('FileSelect', () => {
       expect(nameKey()).toHaveAttribute('aria-expanded', 'true');
       expect(nameKey()).toHaveClass('open');
       const content = screen.getByText('Wavetable').parentElement?.parentElement as HTMLElement;
-      expect(content.style.width).toBe('360px');
+      expect(content.style.width).toBe('380px');
       expect(content.closest('.ant-popover')).toHaveClass('ant-popover-placement-bottomLeft');
       expect(fileRow('B1')).toHaveAttribute('aria-current', 'true');
     });

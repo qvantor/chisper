@@ -34,7 +34,7 @@
 # the way: the browser talks only to Netlify, which fetches them): the fallback of `bucketLoader` of the app
 [[redirects]]
   from = "/files/wavetables/*"
-  to = "https://wavetables.chisper.qvantor.org/:splat"
+  to = "https://tables.chisper.qvantor.org/:splat"
   status = 200
 
 [[redirects]]

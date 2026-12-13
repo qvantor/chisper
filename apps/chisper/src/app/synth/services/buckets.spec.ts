@@ -2,8 +2,8 @@ import { bucketUrl, NOISES_ORIGIN, NOISES_PROXY, WAVETABLES_ORIGIN, WAVETABLES_P
 
 describe('bucketUrl', () => {
   it('is the key as the path on the domain of the bucket, each part of it encoded', () => {
-    expect(bucketUrl(WAVETABLES_ORIGIN, 'ESW Core Tables/Basics/Basic Shapes.wav')).toBe(
-      'https://wavetables.chisper.qvantor.org/ESW%20Core%20Tables/Basics/Basic%20Shapes.wav'
+    expect(bucketUrl(WAVETABLES_ORIGIN, 'Basic/Basic Shapes.wav')).toBe(
+      'https://tables.chisper.qvantor.org/Basic/Basic%20Shapes.wav'
     );
     expect(bucketUrl(NOISES_ORIGIN, 'Analog/White.wav')).toBe(
       'https://noises.chisper.qvantor.org/Analog/White.wav'
@@ -11,8 +11,8 @@ describe('bucketUrl', () => {
   });
 
   it('is the key as the path under the rewrites of the site', () => {
-    expect(bucketUrl(WAVETABLES_PROXY, 'ESW Core Tables/Basics/Basic Shapes.wav')).toBe(
-      '/files/wavetables/ESW%20Core%20Tables/Basics/Basic%20Shapes.wav'
+    expect(bucketUrl(WAVETABLES_PROXY, 'Basic/Basic Shapes.wav')).toBe(
+      '/files/wavetables/Basic/Basic%20Shapes.wav'
     );
     expect(bucketUrl(NOISES_PROXY, 'Analog/White.wav')).toBe('/files/noises/Analog/White.wav');
   });

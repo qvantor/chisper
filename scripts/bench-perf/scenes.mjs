@@ -10,10 +10,10 @@ import { MODEL_FILTER_TYPES } from '../../libs/math/src/filter/model.ts';
 
 // the tables the cases play (their keys in the bucket, 256 frames each)
 export const TABLES = {
-  saw303: 'ESW Core Tables/Analog/ESW Analog - 303 Saw.wav',
-  pwm: 'ESW Core Tables/Basics/ESW Basics - PWM Saw 01.wav',
+  saw303: 'Analog/Saw Acid Box.wav',
+  pwm: 'Basic/Saw Width Sweep.wav',
   // the default of the app: an oscillator that is off still loads it
-  saws: 'ESW Core Tables/Basics/ESW Basics - Saw Collection.wav',
+  saws: 'Basic/Saw Variations.wav',
 };
 
 // the path of a table in the list of the app: its folders, then its key

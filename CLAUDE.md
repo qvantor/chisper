@@ -100,6 +100,13 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   of the delay out of `delay.json`.
 - `node scripts/noises/process.mjs` / `add.mjs` — noise samples from `assets/noises/manifest.json` into
   `tmp/noises/`. `upload.mjs` writes to the production bucket: dry run unless `--apply`, only when the user asks.
+- `node scripts/wavetables/add.mjs <file> --category=<slug> --name=<Name>` — a new table of the library: checked,
+  normalized (its peak at 0 dBFS, one gain a table; `normalize.mjs [--apply]`: the tables of `tmp/wavetables/` in
+  place, never Basic Shapes, `AS_IS`), tagged into `tmp/wavetables/`, named in `assets/wavetables/manifest.json`
+  (README in its folder: the rules of the names). `upload.mjs` puts the tables there and the `order.json` of the manifest into the bucket of the site: dry
+  run unless `--apply`, only when the user asks.
+- `node scripts/presets/retable.mjs --map=<file> [--apply]` — the presets of the database moved onto renamed tables
+  (a map of old keys to new ones, never a file of the repository), then rehashed; a dry run unless `--apply`.
 
 Env vars: `.env.example` (R2 buckets of tables and noises, `DATABASE_URL`, Turnstile, score thresholds, the
 analytics: `NX_PUBLIC_ANALYTICS_KEY`, `NX_PUBLIC_RELEASE`: in production the version of the tag of the commit, else
@@ -958,7 +965,14 @@ an oscillator) are read, never written.
 
 - Wavetable files: mono 32-bit float WAV, 2048-sample frames, ≤256 frames, optional `clm ` chunk (a morph mark).
   Read by `synth/services/wav.ts` from the bytes, never with `decodeAudioData` (it resamples).
-- Lists come from Netlify functions (`get-wavetables-list.mts`, `get-noises-list.mts`) over R2, kept a day by the CDN
+- The library of the tables: `assets/wavetables/manifest.json` (its categories in their order, a slug never changes
+  and the list only grows; the tables of each by name), the files in the bucket `wavetables`
+  (`tables.chisper.qvantor.org`) as `<category label>/<name>.wav`, each with the tags of an exported clip before its
+  data (`scripts/wavetables/tags.mjs`). The path of a table in a preset is its category and its key,
+  `['Basic', 'Basic/Basic Shapes.wav']` (`DEFAULT_WAVETABLE_PATH`), two levels as a noise has: a renamed table or
+  label is a migration of the presets (`scripts/presets/retable.mjs`).
+- Lists come from Netlify functions (`get-wavetables-list.mts`, `get-noises-list.mts`) over R2, in the order of the
+  `order.json` of the bucket (`utils/bucket-tree.ts`; none: by key), kept a day by the CDN
   (`listResponse`; a deploy clears them: the free plan has 125k invocations a month); files are fetched
   from the public bucket domains (`synth/services/buckets.ts`), or through the site where a domain fails or stalls
   (`/files/*` rewrites of `netlify.toml`; `bucketLoader` of `synth/services/fetch.ts`). A load no model waits for

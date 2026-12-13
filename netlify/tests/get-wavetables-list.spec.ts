@@ -1,4 +1,4 @@
-import { ListObjectsCommand } from '@aws-sdk/client-s3';
+import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { client } from '../utils';
 import { BROWSER_REVALIDATE, LIST_CDN_CACHE } from '../utils/cdn-cache';
 import handler from '../functions/get-wavetables-list.mjs';
@@ -17,8 +17,26 @@ const answer = async () => {
   return { status, headers, tree: body };
 };
 
-const list = (keys: string[]) => {
-  send.mockResolvedValue({ Contents: keys.map((Key) => ({ Key, Size: 1 })) });
+const page = (keys: string[], next?: string) => ({
+  Contents: keys.map((Key) => ({ Key, Size: 1, ETag: '"x"', LastModified: new Date(0) })),
+  IsTruncated: next !== undefined,
+  NextContinuationToken: next,
+});
+const noOrder = () => Promise.reject(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' }));
+
+// the bucket: its pages of the list in turn, order.json the keys of `order` (none: not there)
+const bucket = (pages: object[], order?: string[]) =>
+  send.mockImplementation((command) => {
+    if (command instanceof GetObjectCommand)
+      return order
+        ? Promise.resolve({ Body: { transformToString: async () => JSON.stringify(order) } })
+        : noOrder();
+    return Promise.resolve(pages.shift());
+  });
+const listCalls = () => send.mock.calls.map(([c]) => c).filter((c) => c instanceof ListObjectsV2Command);
+
+const list = (keys: string[], order?: string[]) => {
+  bucket([page(keys)], order);
   return answer();
 };
 
@@ -33,9 +51,11 @@ afterAll(() => {
 
 it('lists the bucket', async () => {
   const response = await list([]);
-  const [command] = send.mock.calls[0];
-  expect(command).toBeInstanceOf(ListObjectsCommand);
-  expect(command.input).toEqual({ Bucket: 'tables' });
+  expect(listCalls()[0].input).toEqual({ Bucket: 'tables', ContinuationToken: undefined });
+  expect(send.mock.calls.find(([c]) => c instanceof GetObjectCommand)[0].input).toEqual({
+    Bucket: 'tables',
+    Key: 'order.json',
+  });
   expect(response.status).toBe(200);
   expect(Object.fromEntries(response.headers)).toEqual({
     'access-control-allow-origin': '*',
@@ -71,6 +91,44 @@ it('builds a folder tree from the keys', async () => {
       ],
     },
     { name: 'C', children: [{ Key: 'C/four.wav', Size: 1 }] },
+  ]);
+});
+
+it('reads every page of the list, a leaf its key and size alone', async () => {
+  bucket([page(['A/one.wav'], 'next'), page(['A/two.wav'])]);
+  const { tree } = await answer();
+  expect(listCalls()[1].input.ContinuationToken).toBe('next');
+  expect(tree).toEqual([
+    {
+      name: 'A',
+      children: [
+        { Key: 'A/one.wav', Size: 1 },
+        { Key: 'A/two.wav', Size: 1 },
+      ],
+    },
+  ]);
+});
+
+it('takes no folder of the dashboard (a key that ends with /) for a table', async () => {
+  const { tree } = await list(['A/', 'A/one.wav']);
+  expect(tree).toEqual([{ name: 'A', children: [{ Key: 'A/one.wav', Size: 1 }] }]);
+});
+
+it('orders the categories and their tables by order.json, those it lacks after them by key; it is no table', async () => {
+  const { tree } = await list(
+    ['Analog/Saw.wav', 'Basic/Sine.wav', 'Basic/Square.wav', 'FM/Bell.wav', 'New/One.wav', 'order.json'],
+    ['Basic/Sine.wav', 'Basic/Square.wav', 'Analog/Saw.wav', 'FM/Bell.wav']
+  );
+  expect(
+    (tree as { name: string; children: { Key: string }[] }[]).map((c) => [
+      c.name,
+      c.children.map((t) => t.Key),
+    ])
+  ).toEqual([
+    ['Basic', ['Basic/Sine.wav', 'Basic/Square.wav']],
+    ['Analog', ['Analog/Saw.wav']],
+    ['FM', ['FM/Bell.wav']],
+    ['New', ['New/One.wav']],
   ]);
 });
 

@@ -33,7 +33,7 @@ const browsers = (args.browsers ?? 'chromium,webkit,firefox').split(',');
 const [heavy] = CPU_CASES;
 // the tables switched under the notes: osc 2 to another table of 256 frames (no buffer of the pool of the store
 // holds it yet: it is allocated on the audio thread, in chunks), then osc 1 to the 11 frames of the saws
-const AIR = 'ESW Core Tables/Digital/ESW Digital - Air Lazer.wav';
+const AIR = 'Digital/Sky Beam.wav';
 const keys = [...Object.values(TABLES), AIR];
 const tablePath = (key) => [...key.split('/').slice(0, -1), key];
 const withTables = (osc1, osc2) => ({
