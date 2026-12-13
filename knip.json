@@ -22,6 +22,7 @@
     "scripts/wasm-browsers/app.mjs",
     "scripts/renders/run.mjs",
     "scripts/delay-fit/fit.mjs",
+    "scripts/distortion-fit/fit.mjs",
     "scripts/noises/process.mjs",
     "scripts/noises/add.mjs",
     "scripts/noises/upload.mjs",

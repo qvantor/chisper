@@ -88,6 +88,45 @@ const GOLDEN: [string, Scenario][] = [
     },
   ],
   [
+    'soft clip to the tube to the hard clip and back, the drive moving',
+    {
+      rate: RATE,
+      params: BASE,
+      blocks: quanta(0.4),
+      input: tone,
+      changes: {
+        [blockOf(0.05)]: [{ mode: 2 }],
+        [blockOf(0.1)]: [{ mode: 1, drive: 12 }],
+        // (the tube again while the hard clip fades in: its chain still flushes)
+        [blockOf(0.1) + 2]: [{ mode: 2 }],
+        [blockOf(0.2)]: [{ mode: 1 }],
+        [blockOf(0.25)]: [{ mode: 2, drive: 3 }],
+        [blockOf(0.3)]: [{ mode: 0 }],
+      },
+    },
+  ],
+  [
+    'the tube, its drive moved by an envelope every block, an asymmetric wave',
+    {
+      rate: RATE,
+      params: { ...BASE, mode: 2, tone: 7000 },
+      blocks: quanta(0.3),
+      input: pulse,
+      changes: Object.fromEntries(
+        quanta(0.3).map((_, block) => [block, [{ drive: 6 + 6 * Math.sin(block / 7) }]])
+      ),
+    },
+  ],
+  [
+    'the tube at 44.1 kHz, blocks of 333',
+    {
+      rate: 44100,
+      params: { ...BASE, mode: 2, drive: 11 },
+      blocks: Array<number>(30).fill(333),
+      input: tone,
+    },
+  ],
+  [
     'idle, sound, idle again',
     {
       rate: RATE,

@@ -71,8 +71,13 @@
 //   curvatures, under a bend, Transpose, Octave and Main Tuning (none move it but Transpose), and over time under a
 //   portamento of mono and poly (with Legato (Portamento Time) on and off, the curve of the glide, a glide
 //   interrupted), with the pitch of the render
+// - distortion-modes.json: the modes of the distortion of its effect rack on sines of ours (`--modes=tube`: Tube, the
+//   mode of a fresh one): the curve (the output over the input of a slow sine) by Drive, the harmonics with their
+//   phases and the DC of sines of 100 Hz, 1 kHz and 5 kHz by level and Drive, the level by Drive, the response of a
+//   quiet multisine, two tones, a quiet tone after a loud one (a memory would show there), the aliases of a high
+//   note hit hard
 // Its knobs are 0..1: the times are 32 s · v⁵, the sustain v² (-12 dB at 0.5), the voices 1 + 15v.
-// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo,lfo-env,note`
+// `--only=envelopes,unison,unison-modes,phases,frames,frame-fades,aliasing,spread,blend,noise,sub,osc-pan,compressor,chorus,delay,eq,reverb,reverb-presets,filter-types,filter-resonance,warp,fxfilter,fxfilter-routes,fxfilter-lfo,lfo-env,note,distortion-modes`
 // renders some of them
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1980,8 +1985,8 @@ const rackStand = (tag, rate = RACK_RATE, valid = () => true) => {
     }
     const name = `${tag}-${renders++}`;
     const state = join(work, `state-${name}.bin`);
-    const { slots = [], params = {}, ...rest } = more ?? {};
-    writeFileSync(state, editedState(init, [], { slots, noise: sample, fx: fx && [fx] }));
+    const { slots = [], params = {}, globals = null, ...rest } = more ?? {};
+    writeFileSync(state, editedState(init, [], { slots, noise: sample, fx: fx && [fx], globals }));
     const seconds = sample.frames / R + 0.3;
     const once = async (attempt) => {
       for (let again = 0; ; again++) {
@@ -5542,5 +5547,328 @@ if (runs('note')) {
     console.log('dsp/measurements: note', scenes.map(([key]) => key).join(' '));
   } finally {
     removeTables();
+  }
+}
+
+// --- distortion-modes ---
+// the modes of the distortion of the rack (FXDistortion, an item of type 0; its filter off, as a fresh one has it),
+// each all wet: `--modes=tube` renders some of them, the others of the file stay
+const DISTORTION_CODES = { tube: 'kTube' };
+if (runs('distortion-modes')) {
+  const R = RACK_RATE;
+  const chosen = process.argv
+    .find((arg) => arg.startsWith('--modes='))
+    ?.slice(8)
+    .split(',');
+  const file = join(out, 'distortion-modes.json');
+  const stand = rackStand('dist', R);
+  try {
+    const fxOf = (code, params = {}) => ({
+      module: 'FXDistortion',
+      type: 0,
+      params: { ...(code ? { kParamMode: code } : {}), ...params },
+    });
+    const wet = (code, drive) => fxOf(code, { kParamDrive: drive, kParamWet: 100 });
+    const n = (seconds) => Math.round(seconds * R);
+    const sineOf = (hz, amplitude, seconds, from = 0) =>
+      Array.from({ length: n(seconds) }, (_, i) => amplitude * Math.sin((2 * Math.PI * hz * (from + i)) / R));
+    const ON = n(0.05);
+    const DRIVES = [0, 10, 25, 50, 75, 100];
+    const GRID = Array.from({ length: 21 }, (_, i) => 5 * i);
+    // sines of 100 Hz, 1 kHz and 5 kHz, each level held 0.5 s (its phase goes on), read over 0.2 s from 0.25 s
+    const LEVELS = [-42, -36, -30, -24, -18, -12, -6, 0];
+    const LEVEL_KNOBS = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+    const WETS = [0, 25, 50, 75, 100];
+    const TONES = [100, 1000, 5000];
+    const HARMONICS = 15;
+    const SEGMENT = 0.5;
+    const WINDOW = n(0.2);
+    const ladders = TONES.map((hz) =>
+      stand.sampleOf(`ladder-${hz}`, [
+        LEVELS.flatMap((level, k) => sineOf(hz, 10 ** (level / 20), SEGMENT, k * n(SEGMENT))),
+      ])
+    );
+    const segment = (k) => ON + k * n(SEGMENT) + n(0.25);
+    // a slow sine at full scale: the curve, the output over the input sample by sample
+    const SLOW = 21;
+    const slow = stand.sampleOf('slow', [sineOf(SLOW, 1, 1)]);
+    const XS = Array.from({ length: 33 }, (_, k) => k / 32);
+    // 210 Hz (a period of 210 samples) at -60 dB, at a peak of 0.5 (the reference of our makeup gains) and of 1
+    const STEPS = [0.001, 0.5, 1];
+    const steps = stand.sampleOf('steps', [STEPS.flatMap((a, k) => sineOf(210, a, SEGMENT, k * n(SEGMENT)))]);
+    // a quiet multisine on 21 Hz (Schroeder phases, a peak of 0.003)
+    const TOP = 1000;
+    const RESPONSE = [1, 2, 5, 10, 24, 48, 100, 150, 238, 350, 476, 600, 714, 762, 800, 850, 900, 950, 1000];
+    const multisine = (() => {
+      const x = new Float64Array(n(1.5));
+      for (let h = 1; h <= TOP; h++) {
+        const w = (2 * Math.PI * h * SLOW) / R;
+        const phi = (Math.PI * h * (h - 1)) / TOP;
+        for (let i = 0; i < x.length; i++) x[i] += Math.cos(w * i + phi);
+      }
+      let peak = 0;
+      for (const v of x) peak = Math.max(peak, Math.abs(v));
+      return stand.sampleOf('multisine', [Array.from(x, (v) => (0.003 * v) / peak)]);
+    })();
+    // two tones, 1 kHz and 1.1 kHz at 0.5 each: what a curve makes between them
+    const PRODUCTS = [100, 200, 800, 900, 1000, 1100, 1200, 1300, 2900, 3000, 3100, 3200, 3300];
+    const twoTone = stand.sampleOf('two', [
+      sineOf(1000, 0.5, 1).map((v, i) => v + 0.5 * Math.sin((2 * Math.PI * 1100 * i) / R)),
+    ]);
+    // 1 kHz at full scale for 0.5 s, then at -40 dB: the gain of the quiet tone by the ms after the loud one
+    const AFTER = [1, 2, 5, 10, 20, 50, 100, 300, 800];
+    const burst = stand.sampleOf('burst', [[...sineOf(1000, 1, 0.5), ...sineOf(1000, 0.01, 1, n(0.5))]]);
+    // a high note hit hard: sines at full scale on bins of 8192 samples (those of distortion-dsp.spec.ts), the power
+    // off its harmonics over the power on them
+    const BINS = 8192;
+    const HIGH = [341, 1195];
+    const highs = HIGH.map((k0) => stand.sampleOf(`high-${k0}`, [sineOf((k0 * R) / BINS, 1, 1)]));
+    const aliasDb = (x, k0) => {
+      const fft = new FFT(BINS);
+      const bins = fft.createComplexArray();
+      fft.realTransform(
+        bins,
+        Array.from({ length: BINS }, (_, i) => x[ON + 2 * BINS + i])
+      );
+      let harmonics = 0;
+      let aliases = 0;
+      for (let k = 1; k < BINS / 2; k++) {
+        const power = bins[2 * k] ** 2 + bins[2 * k + 1] ** 2;
+        if (k % k0 === 0) harmonics += power;
+        else aliases += power;
+      }
+      return round(10 * Math.log10(aliases / harmonics), 1);
+    };
+    const left = async (sample, fx, more) => (await stand.play(sample, fx, more))[0];
+    const rms = (x, from, length) => {
+      let sum = 0;
+      for (let i = from; i < from + length; i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / length);
+    };
+    const differ = (a, b) => a.reduce((max, v, i) => Math.max(max, Math.abs(v - b[i])), 0);
+    // the output of the empty rack over the sample (the rack is before Main Vol): levels are of the sample
+    const dry = await left(steps, null);
+    const output = rms(dry, segment(2), 8820) * Math.SQRT2;
+    // the gains of the steps through an effect, dB
+    const stepGains = (y) => STEPS.map((_, k) => dB(rms(y, segment(k), 8820) / rms(dry, segment(k), 8820)));
+    // a signal read a lag of a part of a sample later
+    const delayed = (y, lag) => {
+      const whole = Math.floor(lag);
+      return (i) => y[i + whole] * (1 - (lag - whole)) + y[i + whole + 1] * (lag - whole);
+    };
+    // the samples an effect of the rack delays its input (the mode at no drive is a gain): where a period of the
+    // slow sine through it mirrors best around its peak
+    const lagOf = (y, x) => {
+      const at = ON + n(0.5);
+      let peak = at;
+      for (let i = at; i < at + 2100; i++) if (x[i] > x[peak]) peak = i;
+      let best = [Infinity, 0];
+      for (let lag = 0; lag < 16; lag += 0.01) {
+        const read = delayed(y, lag);
+        let sum = 0;
+        for (let j = 1; j < 500; j++) sum += (read(peak + j) - read(peak - j)) ** 2;
+        if (sum < best[0]) best = [sum, lag];
+      }
+      return round(best[1]);
+    };
+    const measure = async (code) => {
+      // a fresh one (no param written) against the mode written, and against the soft clip
+      const freshOne = await left(steps, fxOf(null));
+      const fresh = {
+        same: round(differ(freshOne, await left(steps, fxOf(code))) / output, 6),
+        softClip: round(differ(freshOne, await left(steps, fxOf('kSoftClip'))) / output, 6),
+      };
+      const harmonics = [];
+      for (const [t, hz] of TONES.entries()) {
+        const count = Math.min(HARMONICS, Math.floor(20000 / hz));
+        for (const drive of DRIVES) {
+          const y = await left(ladders[t], wet(code, drive));
+          LEVELS.forEach((level, k) => {
+            const from = segment(k);
+            const tones = Array.from({ length: count }, (_, h) => tone(y, hz * (h + 1), from, WINDOW, R));
+            let dc = 0;
+            for (let i = from; i < from + WINDOW; i++) dc += y[i] / WINDOW;
+            harmonics.push([
+              hz,
+              drive,
+              level,
+              round(dc / output, 6) + 0,
+              tones.map(({ amplitude }) => round(Math.max(-160, 20 * Math.log10(amplitude / output)))),
+              // the phase of harmonic h against h times that of the first (a delay cancels): 0 a sine with it,
+              // ±180 against it, ±90 a cosine (an even harmonic of a curve); null under -100 dB of the first
+              tones.map(({ amplitude, phase }, h) => {
+                if (h === 0 || amplitude < 1e-5 * tones[0].amplitude) return h === 0 ? 0 : null;
+                const turn = (((phase - (h + 1) * tones[0].phase + 180) % 360) + 360) % 360;
+                return round(turn - 180, 0);
+              }),
+            ]);
+          });
+        }
+      }
+      const slowDry = await left(slow, null);
+      const lag = lagOf(await left(slow, wet(code, 0)), slowDry);
+      const curves = [];
+      const level = [];
+      for (const drive of GRID) {
+        const y = await left(slow, wet(code, drive));
+        const at = ON + n(0.5);
+        const late = delayed(y, lag);
+        const rise = [];
+        for (let i = at; i < at + 2100; i++)
+          if (slowDry[i + 1] > slowDry[i - 1]) rise.push([slowDry[i] / output, late(i) / output]);
+        rise.sort((a, b) => a[0] - b[0]);
+        const read = (x) => {
+          let k = rise.findIndex(([value]) => value > x);
+          k = Math.min(Math.max(k, 1), rise.length - 1);
+          const [[x0, y0], [x1, y1]] = [rise[k - 1], rise[k]];
+          return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+        };
+        // (the two halves of the curve apart: [up, down], the output at x and at -x)
+        curves.push([drive, XS.map((x) => round(read(x), 5)), XS.map((x) => round(read(-x), 5))]);
+        const z = await left(steps, wet(code, drive));
+        level.push([drive, ...stepGains(z)]);
+      }
+      const from = ON + n(0.3);
+      const multiDry = await left(multisine, null);
+      const dryTones = RESPONSE.map((h) => tone(multiDry, SLOW * h, from, R, R).amplitude);
+      const burstDry = await left(burst, null);
+      const response = [];
+      const products = [];
+      const recovery = [];
+      for (const drive of DRIVES) {
+        const y = await left(multisine, wet(code, drive));
+        response.push([
+          drive,
+          RESPONSE.map((h, k) => dB(tone(y, SLOW * h, from, R, R).amplitude / dryTones[k])),
+        ]);
+        const z = await left(twoTone, wet(code, drive));
+        products.push([
+          drive,
+          PRODUCTS.map((hz) =>
+            round(Math.max(-160, 20 * Math.log10(tone(z, hz, from, n(0.5), R).amplitude / output)))
+          ),
+        ]);
+        const b = await left(burst, wet(code, drive));
+        recovery.push([
+          drive,
+          AFTER.map((ms) => {
+            const at = ON + n(0.5) + n(ms / 1000) + 16;
+            return round(
+              20 *
+                Math.log10(tone(b, 1000, at, 441, R).amplitude / tone(burstDry, 1000, at, 441, R).amplitude)
+            );
+          }),
+        ]);
+      }
+      // the knob of its level and its Wet at no drive (the mode a gain there), on the ladders at -18 dB: the gain
+      // (dB of the fundamental over the dry one) at 100 Hz and at 5 kHz (a dry signal not in time with the wet one
+      // would comb there)
+      const QUIET = LEVELS.indexOf(-18);
+      const gainsOf = async (fx) =>
+        Promise.all(
+          [0, 2].map(async (t) => {
+            const [y, d] = await Promise.all([left(ladders[t], fx), left(ladders[t], null)]);
+            const read = (x) => tone(x, TONES[t], segment(QUIET), WINDOW, R).amplitude;
+            return round(Math.max(-160, 20 * Math.log10(read(y) / read(d))), 3);
+          })
+        );
+      const levelOut = [];
+      for (const knob of LEVEL_KNOBS)
+        levelOut.push([
+          knob,
+          ...(await gainsOf(fxOf(code, { kParamDrive: 0, kParamWet: 100, kParamLevelOut: knob }))),
+        ]);
+      const mix = [];
+      for (const share of WETS)
+        mix.push([share, ...(await gainsOf(fxOf(code, { kParamDrive: 0, kParamWet: share })))]);
+      // (a fresh one: its Drive, Wet and level by the gains of the steps)
+      const freshGains = stepGains(freshOne);
+      const aliasing = [];
+      for (const [k, k0] of HIGH.entries()) {
+        for (const drive of [50, 75, 100])
+          aliasing.push([k0, drive, 1, aliasDb(await left(highs[k], wet(code, drive)), k0)]);
+        // (the quality 1× of the Audio Unit, its default 1 oversamples)
+        const plain = await left(highs[k], wet(code, 100), { globals: { kParamOversampling: 0 } });
+        aliasing.push([k0, 100, 0, aliasDb(plain, k0)]);
+      }
+      return {
+        code,
+        fresh: { ...fresh, gains: freshGains },
+        lag,
+        levelOut,
+        mix,
+        harmonics,
+        curves,
+        level,
+        response,
+        products,
+        recovery,
+        aliasing,
+      };
+    };
+    const before = (() => {
+      try {
+        return JSON.parse(readFileSync(file, 'utf8')).modes;
+      } catch {
+        return {};
+      }
+    })();
+    const modes = { ...before };
+    for (const [mode, code] of Object.entries(DISTORTION_CODES))
+      if (!chosen || chosen.includes(mode)) modes[mode] = await measure(code);
+    const about =
+      'The modes of the distortion of the effect rack of the Audio Unit (FXDistortion, an item of type 0, alone in ' +
+      'the rack, its filter off, Wet 100, kParamDrive 0..100; osc A off, the noise oscillator plays samples of ours ' +
+      'one-shot at 44.1 kHz, the rate of the renders: no resampling). `output`: the dry output over the sample (the ' +
+      'rack is before Main Vol): every level and amplitude here is of the sample, full scale 1. A mode (`code` its ' +
+      'kParamMode): `fresh` the largest difference of a fresh one (no param written) from the mode written and from ' +
+      'kSoftClip, its gains of the `steps` (as `level`); `lag` the samples it delays; `levelOut` [kParamLevelOut, the ' +
+      'gain (dB) at 100 Hz, at 5 kHz] and `mix` [Wet, the same] at no drive, a sine at -18 dB; `harmonics` [Hz, drive, level of the sine (dB, `levels`), DC, the dB ' +
+      'of harmonics 1.. (to 20 kHz, 15 at most), their phases (degrees against h times that of the first: 0 or ' +
+      '180 of an odd curve, 90 of an even harmonic; null under -100 dB)], each level held 0.5 s, read over 0.2 s; ' +
+      '`curves` [drive, the output at `xs`, at -`xs`] of a sine of 21 Hz at full scale, a rising half; `level` ' +
+      '[drive, the gain (dB of the RMS over the dry one) of 210 Hz at each of `steps`]; `response` [drive, the gain ' +
+      '(dB) of a quiet multisine on 21 Hz at `responseHarmonics`]; `products` [drive, dB at `productsHz`] of 1 kHz ' +
+      'and 1.1 kHz at 0.5 each; `recovery` [drive, the gain (dB) of 1 kHz at -40 dB so many ms (`after`) after 0.5 s ' +
+      'of it at full scale]; `aliasing` [bin of 8192, drive, kParamOversampling of Global0, dB] a sine at full scale ' +
+      'on that bin, the power off its harmonics over the power on them. scripts/renders/run.mjs ' +
+      '--only=distortion-modes [--modes=tube]';
+    const head = {
+      about,
+      rate: R,
+      output: round(output, 5),
+      drives: DRIVES,
+      grid: GRID,
+      levels: LEVELS,
+      xs: XS,
+      steps: STEPS,
+      responseHarmonics: RESPONSE,
+      productsHz: PRODUCTS,
+      after: AFTER,
+    };
+    const rows = (value) =>
+      Array.isArray(value) && Array.isArray(value[0])
+        ? `[\n${value.map((row) => `    ${JSON.stringify(row)}`).join(',\n')}\n   ]`
+        : JSON.stringify(value);
+    const text = [
+      ...Object.entries(head).map(([key, value]) => ` ${JSON.stringify(key)}: ${JSON.stringify(value)}`),
+      ` "modes": {\n${Object.entries(modes)
+        .map(
+          ([mode, measured]) =>
+            `  ${JSON.stringify(mode)}: {\n${Object.entries(measured)
+              .map(([key, value]) => `   ${JSON.stringify(key)}: ${rows(value)}`)
+              .join(',\n')}\n  }`
+        )
+        .join(',\n')}\n }`,
+    ].join(',\n');
+    writeFileSync(file, `{\n${text}\n}\n`);
+    console.log(
+      'dsp/measurements: distortion-modes',
+      JSON.stringify(
+        Object.entries(modes).map(([mode, { fresh, lag, level }]) => [mode, fresh, lag, level.at(-1)])
+      )
+    );
+  } finally {
+    stand.remove();
   }
 }

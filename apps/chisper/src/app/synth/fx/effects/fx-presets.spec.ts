@@ -4,7 +4,7 @@ import { FX_REGISTRY, findFxPreset } from '.';
 
 // what every list of built-in presets holds to (what the presets of an effect sound like: <effect>-presets.spec)
 const COUNTS: Record<FxType, number> = {
-  distortion: 7,
+  distortion: 8,
   chorus: 9,
   delay: 15,
   compressor: 7,

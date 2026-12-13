@@ -78,6 +78,7 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
 - `scripts/bench-perf/run.mjs [--against=<ref>] [--only=…]` — perf suite (`scripts/bench-perf/README.md`).
   Regressions are judged only in an A/B run with `--against` (sessions differ by ~10%).
 - `scripts/bench-osc/run.mjs` — the oscillator vs a native `OscillatorNode` (README in its folder).
+- `node scripts/distortion-fit/fit.mjs` — the laws of the modes of the distortion out of `distortion-modes.json`.
 - `scripts/wasm-browsers/run.mjs` — bit parity of the wasm core in browsers vs Node (the chain alone on an input, the
   voices apart, the whole node); `app.mjs` — the app in each browser (sound, no glitches, no paints over the LFOs).
 - `node scripts/null-test/run.mjs --against=<ref> [--only=…] [--limit=<dB>]` — the scenes of the browser parity
@@ -85,7 +86,7 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   against the core `<ref>` has it in, `chain.wasm` or `wavetable-osc.wasm` before the engine; a scene of a core
   `<ref>` has not, the chain: against the scene of that name as `<ref>` renders it, ours without the limiter; so are
   those of its chain of other kinds, of its voices of other options, the warp: `hasOscWarp`, of a mode of the warp
-  it has not, `warps` of a scene, with LFOs of another state, `LFO_STATE`, and through the soft clip of the master,
+  it has not, `warps` of a scene, of a mode of the distortion it has not, `distortionModes`, with LFOs of another state, `LFO_STATE`, and through the soft clip of the master,
   `masterStage`).
 - `node scripts/renders/run.mjs` — renders of the reference Audio Unit (macOS, `.env` `RENDERS_*`) into
   `dsp/measurements/*.json`, which the specs compare the engine with. An effect of its rack goes into its state
@@ -121,7 +122,8 @@ time).
   bands of the EQ (state variable filters, both channels in lanes of doubles), the phase a voice keeps between spans
   (a whole number of 2^-52 of a cycle). A pass that reorders
   a loop (the chunks of the reverb, the voices filtered in pairs, the segments of the delay, the blocks a silent
-  chain skips) gives the bits of the plain order: its cargo test holds it to them (not the scan of the drifts of Sync,
+  chain skips, the tone and the DC blocker of the distortion in one loop with the last FIR of its chain, the lines of
+  its gains a block at rest writes not again) gives the bits of the plain order: its cargo test holds it to them (not the scan of the drifts of Sync,
   `sync_pass`: a segment cut elsewhere sums them in other groups of 4, within the f32 of the lanes).
   A state in f32 that decays is flushed to 0 when written (`F32x4::flush`: wasm has no
   flush-to-zero); a state in doubles that a channel silent alone leaves to decay while the other plays (the bands of
@@ -150,7 +152,8 @@ time).
   after it (the CDN holds the presets of before). An optional section that leaves out its defaults keeps the hashes
   (`mac`, the levels and the names of the macros: a level of 0 and an empty name are not written, an empty section is
   none).
-- **Append-only indexes**: `TEMPO_DIVISIONS`, `DISTORTION_MODES` (raise `FX_PARAMS.distortion.mode.max`), `EQ_TYPES`
+- **Append-only indexes**: `TEMPO_DIVISIONS`, `DISTORTION_MODES` (raise `FX_PARAMS.distortion.mode.max`; `MODES`,
+  `chain_of` and a row of `MAKEUP_TABLES` in the core), `EQ_TYPES`
   (raise `FX_PARAMS.eq.t1/t2.max`; `type_of` of `eq.rs`), `FX_FILTER_TYPES` (raise `FX_PARAMS.fxfilter.type.max`;
   `TYPES` of `fxfilter.rs`), the kinds of the chain (`FX_TYPES`, `FX_KINDS`, `units.rs`: a new effect goes last; its
   place in a chain by default is `FX_ORDER`), the knob ids of `targets.rs` / `VOICE_MODULES` (a new module goes last;
@@ -323,6 +326,24 @@ destination`.
   facades). Reverb (16-line FDN), distortion (4× oversampled in two stages, the hard clip antialiased on top:
   `scripts/distortion-adaa/` holds the measurements and the tables), chorus, compressor, delay, EQ and filter are units of
   the chain core.
+- Distortion (`dsp/distortion`, `distortion-modes.ts`): a chain of 4× a curve (`Chain` of `dsp-core/src/stereo.rs`:
+  the soft clip, the hard clip, the tube; a fade between two modes runs both over one driven input, a third mode set
+  during it waits for its end: `mode_next`). The clips keep
+  the loudness of a note by a makeup gain (`MAKEUP_TABLES`). Tube is measured (`dsp/measurements/distortion-modes.json`,
+  `--only=distortion-modes`, `distortion-measured.spec.ts`, the law found by `scripts/distortion-fit/fit.mjs`): the mode
+  of a fresh distortion of the Audio Unit, a curve with no memory and no even part, x / (A + B·|x|) of the input before
+  the drive, A = 2·(1 - q), B = 1.212·q, q = 0.989 of the travel of Drive (`tube_law`, `tubeLaw`: the knob 0..12 dB is a
+  place on that travel; no drive half of the input, the top a gain of 33 dB under 0.83), in its own loop
+  (`Chain::shape_tube`, `tube4`: a division a point; on the driven points A times the gain of the drive), its level the
+  curve's own (a makeup of 0 dB: the reference's). Deliberate: no antialiasing on top of the 4× (its antiderivative
+  has a logarithm; at the top of the drive a high note aliases as the reference's, which oversamples 4× too), the
+  phases of its harmonics those of linear phase filters (the reference turns them: -32 degrees at 15 kHz). A mode
+  whose curve reads the drive takes it in `shape(x, drive)` of `DistortionMode`; one of an even part needs nothing
+  more (the DC blocker is after the curve). A block at rest works out no gain and writes no line of them again (`Kept`,
+  `lines` of its buffers: the pows and the loop of the gains were a fifth of the effect); the tone, the level and the DC
+  blocker go in one loop with the last FIR of a chain alone (`finish`, `Streams` of `stereo.rs`: each a recurrence, in
+  passes of their own they waited for one another; the effect 40 % cheaper with both). The bits of the plain order:
+  `a_block_renders_the_bits_of_the_plain_order`, `the_samples_of_the_streams_are_those_of_down`.
 - Delay (`dsp/chain/src/delay.rs`, measured: `dsp/measurements/delay.json`, `delay-measured.spec.ts`; the knobs of
   the Audio Unit as ours: `delayOfAudioUnit` of `test-utils/delay-render.ts`): a line a channel, a bandpass (the
   cookbook's, its coefficients once a block) after each inside the feedback, what a line is fed back a sample late
@@ -555,7 +576,7 @@ destination`.
   7 dB over it; it aliases no worse than it at 1×.
 - Behaviour checked against the reference AU measurements (`dsp/measurements/`: unison, blend, spread, phases,
   frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp, the Env of an LFO (`lfo-env`,
-  `lfo-env-measured.spec.ts`), NOTE (`note`, `note-measured.spec.ts`: its curve, what moves it, its glide); `compressor`, `chorus`, `delay`, `eq` and `reverb` for the effects). Aliasing −70 dB,
+  `lfo-env-measured.spec.ts`), NOTE (`note`, `note-measured.spec.ts`: its curve, what moves it, its glide); `compressor`, `chorus`, `delay`, `eq`, `reverb` and `distortion-modes` for the effects). Aliasing −70 dB,
   spurs −80 dB.
 - The filter of a voice (`filter.rs`): the types of a BiquadFilterNode (a TPT SVF, bit for bit as before) and the
   model types of the AU (`dsp-core/src/filter_model.rs`, measured: `filter-types.json`, `filter-types-measured.spec.ts`;

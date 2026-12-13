@@ -36,4 +36,8 @@ describe('distortion presets', () => {
     expect(loudness).toBeGreaterThan(0.3);
     expect(loudness).toBeLessThan(2);
   });
+
+  it('Tube is about as loud as the clean sound', () => {
+    expect(Math.abs(loudnessDb('tube'))).toBeLessThan(0.5);
+  });
 });

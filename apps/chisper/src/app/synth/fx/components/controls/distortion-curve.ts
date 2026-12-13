@@ -11,10 +11,10 @@ const UNITY = new Float64Array(CURVE_POINTS).fill(1);
 // the transfer curve of the mode at the drive (dB) into `out`: the output over the input, for the chart (drawn every
 // frame while Drive is modulated: the loop of the mode, its curve inlined, no call per point). The makeup gain and
 // the level are left out: they only scale the output, the shape is what the mode and the drive do, and a curve stays
-// within ±1, so it always fits the chart
+// within ±1, so it always fits the chart (the tube is drawn at its own level: half of the input at no drive)
 export const transferCurve = (mode: number, drive: number, out = new Float64Array(CURVE_POINTS)) => {
   const gain = 10 ** (drive / 20);
   for (let i = 0; i < CURVE_POINTS; i++) out[i] = gain * INPUTS[i];
-  DISTORTION_MODES[modeIndex(mode)].shapeBlock(out, UNITY, CURVE_POINTS, out, false);
+  DISTORTION_MODES[modeIndex(mode)].shapeBlock(out, UNITY, CURVE_POINTS, out, false, drive);
   return out;
 };

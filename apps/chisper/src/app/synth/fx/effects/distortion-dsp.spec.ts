@@ -31,7 +31,9 @@ const dcBlock = (data: Float64Array) => {
 
 const SAMPLE_RATE = 48000;
 const BLOCK = 128;
-const [SOFT, HARD] = DISTORTION_MODES.map((_, i) => i);
+const [SOFT, HARD, TUBE] = DISTORTION_MODES.map((_, i) => i);
+// the curve of the tube of a driven point
+const tube = DISTORTION_MODES[TUBE].shape;
 // clean: hard clip without drive passes everything within ±1, the tone is open
 const BASE: DistortionDspParams = { mode: HARD, drive: 0, tone: TONE_OPEN, level: 0 };
 
@@ -249,9 +251,10 @@ describe('the distortion', () => {
   });
 
   it.each([
-    ['soft', SOFT],
-    ['hard', HARD],
-  ])('%s clip is symmetric: no DC and no even harmonics', (_, mode) => {
+    ['soft clip', SOFT],
+    ['hard clip', HARD],
+    ['tube', TUBE],
+  ])('%s is symmetric: no DC and no even harmonics', (_, mode) => {
     const k0 = 171;
     // the dc blocker has settled after the start of the sine
     const { L } = render({ mode, drive: 12 }, 3 * N, sine(binFreq(k0), 0.5));
@@ -269,12 +272,18 @@ describe('the distortion', () => {
     // 4× -50.2 dB; at 10 kHz -66, -56.7 and -44.5 dB: scripts/distortion-adaa/run.mjs)
     { name: 'hard clip of 7 kHz', mode: HARD, k0: 1195, drive: 12, better: 20, below: -60 },
     { name: 'soft clip of 2 kHz', mode: SOFT, k0: 341, drive: 12, better: 25, below: -95 },
+    // the tube on the chain of the soft clip (4×, no antialiasing of the curve on top). Three quarters up its
+    // drive it bends as the soft clip at its top; at its top it is nearly a square (a gain of 33 dB), whose
+    // harmonics 20 and up fold around 4× the rate: as the reference's (distortion-measured.spec.ts)
+    { name: 'tube of 2 kHz at 9 dB', mode: TUBE, k0: 341, drive: 9, better: 25, below: -80 },
+    { name: 'tube of 2 kHz at the top of its drive', mode: TUBE, k0: 341, drive: 12, better: 15, below: -40 },
+    { name: 'tube of 7 kHz at 9 dB', mode: TUBE, k0: 1195, drive: 9, better: 25, below: -60 },
   ])('$name keeps the aliases far below the ones of a naive curve', ({ mode, k0, drive, better, below }) => {
     const input = sine(binFreq(k0), 0.5);
     const { L } = render({ mode, drive }, 2 * N, input);
     const { shape } = DISTORTION_MODES[mode];
     const gain = 10 ** (drive / 20);
-    const naive = Array.from({ length: 2 * N }, (_value, i) => shape(input(i) * gain));
+    const naive = Array.from({ length: 2 * N }, (_value, i) => shape(input(i) * gain, drive));
     const oversampled = aliasDb(L, N, k0);
     expect(oversampled).toBeLessThan(aliasDb(naive, N, k0) - better);
     expect(oversampled).toBeLessThan(below);
@@ -343,6 +352,70 @@ describe('the distortion', () => {
     expect(L[11000]).toBeCloseTo(makeupGain(HARD, 12), 5);
   });
 
+  it('tube: a constant reads its curve at every drive, at the level of the curve (no makeup gain)', () => {
+    [0, 4, 8, 12].forEach((drive) => {
+      expect(makeupGain(TUBE, drive)).toBe(1);
+      [0.05, 0.5, -1].forEach((x) => {
+        const L = unblock(render({ mode: TUBE, drive }, 2048, constant(x)).L);
+        expect(L[1500]).toBeCloseTo(tube(toGain(drive) * x, drive), 5);
+      });
+    });
+    // no drive: half of the input; the top: 33 dB of gain on a quiet one, a loud one under 0.83
+    expect(unblock(render({ mode: TUBE }, 2048, constant(0.5)).L)[1500]).toBeCloseTo(0.25, 6);
+    expect(unblock(render({ mode: TUBE, drive: 12 }, 2048, constant(1e-4)).L)[1500]).toBeCloseTo(0.00452, 5);
+    expect(unblock(render({ mode: TUBE, drive: 12 }, 2048, constant(1)).L)[1500]).toBeCloseTo(0.8192, 4);
+  });
+
+  it('tube: its drive glides along its travel, its curve with it', () => {
+    const at = 4096;
+    const L = unblock(
+      render({ mode: TUBE }, 12000, constant(0.3), { changes: [{ at, params: { drive: 12 } }] }).L
+    );
+    expect(L[at - 1]).toBeCloseTo(0.15, 6);
+    expect(maxStep(L, at - 1, at + 3000)).toBeLessThan(0.004);
+    // on its way it is between the two, rising
+    expect(L[at + 240]).toBeGreaterThan(0.2);
+    expect(L[at + 240]).toBeLessThan(0.7);
+    expect(L[11000]).toBeCloseTo(tube(toGain(12) * 0.3, 12), 5);
+  });
+
+  it('tube crossfades with the clips: from the soft clip and into the hard one, each curve at its own level', () => {
+    const at = 4096;
+    const into = unblock(
+      render({ mode: SOFT, drive: 6 }, 12000, constant(0.5), { changes: [{ at, params: { mode: TUBE } }] }).L
+    );
+    expect(into[at - 1]).toBeCloseTo(Math.tanh(toGain(6) * 0.5) * makeupGain(SOFT, 6), 6);
+    expect(maxStep(into, at - 1, at + 2000)).toBeLessThan(0.0006);
+    expect(into[11000]).toBeCloseTo(tube(toGain(6) * 0.5, 6), 5);
+    const out = unblock(
+      render({ mode: TUBE, drive: 6 }, 12000, constant(0.5), {
+        changes: [{ at, params: { mode: HARD, drive: 12 } }],
+      }).L
+    );
+    expect(out[at - 1]).toBeCloseTo(tube(toGain(6) * 0.5, 6), 5);
+    expect(maxStep(out, at - 1, at + 3000)).toBeLessThan(0.004);
+    expect(out[11000]).toBeCloseTo(makeupGain(HARD, 12), 5);
+  });
+
+  it('a third mode set during a fade waits for its end: no step, then its own fade', () => {
+    const at = 4096;
+    const next = at + 2 * BLOCK;
+    const changes = [
+      { at, params: { mode: HARD } },
+      { at: next, params: { mode: TUBE } },
+    ];
+    const L = unblock(render({ mode: SOFT, drive: 6 }, 24000, constant(0.9), { changes }).L);
+    const hard = unblock(
+      render({ mode: SOFT, drive: 6 }, 24000, constant(0.9), { changes: changes.slice(0, 1) }).L
+    );
+    // the fade into the hard clip goes on as if no mode was set (taken at once, the rest of the soft clip went in
+    // a sample)
+    expect(Math.abs(hard[next - 1] - makeupGain(HARD, 6))).toBeGreaterThan(0.01);
+    for (let i = next; i < next + 2 * BLOCK; i++) expect(L[i]).toBe(hard[i]);
+    expect(maxStep(L, at - 1, 20000)).toBeLessThan(0.0006);
+    expect(L[23000]).toBeCloseTo(tube(toGain(6) * 0.9, 6), 5);
+  });
+
   it('a mode changed back during a fade turns the fade around where it is', () => {
     const at = 4096;
     const back = at + 2 * BLOCK;
@@ -383,8 +456,9 @@ describe('the distortion', () => {
   });
 
   it('a mode out of range takes the nearest one', () => {
-    const L = unblock(render({ mode: 7 }, 1024, constant(2)).L);
-    expect(L[1000]).toBeCloseTo(1, 6);
+    // the last one, the tube: without drive half of its input
+    const L = unblock(render({ mode: 7 }, 1024, constant(0.6)).L);
+    expect(L[1000]).toBeCloseTo(0.3, 6);
     const soft = unblock(render({ mode: -1 }, 1024, constant(2)).L);
     expect(soft[1000]).toBeCloseTo(Math.tanh(2) * makeupGain(SOFT, 0), 6);
   });

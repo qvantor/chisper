@@ -3,18 +3,23 @@ import { DISTORTION_MODES, DistortionMode } from '../../effects/distortion-modes
 import { GUIDES, ModeIcon } from './mode-icon';
 
 // the curve of the mode across the frame: the input from -1 (left) to 1 (right), the guides are ±1 of the
-// output; driven so hard that the curves differ at a glance
+// output; driven so hard that the curves differ at a glance (a gain of 2.5, or the drive a mode names)
 const [TOP, BOTTOM] = GUIDES;
 const LEFT = 8;
 const RIGHT = 48;
 const ICON_DRIVE = 2.5;
 
-export const modeCurve = ({ shape }: Pick<DistortionMode, 'shape'>): [number, number][] =>
-  Array.from({ length: RIGHT - LEFT + 1 }, (_, i) => {
+export const modeCurve = ({
+  shape,
+  iconDrive,
+}: Pick<DistortionMode, 'shape' | 'iconDrive'>): [number, number][] => {
+  const gain = iconDrive === undefined ? ICON_DRIVE : 10 ** (iconDrive / 20);
+  return Array.from({ length: RIGHT - LEFT + 1 }, (_, i) => {
     const x = -1 + (2 * i) / (RIGHT - LEFT);
-    const y = shape(ICON_DRIVE * x);
+    const y = shape(gain * x, iconDrive ?? 0);
     return [LEFT + i, Number(((TOP + BOTTOM) / 2 - (y * (BOTTOM - TOP)) / 2).toFixed(2))];
   });
+};
 
 const DistortionModeIcon = ({ mode }: { mode: DistortionMode }) => (
   <ModeIcon testId={`distortion-mode-${mode.id}`}>
