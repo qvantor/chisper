@@ -22,6 +22,7 @@
 use dsp_core::blocks::{louder, loudest, Smoothed};
 use dsp_core::finite;
 use dsp_core::simd::{F64x2, TINY};
+use dsp_core::SILENCE;
 use jsmath::{cos, log2, max, min, pow, sin, sqrt, PI};
 
 use crate::units::Moves;
@@ -58,7 +59,6 @@ const GLIDE: f64 = 0.01;
 const FADE: f64 = 0.01;
 /// the samples a moving band is designed every
 pub const SEGMENT: usize = 32;
-const SILENCE: f64 = 1e-10;
 
 /// the type of a value of its param
 pub fn type_of(value: f64) -> u32 {

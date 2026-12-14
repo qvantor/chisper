@@ -402,6 +402,29 @@ fn nothing_allocates_in_a_block() {
     assert!(sounds(&output(&mut parts.chain, 128)));
 }
 
+// notes taken between two blocks of a node that plays (what their blocks take reserved as they are taken: the
+// buffers of the voices, the room of their mix tables): their first blocks allocate nothing
+#[test]
+fn the_first_blocks_of_notes_allocate_nothing() {
+    let mut parts = parts(48000.0, &ALL);
+    let mut engine = engine(&mut parts);
+    parts.chain.reserve(128);
+    for block in 0..8 {
+        unsafe { engine.process(block as f64 * 128.0) };
+    }
+    on(&mut parts, 1.0, 220.0);
+    on(&mut parts, 2.0, 331.0);
+    NO_MEMORY.with(|no| no.set(true));
+    let failed = trapped(|| {
+        (8..40)
+            .map(|block| unsafe { engine.process(block as f64 * 128.0) })
+            .sum()
+    });
+    NO_MEMORY.with(|no| no.set(false));
+    assert!(!failed);
+    assert!(sounds(&output(&mut parts.chain, 128)));
+}
+
 // the pieces of an automation of the macros told both halves alike (the frames of a message: its levels for the
 // voices and an event of the chain) give the same level in the same sample of each block, nothing allocated: the
 // queue of each has its room, a piece inside a block cuts it there

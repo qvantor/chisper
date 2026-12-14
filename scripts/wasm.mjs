@@ -102,8 +102,14 @@ const CORES = [
   // 279.6 KB with the tube of the distortion (a chain of its own for the fades between two modes, the loop of its
   // points: a division a point, the lines of the floor and the knee of its curve over a block); 280.6 KB with the
   // tone, the level and the DC blocker of the distortion in one loop, the last FIR of a chain alone in it (a loop of
-  // its own for the chains of a fade), its gains and their lines kept while the knobs rest
-  { crate: 'engine', name: 'engine', budget: 280700 },
+  // its own for the chains of a fade), its gains and their lines kept while the knobs rest; 280.8 KB with a voice
+  // silent for a block not rendered (ENV 1 at 0: its sources at a gain of 0, nothing mixed into its channels, its
+  // filter resting: VoiceFilter::rest); 281.5 KB with the steady path of the limiter (its gain path let go of: a sample
+  // its true peaks and its delayed input, in the loop of the plain path); 281.7 KB with what the blocks of a note take
+  // reserved as it is taken (Voice::reserve, Shared::reserve_mixes); 281.4 KB with the voices of a node boxed (one that
+  // ends moves pointers, not kilobytes: 0.3 KB less); 281.8 KB with the noise of a silent voice stepped, nothing read
+  // (its position, fade, source and end: loops of their own in each case of `segment`)
+  { crate: 'engine', name: 'engine', budget: 281800 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];

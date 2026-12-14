@@ -157,6 +157,10 @@ pub struct Shared {
     pub scratch: Scratch,
     // the mix tables no voice holds, each as long as the longest level can be (any of them holds any mix)
     pool: Vec<Vec<f32>>,
+    // the mix tables the voices hold and those the voices that play may hold (each its unisons): the pool has the
+    // room of the rest, allocated as their notes are taken (`reserve_mixes`), none in a block
+    mixes_held: usize,
+    mixes_needed: usize,
     // the cycles the warped mixes were last built of
     pub cycles: [WarpedCycle; CYCLES],
     cycle_uses: u64,
@@ -198,6 +202,8 @@ impl Default for Shared {
             size: 0,
             scratch: Scratch::default(),
             pool: Vec::new(),
+            mixes_held: 0,
+            mixes_needed: 0,
             cycles: Default::default(),
             cycle_uses: 0,
             budget_frame: -1.0,
@@ -386,36 +392,63 @@ impl Shared {
         }
     }
 
-    /// a mix table of `length` (from the pool, or allocated room for the longest level: a mix of any level takes it
-    /// later, no size of the pool runs out while another one is kept); None: no memory for it, the voice plays
+    /// room for the mix tables of a note of `need` unisons, as it is taken (not in a block): the pool holds as many
+    /// as the voices that play may take beyond those they hold, and the room to take them all back (no memory: fewer,
+    /// a voice that finds none allocates one, `acquire_mix`)
+    pub fn reserve_mixes(&mut self, need: usize) {
+        let total = self.mixes_needed + need;
+        if self.pool.len() + self.mixes_held >= total
+            || self.pool.try_reserve_exact(total - self.pool.len()).is_err()
+        {
+            return;
+        }
+        while self.pool.len() + self.mixes_held < total {
+            let Some(mix) = mix_room(MAX_LEVEL_LENGTH, &mut self.counts) else {
+                return;
+            };
+            self.pool.push(mix);
+        }
+    }
+
+    /// the voice of `need` unisons plays (attached) or ends: what the pool keeps room for
+    pub fn need_mixes(&mut self, need: usize) {
+        self.mixes_needed += need;
+    }
+
+    pub fn unneed_mixes(&mut self, need: usize) {
+        self.mixes_needed = self.mixes_needed.saturating_sub(need);
+    }
+
+    /// a mix table of `length` (from the pool, else allocated room for the longest level: a mix of any level takes
+    /// it later, no size of the pool runs out while another one is kept); None: no memory for it, the voice plays
     /// directly, as when the budget refuses a build (the same sound, more CPU)
     pub fn acquire_mix(&mut self, length: usize) -> Option<Vec<f32>> {
         let size = length.checked_add(FRAME_GUARD)?;
         let mut mix = match self.pool.pop() {
             Some(mix) => mix,
-            None => {
-                let mut mix = Vec::new();
-                mix.try_reserve_exact(length.max(MAX_LEVEL_LENGTH) + FRAME_GUARD)
-                    .ok()?;
-                if cfg!(feature = "perf") {
-                    self.counts[MIXES] += 1.0;
-                    self.counts[MIX_BYTES] += 4.0 * mix.capacity() as f64;
-                }
-                mix
-            }
+            None => mix_room(length, &mut self.counts)?,
         };
         // (within its room: no allocation)
         mix.clear();
         mix.try_reserve_exact(size).ok()?;
         mix.resize(size, 0.0f32);
+        self.mixes_held += 1;
         Some(mix)
     }
 
-    /// a mix table back to the pool (freed when the pool has no memory to keep it: the end of a voice never traps)
+    /// a mix table back to the pool (it has the room: `reserve_mixes`; freed when the pool has no memory to keep it,
+    /// the end of a voice never traps)
     pub fn release_mix(&mut self, mix: Vec<f32>) {
+        self.mixes_held = self.mixes_held.saturating_sub(1);
         if self.pool.try_reserve(1).is_ok() {
             self.pool.push(mix);
         }
+    }
+
+    /// the mix tables the voices hold
+    #[cfg(test)]
+    pub fn held_mixes(&self) -> usize {
+        self.mixes_held
     }
 
     /// whether the cycle of `key` is kept: a build of it is the shares of a pitch alone (its cost in the budget)
@@ -492,4 +525,16 @@ impl Shared {
     pub fn io_frames(&self) -> usize {
         self.frames
     }
+}
+
+// the room of a mix table of `length`, at least the longest level (None: no memory for it)
+fn mix_room(length: usize, counts: &mut [f64; 10]) -> Option<Vec<f32>> {
+    let mut mix = Vec::new();
+    mix.try_reserve_exact(length.max(MAX_LEVEL_LENGTH) + FRAME_GUARD)
+        .ok()?;
+    if cfg!(feature = "perf") {
+        counts[MIXES] += 1.0;
+        counts[MIX_BYTES] += 4.0 * mix.capacity() as f64;
+    }
+    Some(mix)
 }

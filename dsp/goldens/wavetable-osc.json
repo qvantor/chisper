@@ -503,6 +503,34 @@
       0.00019265117589384317
     ]
   },
+  "a pluck held at a sustain of 0, LFO 1 on the cutoff through its silence, started again (mono): its filter from silence, from the design of its knobs there": {
+    "sha256": "7398bf95b1951894c8b5b84c6fb3c9a149af26ac9567802a0b4ee09513384c2a",
+    "at": 0,
+    "head": [
+      -3.0256599521267575e-19,
+      0.0003920134622603655,
+      0.0018560040043666959,
+      0.004613881930708885,
+      0.008592193014919758,
+      0.013746076263487339,
+      0.020019223913550377,
+      0.027360262349247932
+    ]
+  },
+  "a pluck held at a sustain of 0, LFO 1 on the cutoff through its silence, started again (mono): its filter from silence, from the design of its knobs there: the sum of one node": {
+    "sha256": "4b3648ccdd33d0e2b8ade46bb48de5e1eb6bab167a98a3af4b341f72fafb2316",
+    "at": 0,
+    "head": [
+      -5.996501094095977e-19,
+      0.0007676278473809361,
+      0.0030358561780303717,
+      0.00701905507594347,
+      0.01262984611093998,
+      0.01980023831129074,
+      0.02846844308078289,
+      0.03855445981025696
+    ]
+  },
   "a position that moves, down across the frames, then stays": {
     "sha256": "734f727022997ca33f0cffc4d61ea488ad11b9cda2ffe2a300a1a671fb6992db",
     "at": 0,

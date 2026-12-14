@@ -293,6 +293,22 @@ impl VoiceFilter {
         layout.filter(|layout| interleaves(*layout, moving))
     }
 
+    /// a block of its voice that is silent (ENV 1 at 0 all of it): it runs not and forgets its sound; a change of type
+    /// that waits is taken at once (nothing sounds to fade out). A note that sounds again (a retrigger) starts it as a
+    /// new note does: from silence, from the design of its knobs (`Pass::start`)
+    pub fn rest(&mut self) {
+        self.fade = None;
+        if let Some(next) = self.pending.take() {
+            self.apply(Some(next), true);
+            self.fade = None;
+        }
+        self.state = [0.0; 4];
+        // (no coefficients: its next span from the design of its start, a new note's)
+        self.last = [f64::NAN; 3];
+        self.model.reset();
+        self.scanned = None;
+    }
+
     /// the sample of this block the note starts again at (a retrigger of its envelopes and LFOs; None: none), told
     /// every block before `glide`: the line of its knobs starts again there as at the start of a note (`Pass::cut`)
     pub fn restart(&mut self, at: Option<usize>) {
@@ -3781,6 +3797,61 @@ mod tests {
                 }
             }
             assert_eq!(last, [0.0; 2], "{ty:?}");
+        }
+    }
+
+    // A filter that rested (a voice silent for a block: `rest`) plays on as a fresh one, a new note's: its state, its
+    // knobs and its coefficients from the design of its start, whatever moved it before (a route of its cutoff, a
+    // type of a BiquadFilterNode and a model type)
+    #[test]
+    fn a_filter_that_rested_plays_on_as_a_fresh_one() {
+        let n = 128;
+        let fresh = || {
+            [
+                filter_of(FilterType::Lowpass, 800.0, 4.0, 0.0),
+                model_of(ModelType::Low12, 800.0, 40.0, 0.0, 0.0),
+            ]
+        };
+        let moved = |from: f32, to: f32| -> Vec<f32> {
+            (0..n)
+                .map(|i| from * (to / from).powf(i as f32 / n as f32))
+                .collect()
+        };
+        for (k, (mut rested, mut new)) in fresh().into_iter().zip(fresh()).enumerate() {
+            // (blocks of a cutoff swept from 300 Hz to 6 kHz and back, then a rest)
+            for block in 0..6 {
+                let cutoff = if block % 2 == 0 {
+                    moved(300.0, 6000.0)
+                } else {
+                    moved(6000.0, 300.0)
+                };
+                let mut left = noise(n, block);
+                let mut right = left.clone();
+                rested.glide(n, None);
+                run(
+                    &mut rested.pass(0, n, [Some(&cutoff), None, None, None, None]),
+                    &mut left,
+                    &mut right,
+                );
+            }
+            rested.rest();
+            let cutoff = moved(2000.0, 500.0);
+            let input = noise(n, 99);
+            let mut outs = [[input.clone(), input.clone()], [input.clone(), input]];
+            for (filter, [left, right]) in [&mut rested, &mut new].into_iter().zip(outs.iter_mut()) {
+                filter.glide(n, None);
+                run(
+                    &mut filter.pass(0, n, [Some(&cutoff), None, None, None, None]),
+                    left,
+                    right,
+                );
+            }
+            let same = outs[0]
+                .iter()
+                .flatten()
+                .zip(outs[1].iter().flatten())
+                .all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "filter {k}");
         }
     }
 

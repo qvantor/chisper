@@ -32,25 +32,34 @@ export const renderFxFilter = (
     changes
   );
 
+// a floor under an impulse: over the silence of the effects (-140 dBFS, under which the tail of a quiet impulse would
+// end as the filter rests), in the small signal
+const FLOOR = 1e-6;
+
 // the response (dB) of a filter of `params` at `frequencies` (of a channel): an impulse of `amplitude` (quiet: the
-// small signal) through it, the DFT of `n` samples of what came out at each one
+// small signal) on FLOOR through it, less the floor through it alone, the DFT of `n` samples at each one
 export const fxFilterResponse = (
   params: Partial<FxFilterDspParams>,
   rate: number,
   frequencies: readonly number[],
   { amplitude, n, channel = 0, mix = 1 }: { amplitude: number; n: number; channel?: number; mix?: number }
 ) => {
-  const impulse = new Float64Array(n);
-  impulse[0] = amplitude;
-  const out = renderFxFilter(params, rate, [impulse, impulse], [], mix);
-  const y = channel ? out.right : out.left;
+  const floor = new Float64Array(n).fill(FLOOR);
+  const impulse = floor.slice();
+  impulse[0] += amplitude;
+  const output = (input: Float64Array) => {
+    const out = renderFxFilter(params, rate, [input, input], [], mix);
+    return channel ? out.right : out.left;
+  };
+  const [pulsed, floored] = [output(impulse), output(floor)];
   return frequencies.map((hz) => {
     // (a DFT at the frequency itself: no bin to round it to)
     let [re, im] = [0, 0];
     const w = (2 * Math.PI * hz) / rate;
     for (let i = 0; i < n; i++) {
-      re += y[i] * Math.cos(w * i);
-      im -= y[i] * Math.sin(w * i);
+      const y = pulsed[i] - floored[i];
+      re += y * Math.cos(w * i);
+      im -= y * Math.sin(w * i);
     }
     return dB(Math.hypot(re, im) / amplitude);
   });

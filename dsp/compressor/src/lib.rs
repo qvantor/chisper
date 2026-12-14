@@ -48,7 +48,7 @@ pub const MIX: usize = 13;
 pub const PARAMS: usize = 14;
 
 const GLIDE: f64 = 0.01;
-const SILENCE: f32 = 1e-10;
+const SILENCE: f32 = dsp_core::SILENCE as f32;
 const BLOCK: usize = 128;
 /// the samples of a span of the bands: their gains are worked out at its end, linear from those of the end
 /// before (their detector is a mean of 5 ms: a point every sixth of a millisecond follows it)

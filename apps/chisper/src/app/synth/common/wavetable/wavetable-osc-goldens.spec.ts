@@ -683,6 +683,30 @@ const LFO_GOLDEN: [string, Scenario][] = [
       seed: 27,
     },
   ],
+  [
+    'a pluck held at a sustain of 0, LFO 1 on the cutoff through its silence, started again (mono): its filter from silence, from the design of its knobs there',
+    {
+      rate: RATE,
+      blocks: quanta(0.3),
+      tables: { a: [SAW] },
+      // (a lowpass of the Web and Low 12: silent from 25 ms on, the filters resting, taken again at 7000)
+      voices: (['lowpass', 'low12'] as const).map((type, k) => ({
+        at: 0,
+        options: note({
+          envelopes: [{ attack: 0, hold: 0, decay: 0.02, sustain: 0, release: 0.03 }, FLAT, FLAT],
+          filter: { type, cutoff: 900, resonance: type === 'lowpass' ? 6 : 50, gain: 0 },
+          routes: [lfoRoute(4, 'cutoff', 3, { min: 20, max: 20000, scale: 'log', bipolar: true })],
+        }),
+        params: {
+          frequency: constant(110 + 55 * k),
+          gate: (frame: number, n: number) =>
+            frame + n <= 7000 ? 1 : (i: number) => (i < 7000 ? 1 : HELD_AGAIN_GATE),
+        },
+      })),
+      lfos: { 0: lfosAtOnce([{ anchor: { time: 0, phase: 0, period: 0.07 } }]) },
+      seed: 28,
+    },
+  ],
 ];
 
 const GOLDEN: [string, Scenario][] = [

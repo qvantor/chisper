@@ -19,6 +19,8 @@ const FAST_RELEASE: f64 = 0.05;
 const SLOW: f64 = 0.5;
 const RECENT: f64 = 0.25;
 const RELEASED_DB: f64 = 1e-4;
+// the samples between two looks at whether the gain path is steady (a block after a release may get there)
+const STEADY_CHECK: usize = 32;
 
 // the larger and the smaller of two values that are never NaN nor zeros of two signs: the bits of jsmath's max and
 // min in a comparison and a select. The levels are +0 or more (the true peaks of `abs`, one that is NaN `f32::MAX`:
@@ -235,6 +237,13 @@ pub struct Limiter {
     // it has let go and its input has been +0 long enough: a block of +0 changes nothing but the places in its
     // rings, it is skipped (`skip`), its output +0
     rest: bool,
+    // its gain path is steady (`steadies`): while no true peak goes over the ceiling a sample is its peaks and its
+    // delayed input, the rings of the gain path only move on (`ahead` samples they are behind)
+    steady: bool,
+    ahead: usize,
+    // the plain path at every sample (the cargo tests: what the steady one skips)
+    #[cfg(test)]
+    plain: bool,
 }
 
 impl Limiter {
@@ -263,6 +272,10 @@ impl Limiter {
             zeros: 0,
             rest_after: latency.max(TRUE_PEAK_TAPS),
             rest: false,
+            steady: false,
+            ahead: 0,
+            #[cfg(test)]
+            plain: false,
         }
     }
 
@@ -295,50 +308,132 @@ impl Limiter {
         self.rest = self.at_rest();
     }
 
-    // (no NaN reaches its comparisons: the levels are +0 or more, the samples finite)
+    // (no NaN reaches its comparisons: the levels are +0 or more, the samples finite). While the gain path is steady
+    // (looked at every STEADY_CHECK samples) a sample is its true peaks and its delayed input clamped: its gain is
+    // exactly 1, the rings of `recent` and the boxcars hold +0 and 1 and only move on (as `skip` moves them, once:
+    // `ahead`). A peak over the ceiling leaves it at once: the rings where the samples before put them, that sample
+    // and the next on the plain path. The same bits as the plain path at every sample (the cargo test
+    // `the_steady_path_is_the_plain_one`); one function, both paths compiled at the first call (chain-prewarm.ts)
     fn render(&mut self, in_l: &[f32], in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
-        for s in 0..out_l.len() {
-            let l = finite(in_l[s] as f64);
-            let r = finite(in_r[s] as f64);
-
-            let peaks = self.peaks.next(l as f32, r as f32);
-            let peak = self.held.next(larger(peaks.lo(), peaks.hi()));
-            if peak != self.last_peak {
-                self.last_peak = peak;
-                self.last_over = if peak > CEILING {
-                    20.0 * log10(peak / CEILING)
-                } else {
-                    0.0
-                };
+        let n = out_l.len();
+        let mut s = 0;
+        while s < n {
+            let end = (s + STEADY_CHECK).min(n);
+            if !self.steady {
+                self.steady = self.steadies();
             }
-            let over = self.last_over;
-            let recent_over = self.recent.next(over);
-            self.fast = larger(over, self.fast * self.fast_release);
-            self.slow = if self.slow > recent_over {
-                larger(recent_over, self.slow * self.fast_release)
-            } else {
-                self.slow + (over - self.slow) * self.slow_coefficient
-            };
-            if self.fast < RELEASED_DB {
-                self.fast = 0.0;
+            if self.steady {
+                while s < end {
+                    let l = finite(in_l[s] as f64);
+                    let r = finite(in_r[s] as f64);
+                    let peak = self.peak(l, r);
+                    if peak > CEILING {
+                        self.leave();
+                        let gain = self.gain(peak);
+                        out_l[s] = larger(-CEILING, smaller(CEILING, self.delay_l.next(l) * gain)) as f32;
+                        out_r[s] = larger(-CEILING, smaller(CEILING, self.delay_r.next(r) * gain)) as f32;
+                        s += 1;
+                        break;
+                    }
+                    // (under the ceiling its over stays 0)
+                    self.last_peak = peak;
+                    out_l[s] = larger(-CEILING, smaller(CEILING, self.delay_l.next(l))) as f32;
+                    out_r[s] = larger(-CEILING, smaller(CEILING, self.delay_r.next(r))) as f32;
+                    self.ahead += 1;
+                    s += 1;
+                }
             }
-            if self.slow < RELEASED_DB {
-                self.slow = 0.0;
+            while s < end {
+                let l = finite(in_l[s] as f64);
+                let r = finite(in_r[s] as f64);
+                let peak = self.peak(l, r);
+                let gain = self.gain(peak);
+                out_l[s] = larger(-CEILING, smaller(CEILING, self.delay_l.next(l) * gain)) as f32;
+                out_r[s] = larger(-CEILING, smaller(CEILING, self.delay_r.next(r) * gain)) as f32;
+                s += 1;
             }
-            let attenuation = larger(self.fast, self.slow);
-            if attenuation != self.last_attenuation {
-                self.last_attenuation = attenuation;
-                self.last_gain = if attenuation > 0.0 {
-                    pow(10.0, -attenuation / 20.0)
-                } else {
-                    1.0
-                };
-            }
-            let gain = smaller(1.0, self.smooth2.next(self.smooth1.next(self.last_gain)));
-
-            out_l[s] = larger(-CEILING, smaller(CEILING, self.delay_l.next(l) * gain)) as f32;
-            out_r[s] = larger(-CEILING, smaller(CEILING, self.delay_r.next(r) * gain)) as f32;
         }
+        self.catch_up();
+    }
+
+    // the true peak of a sample of both sides held over the lookahead and the hold
+    #[inline(always)]
+    fn peak(&mut self, l: f64, r: f64) -> f64 {
+        let peaks = self.peaks.next(l as f32, r as f32);
+        self.held.next(larger(peaks.lo(), peaks.hi()))
+    }
+
+    // the gain of a sample of `peak` on the plain path: its dB over the ceiling, the followers, the averages
+    #[inline(always)]
+    fn gain(&mut self, peak: f64) -> f64 {
+        if peak != self.last_peak {
+            self.last_peak = peak;
+            self.last_over = if peak > CEILING {
+                20.0 * log10(peak / CEILING)
+            } else {
+                0.0
+            };
+        }
+        let over = self.last_over;
+        let recent_over = self.recent.next(over);
+        self.fast = larger(over, self.fast * self.fast_release);
+        self.slow = if self.slow > recent_over {
+            larger(recent_over, self.slow * self.fast_release)
+        } else {
+            self.slow + (over - self.slow) * self.slow_coefficient
+        };
+        if self.fast < RELEASED_DB {
+            self.fast = 0.0;
+        }
+        if self.slow < RELEASED_DB {
+            self.slow = 0.0;
+        }
+        let attenuation = larger(self.fast, self.slow);
+        if attenuation != self.last_attenuation {
+            self.last_attenuation = attenuation;
+            self.last_gain = if attenuation > 0.0 {
+                pow(10.0, -attenuation / 20.0)
+            } else {
+                1.0
+            };
+        }
+        smaller(1.0, self.smooth2.next(self.smooth1.next(self.last_gain)))
+    }
+
+    // the gain path is let go of: its followers at 0, its gain exactly 1, `recent` holding +0, its averages at
+    // exactly 1 (a sample under the ceiling leaves it so: over 0 into `recent`, 1 into the boxcars). The cheap
+    // values first: the boxcars are read only once those hold (a few samples after a release, not under limiting)
+    fn steadies(&self) -> bool {
+        #[cfg(test)]
+        if self.plain {
+            return false;
+        }
+        self.fast == 0.0
+            && self.slow == 0.0
+            && self.last_over == 0.0
+            && self.last_attenuation == 0.0
+            && self.last_gain == 1.0
+            && self.recent.still()
+            && self.smooth1.settled()
+            && self.smooth2.settled()
+    }
+
+    // the rings of the gain path where the samples of the steady path put them
+    #[inline(always)]
+    fn catch_up(&mut self) {
+        if self.ahead > 0 {
+            self.recent.skip(self.ahead);
+            self.smooth1.skip(self.ahead);
+            self.smooth2.skip(self.ahead);
+            self.ahead = 0;
+        }
+    }
+
+    // a peak over the ceiling: the steady path is over (its rings caught up)
+    #[inline(always)]
+    fn leave(&mut self) {
+        self.catch_up();
+        self.steady = false;
     }
 
     // a sample of +0 leaves every value as it is (its windows hold +0, the gain is back at 1, its averages at
@@ -394,6 +489,8 @@ impl Limiter {
         self.last_gain = 1.0;
         self.zeros = 0;
         self.rest = false;
+        self.steady = false;
+        self.ahead = 0;
     }
 }
 
@@ -540,6 +637,42 @@ mod tests {
             assert!(
                 skipped > 100 && woken >= 4,
                 "{rate} Hz: {skipped} blocks skipped, woken {woken} times"
+            );
+        }
+    }
+
+    // the steady path (the gain path let go of: a sample its true peaks and its delayed input) and the plain one at
+    // every sample: the same output and state to the bit, in blocks of any length (it starts at a look, every
+    // STEADY_CHECK samples of a block, and leaves at any sample: notes under the ceiling, over it, silences)
+    #[test]
+    fn the_steady_path_is_the_plain_one() {
+        for (rate, seed) in [(44100.0, 4), (48000.0, 5), (96000.0, 6)] {
+            let [in_l, in_r] = signal(rate, seed);
+            let (mut steady, mut plain) = (Limiter::new(rate), Limiter::new(rate));
+            plain.plain = true;
+            let mut next = noise(seed + 20);
+            let (mut at, mut steadies, mut left) = (0, 0, 0);
+            while at < in_l.len() {
+                let size = [128, 1, 7, 31, 61, 300][(next().abs() * 6.0) as usize % 6];
+                let n = size.min(in_l.len() - at);
+                let (l, r) = (&in_l[at..at + n], &in_r[at..at + n]);
+                let [mut a_l, mut a_r, mut b_l, mut b_r] = [0, 1, 2, 3].map(|_| vec![0.0f32; n]);
+                let was = steady.steady;
+                steady.process(l, r, &mut a_l, &mut a_r);
+                plain.process(l, r, &mut b_l, &mut b_r);
+                for (a, b) in [(&a_l, &b_l), (&a_r, &b_r)] {
+                    let same = a.iter().zip(b.iter()).all(|(a, b)| a.to_bits() == b.to_bits());
+                    assert!(same, "{rate} Hz, the block at {at}: the output differs");
+                }
+                let same = steady.state_bits() == plain.state_bits();
+                assert!(same, "{rate} Hz, the block at {at}: the state differs");
+                steadies += usize::from(steady.steady && !steady.rest);
+                left += usize::from(was && !steady.steady);
+                at += n;
+            }
+            assert!(
+                steadies > 100 && left >= 4,
+                "{rate} Hz: {steadies} blocks steady, left {left} times"
             );
         }
     }

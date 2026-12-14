@@ -40,7 +40,7 @@ pub const MIX: usize = 8;
 pub const PARAMS: usize = 9;
 
 const GLIDE: f64 = 0.01;
-const SILENCE: f32 = 1e-10;
+const SILENCE: f32 = dsp_core::SILENCE as f32;
 /// the samples between two points of the LFO
 pub const SEGMENT: usize = 32;
 /// what a tap is late by with its knob at 0, seconds (5.25 samples at 44.1 kHz)

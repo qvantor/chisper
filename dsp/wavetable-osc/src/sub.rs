@@ -237,6 +237,7 @@ impl Sub {
         scratch: &mut Scratch,
         a: usize,
         b: usize,
+        silent: bool,
     ) {
         if b <= a {
             return;
@@ -305,6 +306,14 @@ impl Sub {
             segment,
             count,
         };
+        if silent {
+            // (its voice silent: its loops at a gain of 0 step its phase as they render, add nothing; its fade goes on)
+            self.phase = render_levels(levels, &points, self.phase, 0.0, &mut scratch.bus.center, a, b);
+            if self.fade > 0 {
+                self.fade = 0.max(self.fade - (b - a) as i32);
+            }
+            return;
+        }
         if still && centred && self.fade <= 0 {
             // steady in the centre: the gain in the render loop
             let (g, _) = gains(level[0] as f64, 0.0);
@@ -518,6 +527,7 @@ impl Source for Sub {
             &mut shared.scratch,
             cx.a,
             cx.b,
+            cx.silent,
         );
         if self.serial == shared.sub_serial {
             shared.sub = SubPhase {
@@ -636,6 +646,7 @@ mod tests {
                 modulation: &modulation,
                 a: 0,
                 b: BLOCK,
+                silent: false,
             };
             sub.render(&cx, store, shared);
             let bus = &shared.scratch.bus;
@@ -862,6 +873,7 @@ mod tests {
             modulation: &modulation,
             a: 0,
             b: BLOCK,
+            silent: false,
         };
         shared.scratch.bus.clear(0, BLOCK);
         without_memory(|| {

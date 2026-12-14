@@ -150,7 +150,11 @@ time).
   `window`/`document`. In hot JS loops don't chain per-sample calls returning doubles through closures or
   polymorphic sites (V8 boxes them): run each stage over the block in typed arrays.
 - **Cores never allocate in a block**, only in constructors or when a buffer grows. Every core call restores the
-  exported `__stack_pointer` (a trap leaves it moved; `instantiateCore` wraps the exports).
+  exported `__stack_pointer` (a trap leaves it moved; `instantiateCore` wraps the exports). A note taken
+  (`Scope::on`, in the message of its event, not in `process`) reserves what its blocks take (`Voice::reserve`: its
+  buffers and those of the shared at the blocks of the node, the room of a mix table a unison voice in the pool,
+  `Shared::reserve_mixes`, the weights of the upsampling): the first chord of a page grew the memory in its blocks
+  (`nothing_allocates_in_the_first_blocks_of_a_chord`, `the_first_blocks_of_notes_allocate_nothing`).
 - **A static table read in lanes is aligned to a line** (`Phases` of `fir.rs`): an array of f32 is aligned to 4,
   and where the data before it grew a load of four of its lanes came across a page (16 KiB on Apple silicon): the
   same code of the limiter 45 % slower in one build than in the other.
@@ -301,7 +305,9 @@ destination`.
   the latency of the effect; gains glide 10 ms; a slot that is off is a wire and its effect forgotten once faded;
   a slot whose effect is late crosses between its input as it is and the late one as it starts and stops; one that
   sounds and leaves the order fades out where it is, the new order waits for it), the mute (with a time: its fade
-  ends that long after it, however late the message comes) and the master gain, the limiter (`chain_new` without it for a render at another rate). A silent chain
+  ends that long after it, however late the message comes) and the master gain, the limiter (`chain_new` without it
+  for a render at another rate). An effect takes a signal under `SILENCE` of dsp-core (-140 dBFS) for silence: its
+  tail ends there, it rests once its input and its output are under it. A silent chain
   skips its slots (`Unit::rest`: the bits of rendering them; its routes are worked out at rest too, the knobs
   they move set before). A trap inside an effect (its block, a knob, a rest, its sound forgotten: every call of a unit)
   drops that effect alone (`work` in memory before the call, `chain_fail`/`chain_resume` from the `step` the block
@@ -325,6 +331,9 @@ destination`.
   (`fade_stage`, cold); a clear ends a switch on its way. The limiter stays allocated in both modes; its trap and its
   Retry are those of the last stage either way (`LIMITER_STAGE`). The export renders through the mode of the page
   (`RenderSound.masterStage`), headroom without either.
+  The gain path of the limiter let go of (`steadies`, looked at every 32 samples), a sample under the ceiling is its
+  true peaks and its delayed input, the rings of the gain path moved on once a block (the bits of the plain path:
+  `the_steady_path_is_the_plain_one`).
 - FX (`synth/fx/`): effects are defined in `FX_REGISTRY` (`fx/effects/`) with params/ranges from `FX_PARAMS` of
   `libs/preset-schema`; a definition gives its params as the core takes them (`core()`: a knob in BPM at the tempo,
   the era of the reverb as the values of its stage; `CHAIN_KEYS` of `chain-params.ts` is their order in the crate).
@@ -473,8 +482,10 @@ destination`.
   A trap in a voice (as it renders or as its filter finishes its block; those filtered together all end)
   ends only that voice.
 - The core (`dsp/wavetable-osc/src`): `scope.rs` (the voices of a node, filtered in pairs; up to four wide ones,
-  `interleaves` of `filter.rs`, two pairs in one loop), `voice.rs`, `source.rs` (oscillators, noise and sub as
-  slots of the trait `Source`, summed in that order), `timeline.rs` (AudioParam semantics),
+  `interleaves` of `filter.rs`, two pairs in one loop; boxed, kilobytes each: one that ends moves pointers, and those
+  that end in a block are freed at the next note taken, `retired`, not between the voices), `voice.rs`, `source.rs`
+  (oscillators, noise and sub as slots of the trait `Source`, summed in that order), `timeline.rs` (AudioParam
+  semantics),
   `envelope.rs`, `lfo.rs`, `modulation.rs` (routes), `filter.rs`, `velocity.rs`, `noise.rs`, `sub.rs`, `store.rs`,
   `shared.rs` (phrases, LFOs, the phase of the last sub for Contiguous, the macros: rendered once a block, the levels
   that wait for their frames, `macro_epochs`, one a macro, wake the routes of the voices that read it), `targets.rs`
@@ -485,6 +496,15 @@ destination`.
   `stepped_end` of those in doubles), the same bits; a loop that steps its phase otherwise changes its early return
   too (`a_loop_at_a_gain_of_0_adds_nothing_and_steps_its_phase_as_it_renders`). In the mixes of an oscillator (no
   width) that side is `Channels::A(Some(side))`.
+- A voice whose ENV 1 is at 0 over a whole block (a note held at a sustain of 0, a mono voice lingering at 0) is
+  silent (`silent` of `Voice::render` and `RenderCx`): its sources at a gain of 0 (the loops above: the same phases,
+  fades, drifts and mixes built), its noise stepped with nothing read (its position, fade, source and end as it
+  renders them: `a_silent_noise_steps_on_as_one_that_renders`), nothing mixed, its filter resting
+  (`VoiceFilter::rest`: its sound and its coefficients forgotten, a type that waits taken at once), its envelopes, LFOs
+  and routes going on; a retrigger after it starts the filter from silence and from the design of its knobs there, as
+  a new note does (`a_silent_voice_steps_on_as_one_that_renders_its_silence`: the bits of a voice that renders its
+  silence and rests its filter at its end; `a_filter_that_rested_plays_on_as_a_fresh_one`; the golden `a pluck held at
+  a sustain of 0 …`).
 - The sub (`sub.rs`): one voice, its own loop (the levels read as an oscillator reads them, `render11`/
   `render21_same` of `voice.rs`, kept out of `Voice::process`: `NO_INLINE` of `scripts/wasm.mjs`). Its shapes are
   tables of one frame `sub:<shape>` (`sub-shapes.ts`: measured spectra), the Sine is the sine of the store.

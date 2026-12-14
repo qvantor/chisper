@@ -338,7 +338,7 @@ describe('the reverb', () => {
     ] as [string, Partial<ReverbDspParams>, Partial<ReverbDspParams>, number][])(
       '%s moved by an envelope follows it in 10 ms, a knob glides like tape',
       (_, from, to, earlier) => {
-        const pulse: Input = (at) => impulse(at - frame(0.05)) + 1e-8 * impulse(at);
+        const pulse: Input = (at) => impulse(at - frame(0.05)) + 2e-7 * impulse(at);
         const onset = (changes: Change[], params = from) =>
           render({ er: 1, ...params }, 0.3, pulse, changes).mono.findIndex((value) => Math.abs(value) > 1e-6);
         const target = onset([], { ...from, ...to });
@@ -421,7 +421,7 @@ describe('the reverb', () => {
     it('renders a silence until its longest path has drained, then skips the blocks', () => {
       // the predelay at its most, the last early reflection, the diffusers and the longest line of the
       // largest hall: 0.908 s, 338 blocks at 48 kHz after the block of a sound (one too quiet to ring on)
-      const { idle } = render({}, 1.5, (at) => 2e-10 * impulse(at));
+      const { idle } = render({}, 1.5, (at) => 2e-7 * impulse(at));
       expect(idle.indexOf(true)).toBe(338);
       expect(idle.slice(338).every(Boolean)).toBe(true);
     });

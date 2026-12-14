@@ -13,7 +13,7 @@ use crate::shared::{Shared, PARAMS};
 use crate::store::Store;
 use crate::timeline::{Kind, Timeline};
 use crate::voice::{Params, Voice, VoiceOptions, DETUNES};
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::sync::atomic::{compiler_fence, Ordering};
 use dsp_core::filter_model::Layout;
 use dsp_core::finite;
@@ -28,6 +28,8 @@ pub const LINEAR: u32 = 4;
 
 /// the voices whose filters finish in one loop (filter::run_group): two pairs of lanes
 const GROUP: usize = 4;
+// a render quantum: the blocks of a node before its first one
+const BLOCK: usize = 128;
 
 // what the scope does of a block, for fail(): in memory before each call of a voice that may trap
 #[derive(Clone, Copy)]
@@ -61,7 +63,11 @@ pub struct Scope {
     rate: f64,
     // the range of each param (its descriptor)
     ranges: [(f32, f32); PARAMS],
-    voices: Vec<ScopeVoice>,
+    // (boxed: one that ends moves the pointers of those after it, not their kilobytes)
+    voices: Vec<Box<ScopeVoice>>,
+    // the voices that ended as they rendered (their versions and mixes given back), freed at the next note taken
+    // or as the node goes: not in a block, between the voices (the room of all of them reserved: `on`)
+    retired: Vec<Box<ScopeVoice>>,
     frames: usize,
     // the params of a voice in a block (PARAMS × frames), the outputs of the voices of a group and the sum (left,
     // then right)
@@ -87,7 +93,7 @@ pub struct Scope {
     cursor: usize,
     work: Work,
     // a voice that trapped while it ended (fail): dropped at the next call
-    failed: Option<ScopeVoice>,
+    failed: Option<Box<ScopeVoice>>,
     // the voices that started (id, frame it started at, frame it was scheduled at) and ended since the last read
     pub started: Vec<[f64; 3]>,
     pub ended: Vec<f64>,
@@ -131,6 +137,7 @@ impl Scope {
             rate,
             ranges,
             voices: Vec::new(),
+            retired: Vec::new(),
             frames: 0,
             params: Vec::new(),
             outs: core::array::from_fn(|_| Vec::new()),
@@ -172,6 +179,12 @@ impl Scope {
         self.voices.len()
     }
 
+    /// the voices that ended and wait to be freed
+    #[cfg(test)]
+    pub fn retired(&self) -> usize {
+        self.retired.len()
+    }
+
     /// the events the timelines of the voices hold
     pub fn events(&self) -> usize {
         self.voices
@@ -181,7 +194,10 @@ impl Scope {
     }
 
     fn voice(&mut self, id: f64) -> Option<&mut ScopeVoice> {
-        self.voices.iter_mut().find(|voice| voice.id == id)
+        self.voices
+            .iter_mut()
+            .find(|voice| voice.id == id)
+            .map(|voice| &mut **voice)
     }
 
     /// a voice of a note: its options and the values of its params at the note on; `report`: it tells its start on
@@ -199,19 +215,23 @@ impl Scope {
         shared: &mut Shared,
     ) {
         let (rate, ranges) = (self.rate, self.ranges);
+        self.retired.clear();
         let mut created = Voice::new(rate, options, shared);
         if linger {
             created.linger();
         }
-        let mut voice = ScopeVoice {
+        // (the blocks of the node, a render quantum before its first one)
+        created.reserve(if self.frames > 0 { self.frames } else { BLOCK }, shared);
+        let mut voice = Box::new(ScopeVoice {
             id,
             voice: created,
             timelines: core::array::from_fn(|k| Timeline::new(rate, values[k], ranges[k].0, ranges[k].1)),
             direct: Vec::new(),
             report,
             reported: false,
-        };
+        });
         self.voices.reserve(1);
+        self.retired.reserve(self.voices.len() + 1);
         self.started.reserve(self.voices.len() + 1);
         self.ended.reserve(self.voices.len() + 1);
         voice.voice.attach(store, shared);
@@ -565,7 +585,11 @@ impl Scope {
             self.cursor += 1;
         } else {
             self.ended.push(self.voices[self.cursor].id);
-            self.voices.remove(self.cursor);
+            let voice = self.voices.remove(self.cursor);
+            // (within the room `on` reserved: no allocation, nothing freed here)
+            if self.retired.len() < self.retired.capacity() {
+                self.retired.push(voice);
+            }
         }
     }
 
@@ -662,6 +686,7 @@ impl Scope {
     /// every voice ends (the node is gone): their versions and mixes are given back
     pub fn end(&mut self, store: &mut Store, shared: &mut Shared) {
         self.failed = None;
+        self.retired.clear();
         while let Some(mut voice) = self.voices.pop() {
             voice.voice.end(store, shared);
         }

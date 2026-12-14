@@ -30,6 +30,7 @@ use dsp_core::blocks::{louder, loudest, Smoothed};
 use dsp_core::consts::MAKEUP_TABLES;
 use dsp_core::simd::F64x2;
 use dsp_core::stereo::{Chain, StereoBiquad, StereoDcBlocker, CHAIN_LATENCY, INPUT_CARRY};
+use dsp_core::SILENCE;
 use jsmath::{max, min, pow, round};
 
 // the params, in the order of DISTORTION_KEYS of distortion-wasm.ts
@@ -42,7 +43,6 @@ pub const PARAMS: usize = 4;
 const TONE_OPEN: f64 = 20000.0;
 const GLIDE: f64 = 0.01;
 const DC_CUTOFF: f64 = 5.0;
-const SILENCE: f64 = 1e-10;
 const BLOCK: usize = 128;
 const BUTTERWORTH_Q: f64 = -3.01;
 const DISTORTION_LATENCY: f64 = CHAIN_LATENCY as f64;

@@ -127,12 +127,16 @@ reference may have no setting. A baseline of before it was taken at normal (256 
   second output of the engine node, there in the perf build only and filled while the probe listens) and after the
   limiter (L1).
 - **The DSP** (Node): voices (held, a moving position on 16 frames and on 256, a chord of 12 notes × 2 × u8 struck every 40 blocks:
-  its attack, the direct path and the mix builds under the budget), table building, the effects and the limiter
+  its attack, the direct path and the mix builds under the budget; `scope chord silent`, `… low12`, `… noise`: 8 notes ×
+  2 × u16 held after ENV 1 came down to a sustain of 0; the worst block, in ms, of the first chord of a page (a new
+  instance of the core) and of 32 voices ending in one block: `… worst block`), table building, the effects and the limiter
   each alone (units of the chain, a half of the engine core; in a tree before them their own cores, under the same
   names; the EQ: `eq` both bands, `eq neutral` its shelves at 0 dB, `chain eq` and `chain eq, lfos` its bands moved
   as lines; the filter: `fxfilter ladder24 drive` MG Low 24 driven and resonant, `fxfilter low12` the plain sections,
   `fxfilter low12 pan` its channels apart, `fxfilter at rest`, `fx fxfilter, cutoff lfo` its cutoff swept alone (the
-  designs of its cells), `fx fxfilter pan, cutoff lfo` with Pan moved too), the whole chain (`chain S5`, `chain every effect`, with LFOs on its knobs, with no effect, at rest), each
+  designs of its cells), `fx fxfilter pan, cutoff lfo` with Pan moved too), the whole chain (`chain S5`, `chain every effect`, with LFOs on its knobs, with no effect, at rest; `chain tail
+  reverb 10 s`, `chain tail delay fb 0.9`: the work of a tail after a burst, ms, and `, to rest` where the output is
+  +0 for good, ms of sound), each
   effect alone in the chain without its limiter, whose cost follows the level it is given (`fx <effect>`: at rest;
   `, lfos`: two routes on its own knobs; `, lfo mix`: one on its mix, a line a sample of its slot; `fx none` the
   bare chain, what the others are read over), the whole node (`engine chord S5`, `engine chord, no effect`: the

@@ -2253,7 +2253,17 @@ impl Source for Osc {
     }
 
     fn render(&mut self, cx: &RenderCx, store: &mut Store, shared: &mut Shared) {
-        render_osc(cx.ctx, self, cx.modulation, cx.params, cx.a, cx.b, store, shared);
+        render_osc(
+            cx.ctx,
+            self,
+            cx.modulation,
+            cx.params,
+            cx.a,
+            cx.b,
+            cx.silent,
+            store,
+            shared,
+        );
     }
 
     /// its version and the one a crossfade goes to (nothing that allocates)
@@ -2353,6 +2363,8 @@ pub struct Voice {
     linger: f64,
     in_phrase: bool,
     joined: bool,
+    // the mix tables it may hold (its unisons), counted by the shared while it plays (`Shared::need_mixes`)
+    mixes_needed: usize,
     phrase: f64,
     // the seed of its LFOs (VoiceOptions), the next one at every flip of its gate (a retrigger)
     seed: u32,
@@ -2360,6 +2372,12 @@ pub struct Voice {
     pub ended: bool,
     // it traps as it finishes a block (set_trap: the specs of the perf build)
     trap: bool,
+    // it renders its blocks at ENV 1 at 0 as those of a sound (the cargo tests: what a silent block skips)
+    #[cfg(test)]
+    pub loud: bool,
+    // the silent blocks it skipped
+    #[cfg(test)]
+    pub silences: usize,
     block_frame: f64,
     pub started_at: f64,
     unison: f64,
@@ -2459,11 +2477,16 @@ impl Voice {
             linger: 0.0,
             in_phrase,
             joined: false,
+            mixes_needed: 0,
             phrase: options.phrase,
             seed: options.seed,
             started: false,
             ended: false,
             trap: false,
+            #[cfg(test)]
+            loud: false,
+            #[cfg(test)]
+            silences: 0,
             block_frame: 0.0,
             started_at: -1.0,
             unison: 0.0,
@@ -2484,9 +2507,28 @@ impl Voice {
     pub fn attach(&mut self, store: &mut Store, shared: &mut Shared) {
         self.joined = shared.join_phrase(self.phrase, !self.in_phrase);
         each_source!(self.slots, source => source.attach(store));
+        self.mixes_needed = self.unisons();
+        shared.need_mixes(self.mixes_needed);
         if cfg!(feature = "perf") {
             shared.counts[VOICES] += 1.0;
         }
+    }
+
+    /// what its blocks of `frames` take, allocated as its note is taken (before attach: nothing of the store or the
+    /// shared is held yet): its buffers and those of the shared, the room of its mix tables in the pool, the weights
+    /// of their upsampling
+    pub fn reserve(&mut self, frames: usize, shared: &mut Shared) {
+        self.grow(frames, shared);
+        shared.reserve_mixes(self.unisons());
+        if !shared.upsamplers.iter().any(|(ratio, _)| *ratio == 2) {
+            shared.upsamplers.reserve(1);
+            shared.upsamplers.push((2, upsampler(2)));
+        }
+    }
+
+    // the unison voices of its oscillators: the mix tables it may hold (one a voice)
+    fn unisons(&self) -> usize {
+        self.slots.oscs.iter().flatten().map(|osc| osc.voices).sum()
     }
 
     fn grow(&mut self, length: usize, shared: &mut Shared) {
@@ -2550,6 +2592,8 @@ impl Voice {
         if self.joined {
             shared.leave_phrase(self.phrase);
         }
+        shared.unneed_mixes(self.mixes_needed);
+        self.mixes_needed = 0;
         if cfg!(feature = "perf") {
             shared.counts[VOICES] -= 1.0;
             shared.counts[UNISON] -= self.unison;
@@ -2563,6 +2607,12 @@ impl Voice {
     #[cfg(feature = "perf")]
     pub fn set_trap(&mut self) {
         self.trap = true;
+    }
+
+    /// its filter rests as in a silent block (VoiceFilter::rest)
+    #[cfg(test)]
+    pub fn rest_filter(&mut self) {
+        self.filter.rest();
     }
 
     pub fn sample_rate(&self) -> f64 {
@@ -2855,6 +2905,12 @@ impl Voice {
         let b = max(a, min(nf, self.stop_frame - frame));
         self.filter.restart(restart);
         self.envelopes[0].render(frame, a, b);
+        // ENV 1 at 0 over the whole block (a note held at a sustain of 0, a mono voice that lingers at 0): nothing of
+        // it is heard. Its sources step on at a gain of 0 (their loops add nothing: the same state after the block),
+        // its filter rests (a retrigger starts it from silence, as a new note); the envelopes, LFOs and routes go on
+        let silent = self.envelopes[0].constant && self.envelopes[0].value == 0.0;
+        #[cfg(test)]
+        let silent = silent && !self.loud;
         // (the ranges of the routes of the knobs of the filter held for a change of its type: with it, before the
         // sources of the routes are asked for, which render those the routes held read, and the routes of the cutoff)
         self.filter.switch_type();
@@ -2929,11 +2985,26 @@ impl Voice {
                 modulation: &self.modulation,
                 a,
                 b,
+                silent,
             };
             each_source!(self.slots, source => source.render(&cx, store, shared));
         }
         out_l.fill(0.0);
         out_r.fill(0.0);
+        if silent {
+            #[cfg(test)]
+            {
+                self.silences += 1;
+            }
+            if self.filter.on {
+                self.filter.rest();
+            }
+            if self.stop_frame - frame <= nf {
+                self.end(store, shared);
+                return (false, None);
+            }
+            return (true, None);
+        }
         let s = &shared.scratch.bus;
         let filtered = self.filter.on.then_some((a, b));
         if filtered.is_some() {
@@ -5215,7 +5286,10 @@ fn release_mixes(osc: &mut Osc, shared: &mut Shared) {
     }
 }
 
-// an oscillator over a..b, added to the channels of the voice
+// an oscillator over a..b, added to the channels of the voice; `silent`: its voice is (ENV 1 at 0 over the block),
+// its voices at a gain of 0 (their loops step their phases as they render, add nothing), the decisions of the block
+// as they are (its mixes built, its fades and crossfades going on), nothing mixed into the channels
+#[allow(clippy::too_many_arguments)]
 fn render_osc(
     ctx: &Ctx,
     osc: &mut Osc,
@@ -5223,6 +5297,7 @@ fn render_osc(
     params: &Params,
     a: usize,
     b: usize,
+    silent: bool,
     store: &mut Store,
     shared: &mut Shared,
 ) {
@@ -5462,8 +5537,9 @@ fn render_osc(
     if next.is_none() && constant_gain && osc.width.is_none() && !split && !matches!(pan, Pan::Moving) {
         // straight into the channels of the voice; a still pan off the centre: the side voices × the gains of their
         // sides, the centre one (of an odd count) into a_center, then into both sides (an even count: no pass more)
-        let g = gain[0] as f64 * osc.level;
+        let g = if silent { 0.0 } else { gain[0] as f64 * osc.level };
         let (channels, centre) = match pan {
+            _ if silent => (Channels::Voice, false),
             Pan::Still(gl, gr) => (Channels::Panned(gl, gr), osc.voices % 2 == 1),
             _ => (Channels::Voice, false),
         };
@@ -5510,7 +5586,7 @@ fn render_osc(
         }
         _ => None,
     };
-    {
+    if !silent {
         let s = &mut shared.scratch;
         s.a_left[a..b].fill(0.0);
         s.a_right[a..b].fill(0.0);
@@ -5524,7 +5600,7 @@ fn render_osc(
         osc.saved_phases = osc.phases;
         osc.saved_fades = osc.fades;
     }
-    let level = osc.level;
+    let level = if silent { 0.0 } else { osc.level };
     render_voices(
         ctx,
         osc,
@@ -5549,7 +5625,7 @@ fn render_osc(
         // the new version from the same phases and fades, on frames of its own
         osc.phases = osc.saved_phases;
         osc.fades = osc.saved_fades;
-        {
+        if !silent {
             let s = &mut shared.scratch;
             s.b_left[a..b].fill(0.0);
             s.b_right[a..b].fill(0.0);
@@ -5582,16 +5658,21 @@ fn render_osc(
         let mut done = osc.crossfade;
         let s = &mut shared.scratch;
         let fade = |a: f32, b: f32, share: f64| (a as f64 + (b as f64 - a as f64) * share) as f32;
-        for i in a..b {
-            let share = min(1.0, done / ctx.crossfade_length);
-            s.a_left[i] = fade(s.a_left[i], s.b_left[i], share);
-            s.a_right[i] = fade(s.a_right[i], s.b_right[i], share);
-            s.a_center[i] = fade(s.a_center[i], s.b_center[i], share);
-            if split {
-                s.a_mid_left[i] = fade(s.a_mid_left[i], s.b_mid_left[i], share);
-                s.a_mid_right[i] = fade(s.a_mid_right[i], s.b_mid_right[i], share);
+        if silent {
+            // (a whole number of samples: the sum of one after the other below)
+            done += (b - a) as f64;
+        } else {
+            for i in a..b {
+                let share = min(1.0, done / ctx.crossfade_length);
+                s.a_left[i] = fade(s.a_left[i], s.b_left[i], share);
+                s.a_right[i] = fade(s.a_right[i], s.b_right[i], share);
+                s.a_center[i] = fade(s.a_center[i], s.b_center[i], share);
+                if split {
+                    s.a_mid_left[i] = fade(s.a_mid_left[i], s.b_mid_left[i], share);
+                    s.a_mid_right[i] = fade(s.a_mid_right[i], s.b_mid_right[i], share);
+                }
+                done += 1.0;
             }
-            done += 1.0;
         }
         osc.crossfade = done;
         if done >= ctx.crossfade_length {
@@ -5610,6 +5691,9 @@ fn render_osc(
             // (its voices played it directly at their pitches)
             osc.sources = [SourceFade::NONE; MAX_UNISON];
         }
+    }
+    if silent {
+        return;
     }
     // (a pan off the centre: the values of the block again, the voices rendered)
     let panned = match pan {

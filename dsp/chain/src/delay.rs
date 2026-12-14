@@ -57,7 +57,7 @@ const GLIDE: f64 = 0.01;
 /// seconds of the one-pole the time goes through, its knob and its routes (and those of Pan): the Audio Unit's,
 /// an LFO on its times at 2 to 16 Hz (delay.json, `lfo`: 22.7 ms, within 3 samples of its renders)
 pub const TIME_SMOOTHING: f64 = 0.0227;
-const SILENCE: f32 = 1e-10;
+const SILENCE: f32 = dsp_core::SILENCE as f32;
 
 // a ring of a power of two; `at` is where the next sample goes
 struct Ring {
