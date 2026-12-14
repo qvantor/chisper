@@ -4,6 +4,7 @@ import hexToRgba from 'hex-to-rgba';
 import { Tooltip } from 'antd';
 import { AiOutlineIdcard } from 'react-icons/ai';
 import { SwitchKey, SwitchKeys, text10, text12, theme } from '@chisper/ui-kit';
+import { PresetSort } from '@chisper/preset-schema';
 import {
   Bar,
   BarTitle,
@@ -17,6 +18,8 @@ import {
   Spacer,
   TipWrap,
 } from '../../common/components';
+import { packCount, PACK_SEARCH_HINT } from '../hooks/pack-list';
+import { BrowserScreen } from '../hooks/use-pack-browser';
 import { PresetBrowserState } from '../hooks/use-preset-browser';
 import {
   CloseKey,
@@ -37,6 +40,10 @@ import {
   TextKey,
 } from './preset-filters';
 import { PresetList } from './preset-list';
+import { BrowseKeys, PacksSummary } from './packs/browse-keys';
+import { PackCard } from './packs/pack-card';
+import { PackFilterGroups, GenreColumn } from './packs/pack-filters';
+import { PackGrid } from './packs/pack-grid';
 
 const { colors } = theme;
 
@@ -51,11 +58,11 @@ const Root = styled.div<{ $bottom: number }>`
 // would have none): the card in place of the list while it is open, CARD over the list opens it, as on a phone
 const NARROW_WIDTH = 900;
 
-// a ref of the root of the window and whether it is narrow: kept alone, so a new size renders the window only when
-// that flips (not measured yet: the card beside the list)
+// a ref of the root of the window, whether it is narrow and whether it was measured yet: kept alone, so a new size
+// renders the window only when that flips (not measured yet: the card beside the list, but nothing closed for it)
 const useNarrow = <T extends HTMLElement>() => {
   const ref = React.useRef<T>(null);
-  const [narrow, setNarrow] = React.useState(false);
+  const [narrow, setNarrow] = React.useState<boolean | null>(null);
   React.useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -66,7 +73,7 @@ const useNarrow = <T extends HTMLElement>() => {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return [ref, narrow] as const;
+  return [ref, narrow ?? false, narrow !== null] as const;
 };
 
 // the categories and the filters, the list, the card of the selected preset; a narrower window narrows the columns
@@ -194,87 +201,223 @@ interface Props {
   onOpenClip: () => void;
 }
 
-// the window of the presets on a computer: PRESETS, the lists and × on its header; the categories and the filters,
-// the list, the card on its screen (a narrow one: the card in place of the list while it is open)
+// the window of the presets on a computer: PRESETS (and PACKS, once there are packs), the lists (the packs: what they
+// have) and × on its header; the categories and the filters, the list, the card on its screen (a narrow one: the card
+// in place of the list while it is open); the genres and the filters, the covers, the card of a pack on the screen of
+// the packs
 export const PresetWindow = ({ browser, bottom, onOpenClip }: Props) => {
-  const { tab, filter, changeFilter, choices } = browser;
-  const [root, narrow] = useNarrow<HTMLDivElement>();
+  const { packs } = browser;
+  const [root, narrow, measured] = useNarrow<HTMLDivElement>();
+  // the card of the selected preset in place of the list (a narrow window; the card of a pack: `cardOpen` of the
+  // packs, open on the pack of a link, as on a phone)
   const [cardOpen, setCardOpen] = React.useState(false);
-  // (the card beside the list again, or no preset, Init: the list, not the card, as the window narrows again)
+  // (the card beside the list again, or nothing to show, Init: the list, not the card, as the window narrows again)
   if (cardOpen && (!narrow || browser.selected === null)) setCardOpen(false);
+  // (the card of the pack of a link stays open until the window is measured: a narrow one shows it)
+  const { cardOpen: packOpen, closeCard } = packs;
+  React.useEffect(() => {
+    if (measured && !narrow && packOpen) closeCard();
+  }, [measured, narrow, packOpen, closeCard]);
+  const chooseScreen = (screen: BrowserScreen) => {
+    setCardOpen(false);
+    packs.chooseScreen(screen);
+  };
+  const onPacks = packs.screen === 'packs';
   return (
     <Root ref={root} $bottom={bottom} role='region' aria-label='Presets' data-testid='preset-window'>
       <Bar>
-        <BarTitle>PRESETS</BarTitle>
+        {packs.hasPacks ? (
+          <BrowseKeys browser={browser} onChange={chooseScreen} />
+        ) : (
+          <BarTitle>PRESETS</BarTitle>
+        )}
         <Spacer />
-        <HeaderTabs aria-label='Lists' options={listKeys} value={tab} onChange={browser.chooseList} />
+        {onPacks ? (
+          <PacksSummary packs={packs} />
+        ) : (
+          <HeaderTabs
+            aria-label='Lists'
+            options={listKeys}
+            value={browser.tab}
+            onChange={browser.chooseList}
+          />
+        )}
         <CloseKey onClick={browser.close} />
       </Bar>
       <Screen className={narrow ? 'narrow' : undefined}>
-        <Nav aria-label='Categories and filters'>
-          <GroupHead>Categories</GroupHead>
-          {/* the categories of every preset, or of the list of this browser: those it has, how many of it in each */}
-          <CategoryColumn counts={browser.categoryCounts} filter={filter} onChange={changeFilter} />
-          <GroupHead>
-            Character
-            <TextKey disabled={choices === 0} onClick={browser.clearFilters}>
-              Clear all
-            </TextKey>
-          </GroupHead>
-          <CharacterChips filter={filter} onChange={changeFilter} />
-          <GroupHead>Features</GroupHead>
-          <FeatureChips filter={filter} onChange={changeFilter} />
-          <GroupHead>Origin</GroupHead>
-          <OriginChips filter={filter} onChange={changeFilter} />
-        </Nav>
-        {cardOpen ? (
-          <PresetCard browser={browser} onBack={() => setCardOpen(false)} onOpenClip={onOpenClip} />
+        {onPacks ? (
+          <PacksScreen browser={browser} narrow={narrow} />
         ) : (
-          <Main>
-            <Toolbar>
-              <SearchField $search={browser.$search} placeholder={searchHint(tab)} />
-              {!browser.personal && (
-                <Sort aria-label='Sort'>
-                  {SORTS.map(({ name, label, hint, value }) => (
-                    <SwitchKey
-                      key={value}
-                      name={name}
-                      label={label}
-                      hint={hint}
-                      on={browser.sort === value}
-                      lit={colors.secondAccent}
-                      onChange={() => browser.setSort(value)}
-                    />
-                  ))}
-                </Sort>
-              )}
-              {narrow && (
-                <Tooltip title={browser.selected ? 'The card of the selected preset' : 'No preset is open'}>
-                  <TipWrap>
-                    <CardKey disabled={browser.selected === null} onClick={() => setCardOpen(true)}>
-                      <AiOutlineIdcard />
-                      CARD
-                    </CardKey>
-                  </TipWrap>
-                </Tooltip>
-              )}
-            </Toolbar>
-            <PresetList key={tab} browser={browser} />
-            <Footer>
-              <span role='status'>{countLabel(browser.total)}</span>
-              <Spacer />
-              <kbd>↑</kbd>
-              <kbd>↓</kbd>
-              <span className='hint'>Step</span>
-              <kbd>Space</kbd>
-              <span className='hint'>Play clip</span>
-              <kbd>Esc</kbd>
-              <span className='hint'>Close</span>
-            </Footer>
-          </Main>
+          <PresetsScreen
+            browser={browser}
+            narrow={narrow}
+            cardOpen={cardOpen}
+            setCardOpen={setCardOpen}
+            onOpenClip={onOpenClip}
+          />
         )}
-        {!narrow && <PresetCard browser={browser} onOpenClip={onOpenClip} />}
       </Screen>
     </Root>
+  );
+};
+
+interface ScreenProps {
+  browser: PresetBrowserState;
+  narrow: boolean;
+}
+
+// the sorts of a list on its strip, the one on lit
+const SortKeys = ({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: PresetSort;
+  onChange: (sort: PresetSort) => void;
+}) => (
+  <Sort aria-label={label}>
+    {SORTS.map(({ name, label: plate, hint, value: sort }) => (
+      <SwitchKey
+        key={sort}
+        name={name}
+        label={plate}
+        hint={hint}
+        on={value === sort}
+        lit={colors.secondAccent}
+        onChange={() => onChange(sort)}
+      />
+    ))}
+  </Sort>
+);
+
+// CARD: the card of what is chosen in place of the list (a narrow window); `title` says what it opens, or why not
+const CardToggle = ({
+  title,
+  disabled,
+  onOpen,
+}: {
+  title: string;
+  disabled: boolean;
+  onOpen: () => void;
+}) => (
+  <Tooltip title={title}>
+    <TipWrap>
+      <CardKey disabled={disabled} onClick={onOpen}>
+        <AiOutlineIdcard />
+        CARD
+      </CardKey>
+    </TipWrap>
+  </Tooltip>
+);
+
+// the keys of the browser under its list
+const KeysHint = ({ play }: { play: string }) => (
+  <>
+    <kbd>↑</kbd>
+    <kbd>↓</kbd>
+    <span className='hint'>Step</span>
+    <kbd>Space</kbd>
+    <span className='hint'>{play}</span>
+    <kbd>Esc</kbd>
+    <span className='hint'>Close</span>
+  </>
+);
+
+const PresetsScreen = ({
+  browser,
+  narrow,
+  cardOpen,
+  setCardOpen,
+  onOpenClip,
+}: ScreenProps & {
+  // the card in place of the list (a narrow window)
+  cardOpen: boolean;
+  setCardOpen: (open: boolean) => void;
+  onOpenClip: () => void;
+}) => {
+  const { tab, filter, changeFilter, choices } = browser;
+  return (
+    <>
+      <Nav aria-label='Categories and filters'>
+        <GroupHead>Categories</GroupHead>
+        {/* the categories of every preset, or of the list of this browser: those it has, how many of it in each */}
+        <CategoryColumn counts={browser.categoryCounts} filter={filter} onChange={changeFilter} />
+        <GroupHead>
+          Character
+          <TextKey disabled={choices === 0} onClick={browser.clearFilters}>
+            Clear all
+          </TextKey>
+        </GroupHead>
+        <CharacterChips filter={filter} onChange={changeFilter} />
+        <GroupHead>Features</GroupHead>
+        <FeatureChips filter={filter} onChange={changeFilter} />
+        <GroupHead>Origin</GroupHead>
+        <OriginChips filter={filter} onChange={changeFilter} />
+      </Nav>
+      {cardOpen ? (
+        <PresetCard browser={browser} onBack={() => setCardOpen(false)} onOpenClip={onOpenClip} />
+      ) : (
+        <Main>
+          <Toolbar>
+            <SearchField $search={browser.$search} placeholder={searchHint(tab)} />
+            {!browser.personal && <SortKeys label='Sort' value={browser.sort} onChange={browser.setSort} />}
+            {narrow && (
+              <CardToggle
+                title={browser.selected ? 'The card of the selected preset' : 'No preset is open'}
+                disabled={browser.selected === null}
+                onOpen={() => setCardOpen(true)}
+              />
+            )}
+          </Toolbar>
+          <PresetList key={tab} browser={browser} />
+          <Footer>
+            <span role='status'>{countLabel(browser.total)}</span>
+            <Spacer />
+            <KeysHint play='Play clip' />
+          </Footer>
+        </Main>
+      )}
+      {!narrow && <PresetCard browser={browser} onOpenClip={onOpenClip} />}
+    </>
+  );
+};
+
+// the packs: their genres and filters, their covers (searched, sorted), the card of the pack chosen (a narrow window:
+// in place of the covers once a cover is clicked)
+const PacksScreen = ({ browser, narrow }: ScreenProps) => {
+  const { packs } = browser;
+  return (
+    <>
+      <Nav aria-label='Genres and filters'>
+        <GroupHead>Genres</GroupHead>
+        <GenreColumn packs={packs} />
+        <PackFilterGroups packs={packs} />
+      </Nav>
+      {narrow && packs.cardOpen ? (
+        <PackCard browser={browser} onBack={packs.closeCard} />
+      ) : (
+        <Main>
+          <Toolbar>
+            <SearchField $search={packs.$search} placeholder={PACK_SEARCH_HINT} />
+            <SortKeys label='Sort packs' value={packs.sort} onChange={packs.setSort} />
+            {narrow && (
+              <CardToggle
+                title={packs.slug ? 'The card of the pack chosen' : 'No pack is chosen'}
+                disabled={packs.slug === null}
+                onOpen={packs.openCard}
+              />
+            )}
+          </Toolbar>
+          <PackGrid packs={packs} />
+          <Footer>
+            <span role='status'>{packCount(packs.shown.length)}</span>
+            <Spacer />
+            <KeysHint play='Play' />
+          </Footer>
+        </Main>
+      )}
+      {!narrow && <PackCard browser={browser} />}
+    </>
   );
 };

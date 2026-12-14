@@ -18,11 +18,11 @@ it('runs every 30 minutes', () => {
   expect(config.schedule).toBe('*/30 * * * *');
 });
 
-// a run: its score query and the query that qualifies the presets
+// a run: its score query, the query that qualifies the presets and the one of the scores of the packs
 const run = async () => {
   await recomputeScores();
-  const [, , insert, qualify] = mockSql.queries;
-  return { insert, qualify };
+  const [, , insert, qualify, packs] = mockSql.queries;
+  return { insert, qualify, packs };
 };
 // the values of the score query: the half-life (twice), the prior (three times), the minimum of listeners who stayed,
 // the popular minimum (the query that qualifies has the minimum of listeners who stayed)
@@ -36,10 +36,10 @@ const values = ({ prior = 30, popularMin = 10, min = 2 } = {}) => [
   popularMin,
 ];
 
-it('rebuilds the scores and the shares of the kinds and qualifies the presets in one transaction', async () => {
+it('rebuilds the scores and the shares of the kinds, qualifies the presets, scores the packs in one transaction', async () => {
   await recomputeScores();
-  const [clear, clearKinds, insert, qualify] = mockSql.queries;
-  expect(mockSql.queries).toHaveLength(4);
+  const [clear, clearKinds, insert, qualify, packs] = mockSql.queries;
+  expect(mockSql.queries).toHaveLength(5);
   expect(mockSql.queries.every(({ transaction }) => transaction)).toBe(true);
 
   expect(clear.text).toBe('DELETE FROM preset_scores');
@@ -53,6 +53,10 @@ it('rebuilds the scores and the shares of the kinds and qualifies the presets in
 
   expect(qualify.text).toContain('UPDATE presets SET qualified_at = now()');
   expect(qualify.values).toEqual([2]);
+
+  expect(packs.text).toMatch(/^WITH weighted AS \(.* UPDATE packs pk SET score = /);
+  // the half-life (twice), the prior (twice), the minimum of listeners who stayed
+  expect(packs.values).toEqual([30, 30, 30, 30, 2]);
 });
 
 it('weights the listens and stays of the last 60 days with a 30 days half-life since their day', async () => {
@@ -137,9 +141,42 @@ it('qualifies the presets with a minimum of votes once (cleanup keeps them)', as
 
 it('takes the minimum of votes from MIN_UNIQUE_USERS', async () => {
   process.env.MIN_UNIQUE_USERS = '10';
-  const { insert, qualify } = await run();
+  const { insert, qualify, packs } = await run();
   expect(insert.values).toEqual(values({ min: 10 }));
   expect(qualify.values).toEqual([10]);
+  expect(packs.values).toEqual([30, 30, 30, 30, 10]);
+});
+
+describe('the score of a pack', () => {
+  it('counts a listener once a pack, by its last listen and its last stay of the visible presets', async () => {
+    expect((await run()).packs.text).toContain(
+      'WITH weighted AS ( SELECT p.pack_id, power(0.5, (current_date - max(l.heard)) / $1::numeric) AS listen, ' +
+        'CASE WHEN max(l.stayed) > current_date - 60 ' +
+        'THEN power(0.5, (current_date - max(l.stayed)) / $2::numeric) END AS stay ' +
+        'FROM listens l JOIN presets p ON p.id = l.preset_id ' +
+        'WHERE p.pack_id IS NOT NULL AND NOT p.hidden AND l.heard > current_date - 60 ' +
+        'GROUP BY p.pack_id, l.ip_hash )'
+    );
+  });
+
+  it('scores every pack with the prior of the share of the presets of the synth, none without shares', async () => {
+    const { text } = (await run()).packs;
+    expect(text).toContain(
+      'posteriors AS ( SELECT pk.id, COALESCE(t.votes, 0) AS votes, k.share AS kind_share, ' +
+        '(COALESCE(t.stayed, 0) + $3::numeric * k.share) / (COALESCE(t.heard, 0) + $4::numeric) AS posterior ' +
+        'FROM packs pk LEFT JOIN kind_shares k ON k.factory LEFT JOIN totals t ON t.pack_id = pk.id )'
+    );
+    // quarantine as of a preset
+    expect(text).toContain(
+      'UPDATE packs pk SET score = CASE WHEN s.votes >= $5 THEN s.posterior ' +
+        'ELSE LEAST(s.posterior, s.kind_share) END FROM posteriors s WHERE s.id = pk.id'
+    );
+  });
+
+  it('takes the prior from SCORE_PRIOR_LISTENERS', async () => {
+    process.env.SCORE_PRIOR_LISTENERS = '4.5';
+    expect((await run()).packs.values).toEqual([30, 30, 4.5, 4.5, 2]);
+  });
 });
 
 it('takes the popular minimum from POPULAR_MIN_USERS and the prior from SCORE_PRIOR_LISTENERS', async () => {

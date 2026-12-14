@@ -9,11 +9,15 @@ export const LIST_CDN_CACHE = 'public, durable, s-maxage=86400, stale-while-reva
 // failed purge, the hand of the DB) is answered a day and a minute, never the week of a list
 export const PRESET_CDN_CACHE = 'public, durable, s-maxage=86400, stale-while-revalidate=60';
 export const BROWSER_REVALIDATE = 'public, max-age=0, must-revalidate';
+// the popular presets, the counts of the categories, the packs: kept 5 minutes by the CDN (their order and counts
+// follow the scores and the saves; no purge)
+export const SUMMARY_CACHE = { 'Cache-Control': 'public, s-maxage=300' };
 
 // a cached answer that may change before its day is over carries the tags of what it is made of; the write that
 // changes it purges them (`purgeTags`)
 export const presetTag = (id: string) => `preset-${id}`;
 export const clipTag = (id: string) => `clip-${id}`;
+export const packTag = (id: string) => `pack-${id}`;
 
 export const cachedHeaders = (cdnCache: string, tags: string[] = []) => ({
   'Cache-Control': BROWSER_REVALIDATE,

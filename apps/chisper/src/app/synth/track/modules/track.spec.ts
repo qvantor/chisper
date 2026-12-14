@@ -1478,6 +1478,78 @@ describe('track', () => {
       expect(model.$id.value).toBe('c1');
     });
 
+    it('tells each pass of the loop heard where the output comes to its end, and plays on', async () => {
+      const { actions, model, sent, play } = await setup();
+      const passes = jest.fn();
+      model.$passes.subscribe(passes);
+      // a bar of 100 BPM: 2.4 s from TRACK_LEAD
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.playAudition();
+      await play(2.44);
+      expect(passes).not.toHaveBeenCalled();
+      await play(0.02);
+      expect(passes).toHaveBeenCalledTimes(1);
+      expect(model.$playing.value).toBe(true);
+      await play(2.4);
+      expect(passes).toHaveBeenCalledTimes(2);
+      expect(sent.filter((event) => event.startsWith('on C4'))).toHaveLength(3);
+    });
+
+    it('plays one pass alone: nothing sent past its end, the track stopped once the output is there', async () => {
+      const { actions, model, sent, play } = await setup();
+      const passes = jest.fn();
+      model.$passes.subscribe(passes);
+      // a note held through the end of the pass
+      const held: Clip = { bpm: 120, length: CLIP_PPQ * 2, notes: [note(0, 1), note(1, 1, 62)] };
+      actions.auditionClip(ofPreset('c1', held));
+      actions.playAudition(true);
+      await play(0.99);
+      expect(sent).toEqual(['on C4 @0.05', 'off C4 @0.55', 'on D4 @0.55']);
+      await play(0.02);
+      // released at the end of the pass, TRACK_LEAD ahead as a note
+      expect(sent).toEqual(['on C4 @0.05', 'off C4 @0.55', 'on D4 @0.55', 'off D4 @1.05']);
+      expect(passes).not.toHaveBeenCalled();
+      expect(model.$playing.value).toBe(true);
+      await play(0.06);
+      expect(passes).toHaveBeenCalledTimes(1);
+      expect(model.$playing.value).toBe(false);
+      // still heard: the browser ends it (or plays the next)
+      expect(model.$auditioning.value).toBe(true);
+      expect(sent).toEqual(['on C4 @0.05', 'off C4 @0.55', 'on D4 @0.55', 'off D4 @1.05']);
+    });
+
+    it('told to loop as it plays once, it plays on; told to play once as it loops, it stops at the end of its pass', async () => {
+      const { actions, model, play } = await setup();
+      const passes = jest.fn();
+      model.$passes.subscribe(passes);
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.playAudition(true);
+      await play(0.02);
+      actions.setAuditionOnce(false);
+      await play(2.5);
+      expect(model.$playing.value).toBe(true);
+      expect(passes).toHaveBeenCalledTimes(1);
+      actions.setAuditionOnce(true);
+      await play(2.5);
+      expect(passes).toHaveBeenCalledTimes(2);
+      expect(model.$playing.value).toBe(false);
+      expect(model.$auditioning.value).toBe(true);
+    });
+
+    it('a pass played once and kept (the browser closed) plays on in a loop', async () => {
+      const { actions, model, sent, play } = await setup();
+      const passes = jest.fn();
+      model.$passes.subscribe(passes);
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.playAudition(true);
+      await play(0.02);
+      actions.keepAudition();
+      await play(2.5);
+      expect(model.$playing.value).toBe(true);
+      expect(passes).not.toHaveBeenCalled();
+      expect(sent.filter((event) => event.startsWith('on C4'))).toHaveLength(2);
+    });
+
     it('kept over a clip of the user it ends as Stop ends it: the clip of the user is back, stopped', async () => {
       const { actions, model, transportModel, play } = await withMine();
       const before = model.$clip.value;

@@ -2,6 +2,7 @@ import React from 'react';
 import { styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
 import { keepFocus, text10, textBold12, theme } from '@chisper/ui-kit';
+import { PresetSort } from '@chisper/preset-schema';
 import { filterKeys, PresetBrowserState } from '../hooks/use-preset-browser';
 import { countLabel, SORTS } from './browser-parts';
 import {
@@ -141,19 +142,54 @@ const Show = styled.button.attrs({ type: 'button' })`
   }
 `;
 
+// the sorts of a list under their head, one chosen
+export const SortSegments = ({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: PresetSort;
+  onChange: (sort: PresetSort) => void;
+}) => (
+  <>
+    <GroupHead>Sort</GroupHead>
+    <Segments role='group' aria-label={label}>
+      {SORTS.map(({ name, value: sort }) => (
+        <Segment key={sort} aria-pressed={value === sort} onClick={() => onChange(sort)}>
+          {name}
+        </Segment>
+      ))}
+    </Segments>
+  </>
+);
+
 const showLabel = (total: number | null) => {
   if (total === null) return 'SHOW PRESETS';
   if (total === 0) return 'NO PRESETS MATCH';
   return `SHOW ${countLabel(total).toUpperCase()}`;
 };
 
-// the filters of a phone in a sheet over the list (its sort too: no room for it over the list), the list changing
-// under it as they do; its last key shows how many presets they leave and closes it, as a tap on the list does
-export const FilterSheet = ({ browser, onClose }: { browser: PresetBrowserState; onClose: () => void }) => {
-  const { filter, changeFilter } = browser;
-  const { origin: onOrigin } = filterKeys(filter, changeFilter);
-  // Escape of a keyboard (a tablet) closes it alone, not the browser under it (its chips take no focus); not one
-  // that drops what an input method composes
+// a sheet of filters over a list on a phone, the list changing under it as they do: FILTERS and Clear all (`clearable`:
+// some filter is on) over them; its last key tells what they leave and closes it, as a tap on the list does (and
+// Escape of a keyboard, a tablet: the sheet alone, not the browser under it, its chips take no focus; not one that
+// drops what an input method composes)
+export const BottomSheet = ({
+  show,
+  none,
+  clearable,
+  onClear,
+  onClose,
+  children,
+}: {
+  show: string;
+  // nothing left: its key dimmed
+  none: boolean;
+  clearable: boolean;
+  onClear: () => void;
+  onClose: () => void;
+  children: React.ReactNode;
+}) => {
   const escape = React.useEffectEvent((e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
     e.preventDefault();
@@ -172,43 +208,45 @@ export const FilterSheet = ({ browser, onClose }: { browser: PresetBrowserState;
         <Body>
           <Title>
             FILTERS
-            <TextKey disabled={browser.choices === 0} onClick={browser.clearFilters}>
+            <TextKey disabled={!clearable} onClick={onClear}>
               Clear all
             </TextKey>
           </Title>
-          {!browser.personal && (
-            <>
-              <GroupHead>Sort</GroupHead>
-              <Segments role='group' aria-label='Sort'>
-                {SORTS.map(({ name, value }) => (
-                  <Segment
-                    key={value}
-                    aria-pressed={browser.sort === value}
-                    onClick={() => browser.setSort(value)}
-                  >
-                    {name}
-                  </Segment>
-                ))}
-              </Segments>
-            </>
-          )}
-          <GroupHead>Character</GroupHead>
-          <CharacterChips filter={filter} onChange={changeFilter} />
-          <GroupHead>Features</GroupHead>
-          <FeatureChips filter={filter} onChange={changeFilter} />
-          <GroupHead>Origin</GroupHead>
-          <Segments role='group' aria-label='Origin'>
-            {ORIGIN_CHOICES.map(({ value, label }) => (
-              <Segment key={label} aria-pressed={filter.origin === value} onClick={() => onOrigin(value)}>
-                {label}
-              </Segment>
-            ))}
-          </Segments>
+          {children}
         </Body>
-        <Show className={browser.total === 0 ? 'none' : undefined} onClick={onClose}>
-          {showLabel(browser.total)}
+        <Show className={none ? 'none' : undefined} onClick={onClose}>
+          {show}
         </Show>
       </Sheet>
     </>
+  );
+};
+
+// the filters of the presets on a phone (their sort too: no room for it over the list), how many presets they leave
+export const FilterSheet = ({ browser, onClose }: { browser: PresetBrowserState; onClose: () => void }) => {
+  const { filter, changeFilter } = browser;
+  const { origin: onOrigin } = filterKeys(filter, changeFilter);
+  return (
+    <BottomSheet
+      show={showLabel(browser.total)}
+      none={browser.total === 0}
+      clearable={browser.choices > 0}
+      onClear={browser.clearFilters}
+      onClose={onClose}
+    >
+      {!browser.personal && <SortSegments label='Sort' value={browser.sort} onChange={browser.setSort} />}
+      <GroupHead>Character</GroupHead>
+      <CharacterChips filter={filter} onChange={changeFilter} />
+      <GroupHead>Features</GroupHead>
+      <FeatureChips filter={filter} onChange={changeFilter} />
+      <GroupHead>Origin</GroupHead>
+      <Segments role='group' aria-label='Origin'>
+        {ORIGIN_CHOICES.map(({ value, label }) => (
+          <Segment key={label} aria-pressed={filter.origin === value} onClick={() => onOrigin(value)}>
+            {label}
+          </Segment>
+        ))}
+      </Segments>
+    </BottomSheet>
   );
 };

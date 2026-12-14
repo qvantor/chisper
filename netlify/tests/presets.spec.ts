@@ -50,8 +50,13 @@ const listItem = (i: number, item: Record<string, unknown> = {}) => ({
   ...INFO,
   features: [],
   factory: false,
+  pack: null,
   ...item,
 });
+const PACK_ID = uuid(88);
+// the columns of the pack of a preset as the DB gives them, and the pack of the answer
+const PACK_ROW = { packSlug: 'retro-game-sounds', packName: 'Retro Game Sounds' };
+const PACK = { slug: 'retro-game-sounds', name: 'Retro Game Sounds' };
 
 const Q = {
   findByHash:
@@ -437,6 +442,14 @@ describe('PUT /api/presets/:id', () => {
     expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`preset-${ID}`] });
   });
 
+  it('purges the pack of a preset of a pack too (its list has the name and the sound)', async () => {
+    editable({});
+    mockSql.respond(Q.update, updated(null, { packId: PACK_ID }));
+    expect((await update()).status).toBe(200);
+    expect(mockSql.find(Q.update)[0].text).toContain('tags, pack_id AS "packId"');
+    expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`preset-${ID}`, `pack-${PACK_ID}`] });
+  });
+
   it('purges the tag of the id in lower case, as the DB gives it, whatever the case of the URL', async () => {
     editable({});
     mockSql.respond(Q.update, updated(null));
@@ -737,7 +750,7 @@ describe('POST /api/presets/:id/opened', () => {
 describe('GET /api/presets/:id', () => {
   const row = { id: ID, name: 'Pad', data, createdAt: '2026-01-01T00:00:00Z' };
   const rest = { ...INFO_ROW, factory: false, features: [], aiGenerated: false };
-  const answered = { info: INFO, factory: false, features: [] };
+  const answered = { info: INFO, factory: false, features: [], pack: null };
   const noClip = { clipId: null, clipName: null, clipData: null, ...rest };
   const clipData = { bpm: 128, length: 3840, notes: [[0, 480, 60, 100]] };
 
@@ -780,9 +793,28 @@ describe('GET /api/presets/:id', () => {
       { ...row, ...noClip, ...info, factory: true, features: ['tempo-sync', 'mono'], aiGenerated: true },
     ]);
     const { body } = await call('GET', `/api/presets/${ID}`);
-    expect(body).toEqual({ ...row, clip: null, info, factory: true, features: ['ai', 'tempo-sync', 'mono'] });
+    expect(body).toEqual({
+      ...row,
+      clip: null,
+      info,
+      factory: true,
+      features: ['ai', 'tempo-sync', 'mono'],
+      pack: null,
+    });
     expect(mockSql.find(Q.get)[0].text).toContain(
       'p.category, p.subcategory, p.description, p.tags, p.factory, p.features, p.ai_generated AS "aiGenerated"'
+    );
+  });
+
+  it('returns its pack, kept by the CDN under the tag of the pack too (its writes purge it)', async () => {
+    mockSql.respond(Q.get, [{ ...row, ...noClip, packId: PACK_ID, ...PACK_ROW }]);
+    const { body, headers } = await call('GET', `/api/presets/${ID}`);
+    expect(body).toEqual({ ...row, clip: null, ...answered, pack: PACK });
+    expect(headers.get('Netlify-Cache-Tag')).toBe(`preset-${ID},pack-${PACK_ID}`);
+    // a hidden pack is none
+    expect(mockSql.find(Q.get)[0].text).toContain(
+      'pk.id AS "packId", pk.slug AS "packSlug", pk.name AS "packName" FROM presets p ' +
+        'LEFT JOIN clips c ON c.id = p.clip_id LEFT JOIN packs pk ON pk.id = p.pack_id AND NOT pk.hidden'
     );
   });
 
@@ -896,6 +928,16 @@ describe('GET /api/presets/top', () => {
     ]);
     expect(mockSql.find(Q.top)[0].text).toContain(
       'p.factory, p.features, p.clip_id IS NOT NULL AS "hasClip", p.ai_generated AS "aiGenerated"'
+    );
+  });
+
+  it('gives each the pack it is of, none of a hidden pack', async () => {
+    mockSql.respond(Q.top, [listRow(0, PACK_ROW), listRow(1, { packSlug: null, packName: null })]);
+    expect((await call('GET', '/api/presets/top')).body).toEqual([listItem(0, { pack: PACK }), listItem(1)]);
+    expect(mockSql.find(Q.top)[0].text).toContain(
+      'pk.slug AS "packSlug", pk.name AS "packName" FROM presets p ' +
+        'LEFT JOIN preset_scores s ON s.preset_id = p.id LEFT JOIN packs pk ON pk.id = p.pack_id AND NOT pk.hidden ' +
+        'WHERE NOT p.hidden'
     );
   });
 
@@ -1103,7 +1145,8 @@ describe('GET /api/presets', () => {
     expect(mockSql.find(Q.list)).toHaveLength(0);
     const [query] = mockSql.find(Q.byIds);
     expect(query.text).toContain(
-      'FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id WHERE NOT p.hidden AND p.id = ANY($1::uuid[])'
+      'FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id ' +
+        'LEFT JOIN packs pk ON pk.id = p.pack_id AND NOT pk.hidden WHERE NOT p.hidden AND p.id = ANY($1::uuid[])'
     );
     expect(query.text).toMatch(/ORDER BY array_position\(\$2::uuid\[\], p\.id\)$/);
     expect(query.values).toEqual([ids, ids]);
@@ -1171,10 +1214,18 @@ describe('POST /api/presets/:id/report', () => {
 
   it('purges the cached preset once reports hide it', async () => {
     mockSql.respond(Q.exists, [{ id: ID }]);
-    mockSql.respond(Q.hide, [{ id: ID }]);
+    mockSql.respond(Q.hide, [{ id: ID, packId: null }]);
     expect((await report()).status).toBe(204);
     expect(purgeCacheMock).toHaveBeenCalledTimes(1);
     expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`preset-${ID}`] });
+    expect(mockSql.find(Q.hide)[0].text).toContain('RETURNING id, pack_id AS "packId"');
+  });
+
+  it('purges its pack too, which lists it no more', async () => {
+    mockSql.respond(Q.exists, [{ id: ID }]);
+    mockSql.respond(Q.hide, [{ id: ID, packId: PACK_ID }]);
+    expect((await report()).status).toBe(204);
+    expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`preset-${ID}`, `pack-${PACK_ID}`] });
   });
 
   it('purges the tag of the id in lower case, as the DB gives it, whatever the case of the URL', async () => {

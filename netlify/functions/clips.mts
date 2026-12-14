@@ -8,7 +8,7 @@ import {
   updateClipRequestSchema,
 } from '../../libs/preset-schema/src';
 import type { Clip, ClipResponse, SaveClipResponse, UpdateClipResponse } from '../../libs/preset-schema/src';
-import { clipTag, purgeTags } from '../utils/cdn-cache';
+import { clipTag, packTag, purgeTags } from '../utils/cdn-cache';
 import { db } from '../utils/db';
 import { matchesEditToken, newEditToken } from '../utils/edit-token';
 import { errorResponse, getIpHash, HttpError, json, readJson } from '../utils/http';
@@ -78,7 +78,8 @@ const saveClip = async (req: Request, context: Context) => {
 };
 
 // overwrites the notes and the name, links to the clip play the updated one, so do presets that open with it (the CDN
-// keeps them under the tag of the clip; the answer doesn't wait for its purge)
+// keeps them under the tag of the clip) and the rows of packs that play it (the packs give their clips whole, under
+// their own tags; the answer doesn't wait for its purge)
 const updateClip = async (id: string, req: Request, context: Context) => {
   const clipId = parseId(id);
   const { editToken, name, data, hash } = await parseClipBody(req, updateClipRequestSchema);
@@ -93,17 +94,20 @@ const updateClip = async (id: string, req: Request, context: Context) => {
     throw new HttpError(403, 'You can only edit clips saved from this browser');
   if (clip.throttled) throw new HttpError(429, 'Too many updates, try again in a few seconds');
 
+  let packIds: string[] = [];
   try {
-    await sql`
+    const [updated] = await sql<{ packIds: string[] }[]>`
       UPDATE clips SET hash = ${hash}, name = ${name}, data = ${sql.json(data)}, updated_at = now()
-      WHERE id = ${clipId}`;
+      WHERE id = ${clipId}
+      RETURNING ARRAY(SELECT DISTINCT i.pack_id FROM pack_items i WHERE i.clip_id = clips.id) AS "packIds"`;
+    packIds = updated?.packIds ?? [];
   } catch (error) {
     // the same notes of this clip are its own row, they never conflict
     if (!isUniqueViolation(error, 'clips_hash_key')) throw error;
     const existing = await findByHash(hash);
     return json({ error: 'These notes are already saved as another clip', ...existing }, 409);
   }
-  context.waitUntil(purgeTags([clipTag(clipId)]));
+  context.waitUntil(purgeTags([clipTag(clipId), ...packIds.map(packTag)]));
   return json({ id: clipId } as UpdateClipResponse);
 };
 

@@ -3,10 +3,12 @@ import {
   clearUrlPresetId,
   clipUrl,
   getUrlClipId,
+  getUrlPackSlug,
   getUrlPresetId,
   presetUrl,
   publicUrl,
   setUrlClipId,
+  setUrlPackSlug,
   setUrlPresetId,
   shareClip,
   sharePreset,
@@ -55,6 +57,27 @@ describe('url', () => {
     expect(window.location.search).toBe('?preset=p2');
   });
 
+  it('keeps the pack the browser shows beside the preset and the clip, the links of a preset or a clip without it', () => {
+    window.history.replaceState(null, '', '/?preset=p1&osc1-u=3');
+    setUrlPackSlug('retro-sounds');
+    expect(window.location.search).toBe('?preset=p1&pack=retro-sounds');
+    expect(getUrlPackSlug()).toBe('retro-sounds');
+    setUrlPresetId('p2');
+    setUrlClipId('c1');
+    expect(window.location.search).toBe('?preset=p2&clip=c1&pack=retro-sounds');
+    expect(presetUrl('p2')).toBe(`${window.location.origin}/?preset=p2`);
+    expect(clipUrl('c1', 'p2')).toBe(`${window.location.origin}/?preset=p2&clip=c1`);
+    clearUrlPresetId();
+    expect(window.location.search).toBe('?clip=c1&pack=retro-sounds');
+    setUrlPackSlug(null);
+    expect(window.location.search).toBe('?clip=c1');
+    expect(getUrlPackSlug()).toBeNull();
+    // an empty one is none
+    window.history.replaceState(null, '', '/?pack=');
+    expect(getUrlPackSlug()).toBeNull();
+    window.history.replaceState(null, '', '/');
+  });
+
   it('builds a link to a clip with a preset or without one', () => {
     window.history.replaceState(null, '', '/?preset=x');
     expect(clipUrl('c1', 'p1')).toBe(`${window.location.origin}/?preset=p1&clip=c1`);
@@ -91,6 +114,9 @@ describe('url', () => {
     it('gives the public url of a page', () => {
       expect(publicUrl('https://chisper.qvantor.org//?preset=p1&utm_source=x#h')).toBe(
         'https://chisper.qvantor.org/?preset=p1'
+      );
+      expect(publicUrl('https://chisper.qvantor.org/?pack=retro&fbclid=X&clip=c1')).toBe(
+        'https://chisper.qvantor.org/?clip=c1&pack=retro'
       );
     });
   });

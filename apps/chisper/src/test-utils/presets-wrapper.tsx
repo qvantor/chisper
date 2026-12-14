@@ -1,11 +1,13 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
+import type { PackListItem } from '@chisper/preset-schema';
 import { AppProvider } from '../app/app';
 import { createQueryClient } from '../app/app/query-client';
 import { SynthCoreProvider, InputControllerProvider } from '../app/synth/common/modules';
 import { PresetsProvider, usePresets } from '../app/presets/modules/presets';
 import { PresetBrowserProvider } from '../app/presets/components/preset-browser';
+import { PACKS_KEY } from '../app/presets/hooks/use-pack-browser';
 import { TrackContext } from '../app/synth/track/modules/track';
 import type { TrackModule } from '../app/synth/track/modules/track';
 import type { SoundSwitchModule } from '../app/synth/common/modules/sound-switch';
@@ -33,19 +35,22 @@ const Capture = ({ onModel }: { onModel: (module: PresetsModule) => void }) => {
 // renders the ui inside the providers the preset components need, returns the presets model to drive it and the
 // modulation (the macros of the card of the browser: a preset applies its routes and levels there); the track (its clip
 // goes with a preset) a fake one with an empty clip unless given, the sound switch one that applies a preset at once
-// unless given
+// unless given; the list of the packs given (none: no packs, no tab of them), never asked for (null: asked for, as the
+// app does: getPacks of the services)
 export const renderWithPresets = (
   ui: React.ReactElement,
   {
     track = fakeTrack(),
     soundSwitch = immediateSoundSwitch(),
-  }: { track?: TrackModule; soundSwitch?: SoundSwitchModule } = {}
+    packs = [],
+  }: { track?: TrackModule; soundSwitch?: SoundSwitchModule; packs?: PackListItem[] | null } = {}
 ) => {
   const modulation = createModulation();
   // the app's (what it reports), without retries
   const queryClient = createQueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  if (packs !== null) queryClient.setQueryData(PACKS_KEY, packs);
   let presets: PresetsModule | undefined;
   // a wrapper, not a parent element, so rerender() keeps the same providers and models
   const wrapper = ({ children }: React.PropsWithChildren) => (

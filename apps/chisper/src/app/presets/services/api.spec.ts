@@ -1,6 +1,8 @@
 import { recordAnalytics } from '../../../test-utils/analytics';
 import {
   ApiRequestError,
+  getPack,
+  getPacks,
   getPreset,
   getPresetCounts,
   getPresetsByIds,
@@ -174,6 +176,19 @@ describe('api', () => {
       method: 'PUT',
       body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json' },
+    });
+  });
+
+  it('asks the packs and a pack by its slug, a failure left to the query cache', async () => {
+    fetchMock.mockResolvedValue(response(200, []));
+    await getPacks();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/packs');
+    fetchMock.mockResolvedValue(response(404, { error: 'Pack not found' }));
+    const failure = getPack('retro/sounds');
+    await expect(failure).rejects.toMatchObject({
+      status: 404,
+      message: 'Pack not found',
+      unreported: { path: '/api/packs/retro%2Fsounds', method: 'GET' },
     });
   });
 

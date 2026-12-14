@@ -65,7 +65,7 @@
     "@pmmmwh/react-refresh-webpack-plugin",
     "conventional-changelog-conventionalcommits"
   ],
-  "ignoreBinaries": ["mkcert", "caffeinate", "notifyutil", "swiftc", "afconvert", "afinfo"],
+  "ignoreBinaries": ["mkcert", "caffeinate", "notifyutil", "swiftc", "afconvert", "afinfo", "cwebp"],
   "ignoreUnresolved": ["^[\\w.-]+=apps/chisper/src/.+\\.(worklet|worker)\\.ts$"],
   "ignoreExportsUsedInFile": true,
   "astro": {
