@@ -30,6 +30,7 @@ import type {
   PresetFilter,
   PresetInfo,
   PresetListItem,
+  PresetPack,
   PresetSort,
   PresetsPage,
   PresetTag,
@@ -37,7 +38,15 @@ import type {
   UpdatePresetInfoResponse,
   UpdatePresetResponse,
 } from '../../libs/preset-schema/src';
-import { cachedHeaders, clipTag, PRESET_CDN_CACHE, presetTag, purgeTags } from '../utils/cdn-cache';
+import {
+  cachedHeaders,
+  clipTag,
+  packTag,
+  PRESET_CDN_CACHE,
+  presetTag,
+  purgeTags,
+  SUMMARY_CACHE,
+} from '../utils/cdn-cache';
 import { db } from '../utils/db';
 import { matchesEditToken, newEditToken } from '../utils/edit-token';
 import { envNumber } from '../utils/env';
@@ -51,8 +60,6 @@ const REPORTS_PER_HOUR = 20;
 const TOP_SIZE = 50;
 const PAGE_SIZE = 30;
 const UPDATE_INTERVAL_SECONDS = 5;
-// the popular presets and the counts of the categories: kept 5 minutes by the CDN
-const SUMMARY_CACHE = { 'Cache-Control': 'public, s-maxage=300' };
 
 const nameTakenError = (name: string) => new HttpError(409, `Name “${name}” is already taken`);
 // the clip a preset is saved with is gone (deleted by the cleanup) or never was
@@ -89,6 +96,21 @@ const featuresOf = (features: DataFeature[], hasClip: boolean, aiGenerated: bool
     ...(hasClip ? (['clip'] as const) : []),
     ...(aiGenerated ? (['ai'] as const) : []),
   ]);
+
+// the pack of a preset as its row has it (the columns of a visible pack: none of a hidden one)
+interface PackRow {
+  packSlug: string | null;
+  packName: string | null;
+}
+
+const packOf = ({ packSlug, packName }: PackRow): PresetPack | null =>
+  packSlug && packName ? { slug: packSlug, name: packName } : null;
+
+// the tags of a preset in the CDN: its own, its pack's (null: none; the pack lists its name and its sound)
+const presetTags = (presetId: string, packId: string | null) => [
+  presetTag(presetId),
+  ...(packId ? [packTag(packId)] : []),
+];
 
 const findByHash = async (hash: string) => {
   const [row] = await db()<({ id: string; name: string; clipId: string | null } & InfoRow)[]>`
@@ -195,15 +217,15 @@ const updatePreset = async (id: string, req: Request, context: Context) => {
   await checkEditable(presetId, editToken);
 
   const sql = db();
-  let updated: ({ clipId: string | null } & InfoRow) | undefined;
+  let updated: ({ clipId: string | null; packId: string | null } & InfoRow) | undefined;
   try {
-    [updated] = await sql<({ clipId: string | null } & InfoRow)[]>`
+    [updated] = await sql<({ clipId: string | null; packId: string | null } & InfoRow)[]>`
       UPDATE presets SET name = ${name}, data = ${sql.json(data)}, hash = ${hash},
         features = ${presetFeatures(data)}::text[], updated_at = now()
         ${clipId === undefined ? sql`` : sql`, clip_id = ${clipId}`}
         ${info === undefined ? sql`` : sql`, ${setInfo(sql, info)}`}
       WHERE id = ${presetId}
-      RETURNING clip_id AS "clipId", category, subcategory, description, tags`;
+      RETURNING clip_id AS "clipId", category, subcategory, description, tags, pack_id AS "packId"`;
   } catch (error) {
     // renaming own preset (e.g. changing case) is the same row, so it never conflicts
     if (isUniqueViolation(error, 'presets_name_key')) throw nameTakenError(name);
@@ -212,7 +234,8 @@ const updatePreset = async (id: string, req: Request, context: Context) => {
     const existing = await findByHash(hash);
     return json({ error: `This sound is already saved as “${existing?.name}”`, ...existing }, 409);
   }
-  context.waitUntil(purgeTags([presetTag(presetId)]));
+  // (its name and its sound are of its pack too)
+  context.waitUntil(purgeTags(presetTags(presetId, updated?.packId ?? null)));
   const response: UpdatePresetResponse = {
     id: presetId,
     name,
@@ -255,7 +278,8 @@ const getNameAvailable = async (url: URL) => {
   return json({ available: !(await isNameTaken(parsed.data)) } as NameAvailableResponse);
 };
 
-interface PresetRow extends Pick<Preset, 'id' | 'name' | 'data' | 'createdAt' | 'factory'>, InfoRow {
+interface PresetRow extends Pick<Preset, 'id' | 'name' | 'data' | 'createdAt' | 'factory'>, InfoRow, PackRow {
+  packId: string | null;
   clipId: string | null;
   clipName: string | null;
   clipData: Omit<Clip, 'name'> | null;
@@ -263,21 +287,23 @@ interface PresetRow extends Pick<Preset, 'id' | 'name' | 'data' | 'createdAt' | 
   aiGenerated: boolean;
 }
 
-// with the clip it opens with (its name in it, as GET /api/clips/:id gives it) and its info. Kept by the CDN under
-// the tags of the preset and of its clip: an update of either, a preset hidden by reports or deleted by cleanup
-// purge them (PRESET_CDN_CACHE). A missing or hidden preset is a 404 never cached
+// with the clip it opens with (its name in it, as GET /api/clips/:id gives it), its info and its pack. Kept by the CDN
+// under the tags of the preset, of its clip and of its pack: an update of either, a preset hidden by reports or deleted
+// by cleanup, a pack written again purge them (PRESET_CDN_CACHE). A missing or hidden preset is a 404 never cached
 const getPreset = async (id: string) => {
   const [row] = await db()<PresetRow[]>`
     SELECT p.id, p.name, p.data, p.created_at AS "createdAt",
       c.id AS "clipId", c.name AS "clipName", c.data AS "clipData",
-      p.category, p.subcategory, p.description, p.tags, p.factory, p.features, p.ai_generated AS "aiGenerated"
+      p.category, p.subcategory, p.description, p.tags, p.factory, p.features, p.ai_generated AS "aiGenerated",
+      pk.id AS "packId", pk.slug AS "packSlug", pk.name AS "packName"
     FROM presets p LEFT JOIN clips c ON c.id = p.clip_id
+      LEFT JOIN packs pk ON pk.id = p.pack_id AND NOT pk.hidden
     WHERE p.id = ${parseId(id)} AND NOT p.hidden`;
   if (!row) throw new HttpError(404, 'Preset not found');
   const { clipId, clipName, clipData } = row;
   const clip =
     clipId !== null && clipData !== null ? { id: clipId, clip: clipOfRow(clipName, clipData) } : null;
-  const tags = [presetTag(row.id), ...(clip ? [clipTag(clip.id)] : [])];
+  const tags = [...presetTags(row.id, row.packId), ...(clip ? [clipTag(clip.id)] : [])];
   const preset: Preset = {
     id: row.id,
     name: row.name,
@@ -287,23 +313,28 @@ const getPreset = async (id: string) => {
     info: infoOf(row),
     factory: row.factory,
     features: featuresOf(row.features, clip !== null, row.aiGenerated),
+    pack: packOf(row),
   };
   return json(preset, 200, cachedHeaders(PRESET_CDN_CACHE, tags));
 };
 
 // a row of a list: its info, its origin, what it does
-interface ListRow extends Pick<PresetListItem, 'id' | 'name' | 'uniqueUsers' | 'factory'>, InfoRow {
+interface ListRow extends Pick<PresetListItem, 'id' | 'name' | 'uniqueUsers' | 'factory'>, InfoRow, PackRow {
   features: DataFeature[];
   hasClip: boolean;
   aiGenerated: boolean;
 }
 
-// the columns of a row of a list and where they come from: the presets shown with their scores
+// the columns of a row of a list and where they come from: the presets shown with their scores (and their packs, those
+// of the rows: a count or a key needs none)
 const listColumns = (sql: postgres.Sql) => sql`
   p.id, p.name, COALESCE(s.unique_users, 0) AS "uniqueUsers", p.category, p.subcategory, p.description, p.tags,
-  p.factory, p.features, p.clip_id IS NOT NULL AS "hasClip", p.ai_generated AS "aiGenerated"`;
-const listedPresets = (sql: postgres.Sql) => sql`
-  FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id WHERE NOT p.hidden`;
+  p.factory, p.features, p.clip_id IS NOT NULL AS "hasClip", p.ai_generated AS "aiGenerated",
+  pk.slug AS "packSlug", pk.name AS "packName"`;
+const listedPresets = (sql: postgres.Sql, { packs = false } = {}) => sql`
+  FROM presets p LEFT JOIN preset_scores s ON s.preset_id = p.id
+    ${packs ? sql`LEFT JOIN packs pk ON pk.id = p.pack_id AND NOT pk.hidden` : sql``}
+  WHERE NOT p.hidden`;
 
 // the rank of popular: the featured presets first (curated), then every preset by its score (under 1:
 // recompute-scores, an unheard one has the share of its kind). A preset saved since the scores were counted has none
@@ -323,6 +354,7 @@ const listItem = (row: ListRow): PresetListItem => ({
   ...infoOf(row),
   features: featuresOf(row.features, row.hasClip, row.aiGenerated),
   factory: row.factory,
+  pack: packOf(row),
 });
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, (char) => `\\${char}`);
@@ -360,7 +392,7 @@ const getTop = async () => {
   const sql = db();
   const rows = await sql<ListRow[]>`
     SELECT ${listColumns(sql)}
-    ${listedPresets(sql)} AND (p.featured OR s.popular)
+    ${listedPresets(sql, { packs: true })} AND (p.featured OR s.popular)
     ORDER BY ${popularOrder(sql)}
     LIMIT ${TOP_SIZE}`;
   return json(rows.map(listItem), 200, SUMMARY_CACHE);
@@ -403,7 +435,7 @@ const listByIds = async (ids: string[]) => {
   const sql = db();
   const rows = await sql<ListRow[]>`
     SELECT ${listColumns(sql)}
-    ${listedPresets(sql)} AND p.id = ANY(${ids}::uuid[])
+    ${listedPresets(sql, { packs: true })} AND p.id = ANY(${ids}::uuid[])
     ORDER BY array_position(${ids}::uuid[], p.id)`;
   const page: PresetsPage = { items: rows.map(listItem), nextCursor: null };
   return json(page);
@@ -465,7 +497,7 @@ const listPresets = async (url: URL) => {
   const [rows, counted] = await Promise.all([
     sql<(ListRow & { cursorKey: string })[]>`
       SELECT ${listColumns(sql)}, ${key} AS "cursorKey"
-      ${listedPresets(sql)} ${presetFilter(sql, parsed.data)}
+      ${listedPresets(sql, { packs: true })} ${presetFilter(sql, parsed.data)}
         ${afterCondition}
       ORDER BY ${order}
       LIMIT ${PAGE_SIZE + 1}`,
@@ -502,16 +534,16 @@ const reportPreset = async (id: string, req: Request, context: Context) => {
     throw new HttpError(403, 'Captcha check failed, try again');
 
   await sql`INSERT INTO reports (preset_id, ip_hash) VALUES (${presetId}, ${ipHash}) ON CONFLICT DO NOTHING`;
-  const hidden = await sql`
+  const hidden = await sql<{ id: string; packId: string | null }[]>`
     UPDATE presets SET hidden = true
     WHERE id = ${presetId} AND NOT hidden AND NOT factory AND NOT featured
       AND (SELECT count(*) FROM reports WHERE preset_id = ${presetId}) >= ${envNumber(
         'REPORT_HIDE_THRESHOLD',
         5
       )}
-    RETURNING id`;
-  // the CDN keeps answering it until purged
-  if (hidden.length > 0) context.waitUntil(purgeTags([presetTag(presetId)]));
+    RETURNING id, pack_id AS "packId"`;
+  // the CDN keeps answering it (and its pack) until purged
+  if (hidden.length > 0) context.waitUntil(purgeTags(presetTags(presetId, hidden[0].packId)));
   return empty();
 };
 

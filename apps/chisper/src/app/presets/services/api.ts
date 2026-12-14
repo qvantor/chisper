@@ -1,6 +1,8 @@
 import {
   type ApiError,
   type NameAvailableResponse,
+  type Pack,
+  type PackListItem,
   type Preset,
   type PresetCounts,
   type PresetFilter,
@@ -94,6 +96,12 @@ export const getPresetsByIds = async (ids: readonly string[]) => {
 
 // the presets of each category and subcategory
 export const getPresetCounts = () => queryGet<PresetCounts>('/api/presets/counts');
+
+// the packs, each whole (the browser filters, sorts and counts them)
+export const getPacks = () => queryGet<PackListItem[]>('/api/packs');
+
+// a pack and its presets in their order
+export const getPack = (slug: string) => queryGet<Pack>(`/api/packs/${encodeURIComponent(slug)}`);
 
 // Edit info: the category, description and tags of an own preset
 export const updatePresetInfo = (id: string, body: UpdatePresetInfoRequest) =>

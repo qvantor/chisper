@@ -55,6 +55,7 @@ export type Feature =
   | 'voicing'
   | 'track'
   | 'preset'
+  | 'pack'
   | 'input'
   | 'midi_clock'
   | 'midi_learn'
@@ -325,8 +326,8 @@ export const siteLanguage = (referrer: string, origin = window.location.origin) 
   return first === 'es' || first === 'de' ? first : 'en';
 };
 
-// the URL of the page as it may be sent: its path, the public preset and clip of a link (no click id, no campaign,
-// nothing else a link brought)
+// the URL of the page as it may be sent: its path, the public preset, clip and pack of a link (no click id, no
+// campaign, nothing else a link brought)
 const pageUrl = (url: string) => {
   try {
     return publicUrl(url);

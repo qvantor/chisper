@@ -185,7 +185,8 @@ export const immediateSoundSwitch = () =>
 // its id and hash and it tells a change as the track does, the clips of presets it is given are recorded. A clip
 // heard from the list (auditionClip) is taken unless the spec blocks it (`$auditionBlocked`: REC, a MIDI Clock),
 // `$auditioning` until endAudition, or keepAudition (the track free: it plays on); the clip of a preset taken by hand
-// (takeClip) unless REC records (`$auditionBlocked` 'rec'), the one heard plays on
+// (takeClip) unless REC records (`$auditionBlocked` 'rec'), the one heard plays on; a pass of the clip heard is the
+// spec's `$passes.next()` (one played once, `playAudition(true)`, stops the track as the track does)
 export const fakeTrack = () => {
   const $clip = new BehaviorSubject<Clip>(emptyClip(TEMPO_DEFAULT));
   const $id = new PrimitiveBS<string | null>(null);
@@ -200,6 +201,14 @@ export const fakeTrack = () => {
   const $rollOpen = new PrimitiveBS<boolean>(false);
   // the Stop of the track (its action, not the stops of the browser's steps)
   const $stops = new Subject<void>();
+  // the clip heard came to the end of a pass (a spec tells it); whether it plays one pass alone
+  const $passes = new Subject<void>();
+  let once = false;
+  $passes.subscribe(() => {
+    if (!once) return;
+    $armed.next(false);
+    $playing.next(false);
+  });
   // the macros a hand took from the lines of the clip until Stop (a spec sets them)
   const $takenOver = new ArrayBS<boolean[]>(MACROS.map(() => false));
   combineLatest([$clip, $savedHash]).subscribe(([clip, hash]) => $dirty.next(dirtyOf(clip, hash)));
@@ -213,10 +222,14 @@ export const fakeTrack = () => {
     $auditioning.next(true);
     return true;
   });
-  const playAudition = jest.fn(() => {
+  const playAudition = jest.fn((playOnce = false) => {
     if (!$auditioning.value) return;
+    once = playOnce;
     $armed.next(true);
     $playing.next(true);
+  });
+  const setAuditionOnce = jest.fn((playOnce: boolean) => {
+    if ($auditioning.value) once = playOnce;
   });
   const holdAudition = jest.fn(() => {
     $armed.next(false);
@@ -260,6 +273,7 @@ export const fakeTrack = () => {
       $armed,
       $rollOpen,
       $stops,
+      $passes,
       $takenOver,
       // where the output plays in the loop: its start while it plays (a spec sets another)
       positionAt: jest.fn(() => ($playing.value ? 0 : null)),
@@ -270,6 +284,7 @@ export const fakeTrack = () => {
       openPresetClip: jest.fn(),
       auditionClip,
       playAudition,
+      setAuditionOnce,
       holdAudition,
       endAudition,
       keepAudition,

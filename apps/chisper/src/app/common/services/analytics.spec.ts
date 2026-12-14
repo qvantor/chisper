@@ -287,12 +287,13 @@ describe('analytics', () => {
       }
     });
 
-    it('anonymous: the URL its path and the public preset and clip, no referrer but its domain, no campaign', () => {
+    it('anonymous: the URL its path and the public preset, clip and pack, no referrer but its domain, no campaign', () => {
       const result = beforeSend({
         uuid: '1',
         event: 'feature_used',
         properties: {
-          $current_url: 'https://chisper.qvantor.org/?preset=p1&fbclid=FB123&utm_source=news&clip=c1',
+          $current_url:
+            'https://chisper.qvantor.org/?preset=p1&fbclid=FB123&utm_source=news&clip=c1&pack=retro',
           $session_entry_url: 'https://chisper.qvantor.org/es/?gclid=G456',
           $referrer: 'https://www.google.com/search?q=my+secret+query',
           $referring_domain: 'www.google.com',
@@ -310,7 +311,7 @@ describe('analytics', () => {
         $set_once: { $initial_referrer: 'x' },
       } as unknown as CaptureResult);
       expect(result?.properties).toEqual({
-        $current_url: 'https://chisper.qvantor.org/?preset=p1&clip=c1',
+        $current_url: 'https://chisper.qvantor.org/?preset=p1&clip=c1&pack=retro',
         $session_entry_url: 'https://chisper.qvantor.org/es/',
         $referring_domain: 'www.google.com',
         feature: 'noise',

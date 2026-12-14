@@ -10,9 +10,10 @@ export const fakePreset = async (id: string): Promise<Preset> => ({
   info: EMPTY_PRESET_INFO,
   factory: false,
   features: [],
+  pack: null,
 });
 
-// a row of a list of presets: no info, nothing it does, of a user
+// a row of a list of presets: no info, nothing it does, of a user, of no pack
 export const listItem = (id: string, name: string, item: Partial<PresetListItem> = {}): PresetListItem => ({
   id,
   name,
@@ -20,5 +21,6 @@ export const listItem = (id: string, name: string, item: Partial<PresetListItem>
   ...EMPTY_PRESET_INFO,
   features: [],
   factory: false,
+  pack: null,
   ...item,
 });

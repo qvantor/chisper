@@ -225,6 +225,12 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | card (of the selected preset, beside the list)      | la ficha                                   | die Karte                                   | es: tarjeta; de: Steckbrief                                     |
 | player (under the list of presets on a phone)       | el reproductor                             | der Player                                  | es: minirreproductor; de: Abspieler                             |
 | listener (of a preset: who stayed with it)          | el oyente                                  | der Zuhörer                                 | es: usuario; de: Hörer                                          |
+| pack (a set of presets, each with its clip)         | el pack                                    | das Pack                                    | es: paquete; de: Paket                                          |
+| genre (of a pack: House, Techno…)                   | el género                                  | das Genre                                   | de: Gattung                                                     |
+| subgenre (of a pack)                                | el subgénero                               | das Subgenre                                |                                                                 |
+| cover (of a pack)                                   | la portada                                 | das Cover                                   | es: carátula; de: Titelbild                                     |
+| sound effect                                        | el efecto de sonido                        | der Soundeffekt                             | es: SFX; de: Geräusch                                           |
+| role (of a preset in a pack: Bass, Lead…)           | el rol                                     | die Rolle                                   | es: papel                                                       |
 
 ## Playing
 

@@ -1,8 +1,8 @@
 import React from 'react';
 import { uniqBy } from 'lodash';
-import { debounceTime, distinctUntilChanged, map } from 'rxjs';
+import { distinctUntilChanged, map } from 'rxjs';
 import { InfiniteData, keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { PrimitiveBS, useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
+import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
 import {
   countPresets,
   EMPTY_PRESET_INFO,
@@ -16,17 +16,20 @@ import {
   PresetFilter,
   PresetInfo,
   PresetListItem,
+  PresetPack,
   PresetsPage,
   PresetSort,
   PresetTag,
   TAG_SLUGS,
 } from '@chisper/preset-schema';
 import { featureUsed } from '../../common/services/analytics';
+import type { SavedPreset } from '../../synth/track/components/export-wav-dialog';
 import { AuditionBlock, useTrack } from '../../synth/track/modules/track';
 import { useTableReplaceGuard } from '../../synth/wave-table-editor/edited-tables';
 import {
   CurrentPreset,
   keepOrder,
+  ListedPreset,
   OpenedPreset,
   OpeningPreset,
   selectedOf,
@@ -36,8 +39,8 @@ import {
 import { getPresetCounts, getPresetsByIds, listPresets, queryPreset } from '../services';
 import type { EditedPreset } from '../components/info-dialog';
 import { useBrowserKeys } from './use-browser-keys';
-
-const SEARCH_DEBOUNCE_MS = 300;
+import { usePackBrowser } from './use-pack-browser';
+import { failed, refetching, useSearch } from './list-query';
 
 // the list of the browser: of every preset (of the server), or one of this browser
 export type ListTab = 'all' | 'favorites' | 'recent' | 'mine';
@@ -92,18 +95,6 @@ const AUDITION_BLOCKS: Record<AuditionBlock, string> = {
   midi: 'Not while a MIDI Clock leads the tempo',
 };
 
-interface QueryState {
-  isError: boolean;
-  isFetching: boolean;
-}
-
-// a query of a list that failed, asked again: the list loads
-const refetching = ({ isError, isFetching }: QueryState) => isError && isFetching;
-
-// what asks a query that failed again (undefined: it didn't fail, or it is asked again)
-const failed = ({ isError, isFetching }: QueryState, again: () => unknown) =>
-  isError && !isFetching ? () => void again() : undefined;
-
 const infoOf = ({ category, subcategory, description, tags }: PresetInfo): PresetInfo => ({
   category,
   subcategory,
@@ -154,6 +145,10 @@ export interface SelectedPreset {
   uniqueUsers?: number;
   // its clip (null: none; undefined: not known yet, it opens)
   clip: Clip | null | undefined;
+  // its data and its clip as it was saved, what a download of its clip plays (undefined: not known yet, or no clip)
+  saved: SavedPreset | undefined;
+  // the pack it is of (null: none, or not known yet)
+  pack: PresetPack | null;
 }
 
 // what the browser of the presets shows and does, whatever its layout (a window over the synth, the screen of a
@@ -204,21 +199,7 @@ export const usePresetBrowser = () => {
   const top = useBehaviorSubject($top);
   const auditionBlock = useBehaviorSubject($auditionBlocked);
   const [tab, setTab] = React.useState<ListTab>('all');
-  // the search as typed, kept while the browser is closed (its field shows it: a key renders the field alone), the
-  // browser takes it trimmed once the typing pauses
-  const [$search] = React.useState(() => new PrimitiveBS<string>(''));
-  const q = useObservable(
-    React.useMemo(
-      () =>
-        $search.pipe(
-          map((text) => text.trim()),
-          distinctUntilChanged(),
-          debounceTime(SEARCH_DEBOUNCE_MS)
-        ),
-      [$search]
-    ),
-    ''
-  );
+  const [$search, q] = useSearch();
   // the sort of the list of every preset, kept across categories
   const [sort, setSort] = React.useState<PresetSort>('popular');
   // the filter of the server (the search apart: the list of every preset sends it, those of this browser are filtered
@@ -348,6 +329,8 @@ export const usePresetBrowser = () => {
           infoKnown: !!(isCurrent && currentInfo) || !!row || !!answer,
           uniqueUsers: row?.uniqueUsers,
           clip: answer ? (answer.clip?.clip ?? null) : undefined,
+          saved: answer?.clip ? { data: answer.data, clip: answer.clip.clip } : undefined,
+          pack: row?.pack ?? answer?.pack ?? null,
         };
   // its clip as the server gave it, known (its answer): a click on it in the card takes it into the track for its
   // editor (not while REC records)
@@ -359,13 +342,13 @@ export const usePresetBrowser = () => {
   // as a step has them, a page loaded by it; loadById opens the preset of a link too: the use is the click's); a clip
   // heard stops. Another preset over a drawn table asks first (its dialog takes the keys of the browser meanwhile)
   const { guard, dialog: replaceDialog, asking } = useTableReplaceGuard();
-  const openNow = (item: PresetListItem, list = items) => {
+  const openNow = (item: ListedPreset, list: ListedPreset[] = items) => {
     stopAudition();
     featureUsed('preset', 'open');
     setList(list);
     loadById(item.id);
   };
-  const openItem = (item: PresetListItem, list = items) => guard(() => openNow(item, list));
+  const openItem = (item: ListedPreset, list: ListedPreset[] = items) => guard(() => openNow(item, list));
   const select = (item: PresetListItem) => {
     setBrowserPlay(false);
     openItem(item);
@@ -376,8 +359,10 @@ export const usePresetBrowser = () => {
     setList(list);
     audition(item.id);
   };
-  const listen = (item: PresetListItem, list = items) =>
-    item.id === $current.value?.id ? listenNow(item, list) : guard(() => listenNow(item, list));
+  // the question before another preset replaces a drawn table, none for the current one (its sound stays)
+  const guardOther = (id: string, action: () => void) =>
+    id === $current.value?.id ? action() : guard(action);
+  const listen = (item: PresetListItem, list = items) => guardOther(item.id, () => listenNow(item, list));
   const stopListening = () => {
     setBrowserPlay(false);
     stopAudition();
@@ -426,15 +411,17 @@ export const usePresetBrowser = () => {
     return true;
   };
 
-  // Space: what plays stops (a clip heard, the loop of the track), else the clip of the selected preset plays, without
-  // one (or unable to: REC, a MIDI Clock) the loop of the track
+  // what plays stops (a clip heard, the loop of the track); false: nothing played
+  const stopPlaying = () => {
+    if (!$browserPlay.value && $auditioning.value === null && !$armed.value) return false;
+    stopListening();
+    if ($armed.value) stopTrack();
+    return true;
+  };
+  // Space: what plays stops, else the clip of the selected preset plays, without one (or unable to: REC, a MIDI Clock)
+  // the loop of the track
   const togglePlay = () => {
-    if ($browserPlay.value || $auditioning.value !== null || $armed.value) {
-      stopListening();
-      if ($armed.value) stopTrack();
-      return;
-    }
-    if (!playClip()) playLoop();
+    if (!stopPlaying() && !playClip()) playLoop();
   };
   // a step waits for the next page of the list (one at a time: the presses meanwhile are dropped)
   const paging = React.useRef(false);
@@ -475,7 +462,23 @@ export const usePresetBrowser = () => {
     });
   };
   const close = () => setBrowserOpen(false);
-  useBrowserKeys(open && editing === null && !asking, { onToggle: togglePlay, onStep: step, onClose: close });
+  const packs = usePackBrowser({
+    open,
+    selectedId,
+    selectedNow,
+    openItem,
+    guardOther,
+    auditionBlock,
+    auditioning,
+    stopListening,
+    stopPlaying,
+  });
+  const onPacks = packs.screen === 'packs';
+  useBrowserKeys(open && editing === null && !asking, {
+    onToggle: onPacks ? packs.togglePlay : togglePlay,
+    onStep: onPacks ? packs.step : step,
+    onClose: close,
+  });
 
   const changeFilter: FilterChange = (patch, used) => {
     if (used) featureUsed('preset', used);
@@ -510,6 +513,8 @@ export const usePresetBrowser = () => {
     clearFilters,
     choices: filterChoices(filter),
     categoryCounts,
+    // every preset of the server (undefined: not known yet)
+    categoryTotal: counts.data?.total,
     items,
     loading,
     retry,
@@ -551,6 +556,8 @@ export const usePresetBrowser = () => {
     closeEditing: () => setEditing(null),
     // the question before another preset replaces a drawn table
     replaceDialog,
+    // the tab of the packs
+    packs,
   };
 };
 

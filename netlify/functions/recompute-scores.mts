@@ -21,6 +21,10 @@ import { envNumber } from '../utils/env';
 // lower its score under the share of its kind, never raise it over (one listener doesn't put a preset up); with them
 // it qualifies (qualified_at: cleanup keeps it)
 // popular: at least POPULAR_MIN_USERS listeners who stayed and a share not below the site's share (the top)
+// the score of a pack (packs.score, the order of popular of the packs): the same share over the listeners of its
+// visible presets, an IP once a pack (its last listen and its last stay of any of them: a pack heard through is one
+// listener), with the prior of its kind (its presets are of the synth: factory) and the same quarantine. No shares
+// yet (no listens at all): none, a pack ranks with the share of its kind as presets.mts ranks a new preset
 const HALF_LIFE_DAYS = 30;
 
 export default async () => {
@@ -81,6 +85,29 @@ export default async () => {
       UPDATE presets SET qualified_at = now()
       WHERE qualified_at IS NULL
         AND id IN (SELECT preset_id FROM preset_scores WHERE unique_users >= ${minUniqueUsers})`;
+    await sql`
+      WITH weighted AS (
+        SELECT p.pack_id,
+          power(0.5, (current_date - max(l.heard)) / ${HALF_LIFE_DAYS}::numeric) AS listen,
+          CASE WHEN max(l.stayed) > current_date - 60
+            THEN power(0.5, (current_date - max(l.stayed)) / ${HALF_LIFE_DAYS}::numeric) END AS stay
+        FROM listens l JOIN presets p ON p.id = l.preset_id
+        WHERE p.pack_id IS NOT NULL AND NOT p.hidden AND l.heard > current_date - 60
+        GROUP BY p.pack_id, l.ip_hash
+      ), totals AS (
+        SELECT pack_id, count(stay) AS votes, COALESCE(SUM(stay), 0) AS stayed, SUM(listen) AS heard
+        FROM weighted
+        GROUP BY pack_id
+      ), posteriors AS (
+        SELECT pk.id, COALESCE(t.votes, 0) AS votes, k.share AS kind_share,
+          (COALESCE(t.stayed, 0) + ${prior}::numeric * k.share) / (COALESCE(t.heard, 0) + ${prior}::numeric)
+            AS posterior
+        FROM packs pk LEFT JOIN kind_shares k ON k.factory LEFT JOIN totals t ON t.pack_id = pk.id
+      )
+      UPDATE packs pk
+      SET score = CASE WHEN s.votes >= ${minUniqueUsers} THEN s.posterior ELSE LEAST(s.posterior, s.kind_share) END
+      FROM posteriors s
+      WHERE s.id = pk.id`;
   });
 };
 

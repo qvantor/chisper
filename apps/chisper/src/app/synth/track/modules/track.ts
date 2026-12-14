@@ -359,9 +359,18 @@ export const track = ({
     // clip of a link is loading (a preset meanwhile doesn't open its own)
     const origin = { byPreset: false, linkLoading: false };
     // the clip of a preset is heard from the list of presets (its Play) in place of the clip of the track, which
-    // waits aside (null: the track was free, the clip of the preset stays after)
+    // waits aside (null: the track was free, the clip of the preset stays after); whether it plays one pass alone
+    // (a sound effect, the presets of a pack one after another) and the tick of the transport its pass ends at (null:
+    // not playing yet)
     const $auditioning = new PrimitiveBS<boolean>(false);
-    const audition = { stash: null as ClipState | null };
+    const audition = {
+      stash: null as ClipState | null,
+      once: false,
+      passEnd: null as number | null,
+    };
+    // the clip heard came to the end of a pass where the output plays (its tail in it): of a loop at each pass; of one
+    // played once at the end of its pass, the track stopped there
+    const $passes = new Subject<void>();
     // why none can be heard now (null: it can)
     const $auditionBlocked = new PrimitiveBS<AuditionBlock | null>(null);
     // the clip in place as `put` takes it
@@ -456,6 +465,7 @@ export const track = ({
       $stops,
       $auditioning,
       $auditionBlocked,
+      $passes,
       player,
       gesture,
       recorder,
@@ -809,6 +819,7 @@ export const track = ({
       };
       const stopPlaying = () => {
         stopRecording();
+        audition.passEnd = null;
         if (!$armed.value) return;
         $armed.next(false);
         if ($source.value !== 'midi') setPlaying(false);
@@ -817,6 +828,7 @@ export const track = ({
       // undo and tempo); a track that was free keeps the clip of the preset
       const endAudition = () => {
         if (!$auditioning.value) return;
+        audition.once = false;
         $auditioning.next(false);
         stopPlaying();
         const { stash } = audition;
@@ -828,6 +840,7 @@ export const track = ({
       // comes back as endAudition puts it
       const keepAudition = () => {
         if (!$auditioning.value) return;
+        audition.once = false;
         if (audition.stash) endAudition();
         else $auditioning.next(false);
       };
@@ -1011,9 +1024,16 @@ export const track = ({
           $auditioning.next(true);
           return true;
         },
-        // the clip heard plays from its start, in a loop
-        playAudition: () => {
-          if ($auditioning.value && !$armed.value) playFrom(0);
+        // the clip heard plays from its start, in a loop or one pass alone (`once`: the track stops at its end)
+        playAudition: (once = false) => {
+          if (!$auditioning.value || $armed.value) return;
+          audition.once = once;
+          playFrom(0);
+        },
+        // the clip heard from now on one pass alone (`once`: the track stops at the end of the pass it plays) or in a
+        // loop (PLAY ALL of a pack turned on or off as it plays)
+        setAuditionOnce: (once: boolean) => {
+          if ($auditioning.value) audition.once = once;
         },
         // the track stops for the clip of a preset to come (heard once its sound plays)
         holdAudition: stopPlaying,
@@ -1091,7 +1111,7 @@ export const track = ({
     })
     .subscriptions((model, actions) => {
       const { restore, loadById, play, stop, addRecorded, commitHeld, extendLoop, endAudition } = actions;
-      const { endTouches, endIdleTouches, recordMacro, grabMacro } = actions;
+      const { endTouches, endIdleTouches, recordMacro, grabMacro, holdAudition } = actions;
       const {
         $clip,
         $id,
@@ -1103,7 +1123,9 @@ export const track = ({
         $sounding,
         $recording,
         $recordMode,
+        $auditioning,
         $auditionBlocked,
+        $passes,
         $takenOver,
         player,
         recorder,
@@ -1185,21 +1207,40 @@ export const track = ({
       // tempo plays from the next notes on, from the time they are sent up to); after the page stood (a long task) those that ended meanwhile don't
       // play, one that still sounds plays from now. The fx follow a note whose time has come, the keys light those
       // the output plays
+      // the clip heard: its pass counted from where it started; played once, nothing sent past the end of its pass (what
+      // it holds released there) and the track stops once the output is there; a pass the output came to the end of
+      // told ($passes). The end of the sending (ticks of the transport) up to `horizon`
+      const passUntil = (horizon: number) => {
+        if (!$auditioning.value) return horizon;
+        audition.passEnd ??= player.offset + $clip.value.length;
+        return audition.once ? Math.min(horizon, audition.passEnd) : horizon;
+      };
+      const countPass = () => {
+        const end = audition.passEnd;
+        if (!$auditioning.value || end === null || !passed(end)) return false;
+        if (audition.once) holdAudition();
+        else audition.passEnd = end + $clip.value.length;
+        $passes.next();
+        return audition.once;
+      };
       const tick = () => {
         if (!$playing.value || player.waiting) return;
         const until = audioCtx.currentTime + TRACK_LEAD;
-        const horizon = beatAt(until) * CLIP_PPQ;
         // (a new tempo starts there at the soonest: the notes and the pieces sent keep their times; a locate after
         // the notes: the lines start again there)
         scheduleUntil(until, Math.max(until, linesUntil()));
-        const next = player.next ?? startAt(horizon);
+        const end = beatAt(until) * CLIP_PPQ;
+        const next = player.next ?? startAt(end);
+        const horizon = passUntil(end);
         if (horizon > next) {
           runOn(next, horizon);
           const events = loopEvents(player.played, $clip.value.length, next, horizon, player.offset);
           withoutEnded(events, passed).forEach(send);
           playLines(next, horizon, until);
           player.next = horizon;
+          if (audition.once && horizon === audition.passEnd) releaseHeld(timeAt(horizon / CLIP_PPQ));
         }
+        if (countPass()) return;
         followFx();
         endIdleTouches();
         const position = model.positionAt();

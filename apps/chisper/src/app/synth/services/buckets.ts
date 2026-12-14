@@ -3,10 +3,13 @@
 // of the benches take it too (Node strips its types)
 export const WAVETABLES_ORIGIN = 'https://tables.chisper.qvantor.org';
 export const NOISES_ORIGIN = 'https://noises.chisper.qvantor.org';
+// the covers of the packs of sound effects (scripts/packs/upload.mjs)
+export const PACKS_ORIGIN = 'https://packs.chisper.qvantor.org';
 
 // the same files through the site (the rewrites of netlify.toml), where the domains don't load
 export const WAVETABLES_PROXY = '/files/wavetables';
 export const NOISES_PROXY = '/files/noises';
+export const PACKS_PROXY = '/files/packs';
 
 // the url of an object by its key: the slashes of the key are the path, each part of it encoded (a space, & and #)
 export const bucketUrl = (origin: string, key: string) =>

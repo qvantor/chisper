@@ -3,6 +3,7 @@ import { act, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
   EMPTY_PRESET_INFO,
+  PackListItem,
   Preset,
   PresetClip,
   PresetCounts,
@@ -136,10 +137,14 @@ export const card = () => within(screen.getByRole('region', { name: 'Preset card
 // the browser (`ui`: the one of a layout) rendered and opened, on fake timers (debounces: waitFor/findBy advance them)
 export const renderBrowser = (
   ui: React.ReactElement,
-  { track = fakeTrack(), soundSwitch }: { track?: TrackModule; soundSwitch?: SoundSwitchModule } = {}
+  {
+    track = fakeTrack(),
+    soundSwitch,
+    packs,
+  }: { track?: TrackModule; soundSwitch?: SoundSwitchModule; packs?: PackListItem[] | null } = {}
 ) => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const result = renderWithPresets(ui, { track, soundSwitch });
+  const result = renderWithPresets(ui, { track, soundSwitch, packs });
   act(() => result.presets[1].setBrowserOpen(true));
   return { ...result, user, track };
 };

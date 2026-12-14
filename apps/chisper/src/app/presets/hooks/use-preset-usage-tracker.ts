@@ -13,17 +13,23 @@ export type UsageEvent = Pick<UsageRequest, 'presetId' | 'event'>;
 // once, when it is reached, to `report` (UsageReporter sends it). Presets skipped sooner (stepping with ◀ ▶, trying
 // the presets of a list) are not counted: the top is stepped through the most, their listens would weigh against it.
 // The score is the share of listeners who stayed (see recompute-scores). The preset opened on start is not counted:
-// its listeners didn't choose it
+// its listeners didn't choose it; nor is one PLAY ALL of a pack opened after the one before while PLAY ALL plays on
+// (its clip passes, the next follows: a pack heard through would weigh on its presets and itself), counted from 0 once
+// PLAY ALL is off. The notes of a clip heard one pass alone (a sound effect, PLAY ALL) are heard, not played: nothing
+// counts from one of them (nor from its release, the end of its pass or a Stop) until the user plays a note (a clip
+// heard in a loop plays on as the user's: its notes count); a sound effect heard once has no stay to come
 export const usePresetUsageTracker = (report: (usage: UsageEvent) => void) => {
   const [{ audioCtx }] = useSynthCore();
   const [{ $onPress, $onRelease, $pressed }] = useInputController();
-  const [{ $current }] = usePresets();
+  const [{ $current }, { heardOnce }] = usePresets();
   // the latest callback: a new one doesn't restart the count
   const reportRef = React.useRef(report);
   reportRef.current = report;
 
   React.useEffect(() => {
     let lastNoteAt = 0;
+    // the last note pressed was of a clip heard one pass alone
+    let heard = false;
     // played seconds of the current preset since it was opened, kept while the tab is hidden
     let playedSeconds = 0;
     // a held note (a pad, a drone) keeps the preset played
@@ -32,6 +38,9 @@ export const usePresetUsageTracker = (report: (usage: UsageEvent) => void) => {
     const subscriptions = [
       merge($onPress, $onRelease).subscribe(() => {
         lastNoteAt = Date.now();
+      }),
+      $onPress.subscribe(({ source }) => {
+        heard = source === 'track' && heardOnce();
       }),
       // another preset (or Init) ends the listen and the stay; the preset opened on start counts once it is chosen
       $current
@@ -49,8 +58,10 @@ export const usePresetUsageTracker = (report: (usage: UsageEvent) => void) => {
             (current): current is CurrentPreset =>
               current !== null &&
               !current.auto &&
+              !current.advanced &&
               audioCtx.state === 'running' &&
               document.visibilityState === 'visible' &&
+              !heard &&
               (holding() || Date.now() - lastNoteAt < NOTE_ACTIVITY_MS)
           )
         )
@@ -61,5 +72,5 @@ export const usePresetUsageTracker = (report: (usage: UsageEvent) => void) => {
         }),
     ];
     return () => subscriptions.forEach((subscription) => subscription.unsubscribe());
-  }, [audioCtx, $onPress, $onRelease, $pressed, $current]);
+  }, [audioCtx, $onPress, $onRelease, $pressed, $current, heardOnce]);
 };

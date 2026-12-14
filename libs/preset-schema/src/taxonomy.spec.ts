@@ -170,6 +170,7 @@ describe('the filters', () => {
     tags: ['bright', 'digital'],
     features: ['clip', 'ai'],
     factory: true,
+    pack: null,
   };
 
   it('matches an item as the server filters', () => {

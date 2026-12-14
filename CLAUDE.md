@@ -107,6 +107,10 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
   run unless `--apply`, only when the user asks.
 - `node scripts/presets/retable.mjs --map=<file> [--apply]` — the presets of the database moved onto renamed tables
   (a map of old keys to new ones, never a file of the repository), then rehashed; a dry run unless `--apply`.
+- `node scripts/packs/pack.mjs <slug>… | --all [--apply]` — the packs of `tmp/packs/<slug>.json` (not in git, beside
+  their covers; `packFileSchema`) into the database of `DATABASE_URL`, then `netlify api purgeCache`; a dry run
+  unless `--apply`. `cover.mjs <picture> <slug>` makes a cover there; `upload.mjs` puts the covers into the bucket of
+  `R2_PACKS_BUCKET`: dry run unless `--apply`, only when the user asks.
 
 Env vars: `.env.example` (R2 buckets of tables and noises, `DATABASE_URL`, Turnstile, score thresholds, the
 analytics: `NX_PUBLIC_ANALYTICS_KEY`, `NX_PUBLIC_RELEASE`: in production the version of the tag of the commit, else

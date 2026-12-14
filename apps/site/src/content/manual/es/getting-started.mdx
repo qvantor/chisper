@@ -102,18 +102,21 @@ ventana sigue abierta, así que puedes probarlos uno detrás de otro.
   añade un preset a **Favorites** o lo quita. Estas listas se quedan en este navegador.
 - Una etiqueta **FACTORY** tras un nombre marca un preset hecho para Chisper.
 - La ficha de la derecha habla del preset seleccionado, el que abriste: su clip (sus notas sobre sus compases, su
-  longitud y su tempo, **PLAY CLIP** y el compás que suena; **NO CLIP** si no tiene), sus macros, su número en la
-  lista, **Factory** o **Community**, sus oyentes, su nombre y su tipo, sus etiquetas, la descripción que escribió su
-  autor y lo que hace, casi todo con una línea que explica qué significa. Debajo están **FAVORITE**, **COPY LINK**,
-  **EDIT INFO** (solo funciona en un preset guardado desde este navegador) y la bandera para denunciar el preset.
+  longitud y su tempo y **PLAY CLIP**; **NO CLIP** si no tiene), sus macros, su número en la lista, **Factory** o
+  **Community**, sus oyentes, su nombre y su tipo, sus etiquetas, la descripción que escribió su autor y lo que hace,
+  casi todo con una línea que explica qué significa. Debajo están **FAVORITE**, **COPY LINK**, **EDIT INFO** (solo
+  funciona en un preset guardado desde este navegador) y la bandera para denunciar el preset.
+- En un ordenador, **.mid** y **.wav** junto a **PLAY CLIP** descargan el clip del preset: **.mid** sus notas como
+  archivo MIDI, **.wav** su sonido como archivo de audio, con la misma ventana que en el piano roll. El archivo de
+  audio es el clip tocado por el preset tal como se guardó, al tempo del clip, aunque hayas girado sus perillas desde
+  entonces.
 - En una ventana estrecha del navegador la ficha deja su sitio a la lista: **CARD**, sobre la lista, la abre en lugar
   de la lista, con la vuelta a la lista arriba, el lugar del preset en ella y **‹ ›** para ir al siguiente o al
   anterior. Al ensanchar la ventana, la ficha vuelve a estar junto a la lista.
 - **MACROS**, bajo el clip de la ficha, son las perillas de los macros del preset, cada una con su número y su nombre.
   Son los macros del sintetizador: gira una y el sonido cambia como allí. Un macro que el preset no usa aparece en
-  gris, y un preset sin ninguno dice *None in this preset*. **RESET** devuelve los macros a su nivel del preset. Si el
-  clip gira un macro mientras suena, al girar su perilla tomas el control del macro hasta que el clip se detiene, y
-  **RESET** se lo devuelve al clip.
+  gris. **RESET** devuelve los macros a su nivel del preset. Si el clip gira un macro mientras suena, al girar su
+  perilla tomas el control del macro hasta que el clip se detiene, y **RESET** se lo devuelve al clip.
 - **◀ ▶** junto al nombre, en la cabecera, recorren la lista desde la que abriste un preset por última vez (con su
   categoría, su orden o su búsqueda, o una de tus listas; hasta entonces, los presets populares), así que ni siquiera
   necesitas abrir la ventana.
@@ -154,6 +157,49 @@ el clip del preset seleccionado; en un preset sin clip reproduce el clip del pia
 suena, las flechas siguen reproduciendo: un preset con clip toca el suyo, uno sin clip toca el del piano roll. En el
 campo de búsqueda, <kbd>Espacio</kbd> escribe un espacio y <kbd>↓</kbd> <kbd>↑</kbd> siguen recorriendo la lista.
 <kbd>Esc</kbd> cierra la ventana.
+
+### Packs
+
+Cuando hay packs, la cabecera de la ventana tiene **PRESETS** y **PACKS**, cada uno con cuántos tiene: **PACKS**
+muestra los packs en lugar de los presets y **PRESETS** vuelve a los presets. Un pack es un conjunto de sonidos hechos
+para ir juntos, cada uno un preset con un clip: los loops de un género o un conjunto de efectos de sonido. Un preset
+puede aparecer más de una vez en un pack, cada vez con otro clip: un motor que arranca, ruge y se apaga. La cabecera de
+los packs dice cuántos hay y cuántos presets reúnen.
+
+- Los packs son portadas, agrupadas por género; bajo cada una están su nombre, su subgénero y cuántos sonidos o loops
+  tiene. Un clic en una portada elige el pack y lo reproduce entero desde su primer sonido, con **PLAY ALL** activado,
+  y otro clic lo para. Mientras suena uno de sus sonidos, la portada dice cuál.
+- La columna de la izquierda los reduce a un género, cada uno con cuántos packs tiene (**All packs**, arriba, los
+  muestra todos); los subgéneros del que eliges están debajo. **Tempo** deja los packs de loops de los rangos de tempo
+  que eliges, **Contains** los packs con presets de todos los roles que eliges (**Bass**, **Lead**, **Pad**…); **Clear
+  all** los quita. Un género, un tempo o un rol que ningún pack tiene no aparece.
+- *Search packs and their sounds* busca en los nombres de los packs y de sus presets. Los packs se ordenan por
+  **Popular**, **New** o **A–Z**.
+- La ficha de la derecha habla del pack elegido: su portada, su género y su subgénero, su nombre y cuántos sonidos o
+  loops tiene. Bajo su nombre, **◀ ▶** abren el sonido del pack anterior o siguiente al seleccionado, el botón redondo
+  reproduce el sonido seleccionado del pack (o el primero) y lo para, y **PLAY ALL**, debajo, reproduce el pack
+  entero. Un pack de loops muestra su tempo y los roles de sus presets. Después vienen su descripción y las **MACROS**
+  del preset que abriste, como en la ficha de un preset.
+- **PRESETS WITH CLIPS** enumera los sonidos del pack: su número, el botón de su clip, su nombre, el rol de un loop y
+  la duración (los compases y el tempo de un loop, los segundos de un efecto de sonido). Un preset que aparece más de
+  una vez tiene una fila por cada uno de sus clips, con el nombre de su sonido. Los efectos de sonido están en
+  secciones, y **LOOP** marca el que se repite sin cortes. Un clic en una fila abre su preset y reproduce el clip de
+  esa fila como el triángulo de una fila de presets: un loop suena una y otra vez, un efecto de sonido una vez. Una
+  fila del preset que tienes abierto reproduce su clip con el sonido tal como está. Un clic en la fila que suena lo
+  para, y tu propia melodía vuelve como con los presets.
+- Con **PLAY ALL** activado (su luz está verde), cada fila del pack reproduce su clip una vez y le sigue la siguiente,
+  hasta el final del pack. Un clic en una portada también lo activa, y sigue activado hasta que lo desactivas. Parar
+  termina la reproducción, y cerrar la ventana también: el clip que suena entonces sigue o se para como el clip de una
+  fila.
+- En cuanto abres un preset de un pack, **◀ ▶** en la cabecera recorren los presets de ese pack, cada uno una vez.
+- El teclado funciona como con los presets: <kbd>↓</kbd> y <kbd>↑</kbd> abren el sonido siguiente del pack o el
+  anterior (y lo reproducen mientras suena el pack), <kbd>Espacio</kbd> reproduce o para, <kbd>Esc</kbd> cierra la
+  ventana.
+- La ficha de un preset de un pack muestra **PACK** y el nombre de su pack: un clic en él abre el pack.
+- En una ventana estrecha del navegador, **CARD** sobre las portadas abre la ficha del pack en su lugar, y **All
+  packs** en ella vuelve a ellas.
+- Cada pack tiene su propio enlace (`chisper.qvantor.org/?pack=…`): la barra de direcciones lo muestra mientras el pack
+  está abierto, y el enlace abre la ventana en ese pack.
 
 ### Los presets en el móvil
 
@@ -197,6 +243,24 @@ Mientras algo suena, **‹ ›** siguen reproduciendo, como las flechas del orde
 clip y sin notas en el piano roll) queda en silencio hasta el siguiente preset con clip: entretanto, el botón redondo
 del reproductor sigue siendo un cuadrado y la ficha muestra **STOP** bajo **NO CLIP**. Toca cualquiera de los dos para
 parar.
+
+### Los packs en el móvil
+
+En el móvil, **PRESETS** y **PACKS** están en la tira de arriba, y **PACKS** muestra los packs en lugar de la lista de
+presets.
+
+- Los géneros son una fila sobre las portadas, con sus números; los subgéneros del que eliges forman una fila debajo,
+  empezando por **All** de ese género.
+- **FILTERS**, junto a la búsqueda, abre el orden, **Tempo, BPM** y **Contains** sobre las portadas. Su último botón
+  dice cuántos packs dejan y los cierra. Los activos forman una fila sobre las portadas, cada uno con una **×** que lo
+  quita.
+- Un toque en una portada abre la ficha de su pack sin reproducirlo; el botón redondo de una portada reproduce el pack
+  entero, con **PLAY ALL** activado, y lo para.
+- El reproductor bajo las portadas muestra el pack elegido: su sonido que suena o que elegiste, su lugar en el pack y su
+  botón redondo. Un toque en el reproductor abre la ficha del pack.
+- La ficha del pack es la misma que en el ordenador, con la vuelta a los packs arriba, el lugar del pack entre ellos y
+  **‹ ›** para ir al pack siguiente o al anterior. Con el móvil de lado, la ficha está junto a las portadas y no hay
+  reproductor.
 
 ## ¿Qué hay en la pantalla?
 
@@ -336,7 +400,9 @@ dos personas lo hayan tocado un minuto cada una. A partir de ahí se queda.
 
 **.wav**, en la cabecera del piano roll, guarda el clip como archivo de audio: las notas del clip tocadas por el
 sonido tal como está ahora, con sus efectos y las líneas de sus macros, al tempo del piano roll. En el móvil es la
-misma tecla, sin su etiqueta, junto a **Save** en la pantalla **CLIP**. La ventana pide:
+misma tecla, sin su etiqueta, junto a **Save** en la pantalla **CLIP**. En un ordenador, la ficha de un preset en la
+ventana Presets también tiene **.wav**: exporta así el clip de ese preset, tocado por el preset tal como se guardó, al
+tempo de su clip. La ventana pide:
 
 - **Format**: **16-bit** (por defecto), **24-bit** o **32-bit float**.
 - **Sample rate**: **44.1 kHz** (por defecto) o **48 kHz**.

@@ -7,13 +7,23 @@ const audioCtx = { state: 'running' };
 const mockOnPress$ = new Subject<unknown>();
 const mockOnRelease$ = new Subject<unknown>();
 const mockPressed$ = new BehaviorSubject<Record<number, string[]>>({ 4: [] });
-const mockCurrent$ = new BehaviorSubject<{ id: string; name: string; auto?: boolean } | null>(null);
+const mockCurrent$ = new BehaviorSubject<{
+  id: string;
+  name: string;
+  auto?: boolean;
+  advanced?: boolean;
+} | null>(null);
+// the clip heard from the browser plays one pass alone (a sound effect, PLAY ALL)
+const mockHeard = { once: false };
+const mockActions = { heardOnce: () => mockHeard.once };
 
 jest.mock('../../synth/common/modules', () => ({
   useSynthCore: () => [{ audioCtx }],
   useInputController: () => [{ $onPress: mockOnPress$, $onRelease: mockOnRelease$, $pressed: mockPressed$ }],
 }));
-jest.mock('../modules/presets', () => ({ usePresets: () => [{ $current: mockCurrent$ }] }));
+jest.mock('../modules/presets', () => ({
+  usePresets: () => [{ $current: mockCurrent$ }, mockActions],
+}));
 
 const report = jest.fn<void, [UsageEvent]>();
 const track = () => renderHook(() => usePresetUsageTracker(report));
@@ -24,6 +34,9 @@ const tick = (ms: number) =>
   });
 
 const note = () => mockOnPress$.next([4, 'A']);
+// a note of the clip the track plays, and its release
+const trackNote = () => mockOnPress$.next({ note: 60, velocity: 1, source: 'track' });
+const trackRelease = () => mockOnRelease$.next({ note: 60, source: 'track' });
 const hold = () => {
   mockOnPress$.next([4, 'A']);
   mockPressed$.next({ 4: ['A'] });
@@ -51,6 +64,7 @@ beforeEach(() => {
   audioCtx.state = 'running';
   mockPressed$.next({ 4: [] });
   mockCurrent$.next({ id: 'p1', name: 'Preset' });
+  mockHeard.once = false;
 });
 
 afterEach(() => jest.useRealTimers());
@@ -124,6 +138,73 @@ describe('usePresetUsageTracker', () => {
     play(5 * 60);
     expect(sentListens()).toEqual(['p1']);
     expect(sentStays()).toEqual(['p1']);
+  });
+
+  it('reports neither the listen nor the stay of a preset PLAY ALL opened, counted from 0 once it is off', () => {
+    mockCurrent$.next({ id: 'p2', name: 'Next', advanced: true });
+    track();
+    play(5 * 60);
+    expect(report).not.toHaveBeenCalled();
+    // PLAY ALL off: the user's
+    mockCurrent$.next({ id: 'p2', name: 'Next' });
+    play(20);
+    expect(sentListens()).toEqual(['p2']);
+    expect(sentStays()).toEqual([]);
+    play(60);
+    expect(sentStays()).toEqual(['p2']);
+  });
+
+  it('counts nothing of a clip heard once, nor of its release or a Stop, until the user plays a note', () => {
+    track();
+    mockHeard.once = true;
+    trackNote();
+    tick(5000);
+    trackRelease();
+    tick(5000);
+    // its pass over: the clip of the track back, nothing heard
+    mockHeard.once = false;
+    trackRelease();
+    tick(60 * 1000);
+    expect(report).not.toHaveBeenCalled();
+
+    note();
+    tick(10 * 1000);
+    expect(sentListens()).toEqual(['p1']);
+  });
+
+  it('counts the preset PLAY ALL went on to from the first note the user plays once it is off', () => {
+    mockCurrent$.next({ id: 'p2', name: 'Next', advanced: true });
+    track();
+    mockHeard.once = true;
+    trackNote();
+    tick(3000);
+    // Stop: the user's, the notes of the clip released
+    mockHeard.once = false;
+    mockCurrent$.next({ id: 'p2', name: 'Next' });
+    trackRelease();
+    tick(60 * 1000);
+    // (another preset opened before a note: neither)
+    mockCurrent$.next({ id: 'p3', name: 'Other' });
+    tick(60 * 1000);
+    expect(report).not.toHaveBeenCalled();
+
+    play(60);
+    expect(sentListens()).toEqual(['p3']);
+    expect(sentStays()).toEqual(['p3']);
+  });
+
+  it('counts the notes of a clip the track plays in a loop, and the user playing over a clip heard once', () => {
+    track();
+    trackNote();
+    tick(10 * 1000);
+    expect(sentListens()).toEqual(['p1']);
+
+    mockCurrent$.next({ id: 'p2', name: 'Effect' });
+    mockHeard.once = true;
+    trackNote();
+    note();
+    tick(10 * 1000);
+    expect(sentListens()).toEqual(['p1', 'p2']);
   });
 
   it('does not count without notes, preset, running audio or a visible tab', () => {

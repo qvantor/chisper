@@ -101,19 +101,23 @@ sofort, und das Fenster bleibt offen: So hörst du dich eines nach dem anderen d
   einer Zeile nimmt ein Preset in **Favorites** auf oder heraus. Diese Listen bleiben in diesem Browser.
 - Ein **FACTORY** hinter einem Namen kennzeichnet ein Preset, das für Chisper gemacht ist.
 - Die Karte rechts zeigt das ausgewählte Preset, das du geöffnet hast: seinen Clip (seine Noten über seinen Takten,
-  seine Länge und sein Tempo, **PLAY CLIP** und den Takt, der gerade spielt; **NO CLIP**, wenn es keinen hat), seine
-  Makros, seine Nummer in der Liste, **Factory** oder **Community**, seine Zuhörer, seinen Namen und Typ, seine Tags,
-  die Beschreibung, die sein Autor geschrieben hat, und was es tut, das meiste mit einer Zeile dazu, was das bedeutet.
-  Darunter stehen **FAVORITE**, **COPY LINK**, **EDIT INFO** (funktioniert nur bei einem Preset, das in diesem
-  Browser gespeichert wurde) und die Fahne, mit der du das Preset meldest.
+  seine Länge und sein Tempo und **PLAY CLIP**; **NO CLIP**, wenn es keinen hat), seine Makros, seine Nummer in der
+  Liste, **Factory** oder **Community**, seine Zuhörer, seinen Namen und Typ, seine Tags, die Beschreibung, die sein
+  Autor geschrieben hat, und was es tut, das meiste mit einer Zeile dazu, was das bedeutet. Darunter stehen
+  **FAVORITE**, **COPY LINK**, **EDIT INFO** (funktioniert nur bei einem Preset, das in diesem Browser gespeichert
+  wurde) und die Fahne, mit der du das Preset meldest.
+- Am Computer laden **.mid** und **.wav** neben **PLAY CLIP** den Clip des Presets herunter: **.mid** seine Noten als
+  MIDI-Datei, **.wav** seinen Sound als Audiodatei, mit demselben Dialog wie in der Piano Roll. Die Audiodatei ist der
+  Clip, gespielt vom Preset, wie es gespeichert wurde, im Tempo des Clips, auch wenn du seither an seinen Reglern
+  gedreht hast.
 - In einem schmalen Browserfenster überlässt die Karte ihren Platz der Liste: **CARD** über der Liste öffnet sie
   anstelle der Liste, oben mit dem Weg zurück zur Liste, der Stelle des Presets darin und **‹ ›** zum nächsten oder
   vorigen. Wird das Fenster breiter, steht die Karte wieder neben der Liste.
 - **MACROS** unter dem Clip der Karte sind die Regler der Makros des Presets, jeder mit seiner Nummer und seinem
   Namen. Es sind die Makros des Synths: Dreh einen, und der Klang ändert sich wie dort. Ein Makro, das das Preset
-  nicht nutzt, ist ausgegraut; ein Preset ohne Makros zeigt *None in this preset*. **RESET** setzt die Makros auf
-  ihren Pegel aus dem Preset zurück. Dreht der Clip ein Makro, während er spielt, übernimmst du das Makro mit seinem
-  Regler, bis der Clip stoppt, und **RESET** gibt es dem Clip zurück.
+  nicht nutzt, ist ausgegraut. **RESET** setzt die Makros auf ihren Pegel aus dem Preset zurück. Dreht der Clip ein
+  Makro, während er spielt, übernimmst du das Makro mit seinem Regler, bis der Clip stoppt, und **RESET** gibt es dem
+  Clip zurück.
 - **◀ ▶** neben dem Namen in der Kopfzeile blättern durch die Liste, aus der du zuletzt ein Preset geöffnet hast (mit
   ihrer Kategorie, Sortierung oder Suche, oder eine deiner Listen; bis dahin die beliebten Presets): Das Fenster
   brauchst du dafür nicht einmal.
@@ -157,6 +161,50 @@ Clip der Piano Roll, wenn er Noten hat. Solange etwas läuft, spielen die Pfeile
 seinen eigenen, eines ohne den Clip der Piano Roll. Im Suchfeld tippt die <kbd>Leertaste</kbd> ein Leerzeichen, und
 <kbd>↓</kbd> <kbd>↑</kbd> blättern weiter durch die Liste. <kbd>Esc</kbd> schließt das Fenster.
 
+### Packs
+
+Sobald es Packs gibt, hat die Kopfzeile des Fensters **PRESETS** und **PACKS**, jedes mit seiner Zahl: **PACKS** zeigt
+die Packs anstelle der Presets, **PRESETS** wieder die Presets. Ein Pack ist eine Sammlung von Sounds, die
+zusammengehören, jeder ein Preset mit einem Clip: die Loops eines Genres oder eine Sammlung von Soundeffekten. Ein
+Preset kann mehr als einmal in einem Pack vorkommen, jedes Mal mit einem anderen Clip: ein Antrieb, der anläuft, dröhnt
+und ausgeht. Die Kopfzeile der Packs sagt, wie viele es gibt und wie viele Presets sie haben.
+
+- Die Packs sind Cover, nach Genre gruppiert; unter jedem stehen sein Name, sein Subgenre und wie viele Sounds oder
+  Loops es hat. Ein Klick auf ein Cover wählt das Pack und spielt es ganz ab seinem ersten Sound, mit **PLAY ALL** an,
+  ein weiterer Klick stoppt es. Während einer seiner Sounds spielt, sagt das Cover, welcher.
+- Die Spalte links grenzt sie auf ein Genre ein, jedes mit der Zahl seiner Packs (**All packs** ganz oben zeigt alle);
+  die Subgenres des gewählten stehen darunter. **Tempo** lässt die Packs mit Loops in den gewählten Tempobereichen
+  übrig, **Contains** die Packs mit Presets aller gewählten Rollen (**Bass**, **Lead**, **Pad**…); **Clear all** nimmt
+  sie heraus. Ein Genre, ein Tempo oder eine Rolle, die kein Pack hat, wird nicht gezeigt.
+- *Search packs and their sounds* durchsucht die Namen der Packs und ihrer Presets. Die Packs sind sortiert nach
+  **Popular**, **New** oder **A–Z**.
+- Die Karte rechts zeigt das gewählte Pack: sein Cover, Genre und Subgenre, seinen Namen und wie viele Sounds oder
+  Loops es hat. Unter seinem Namen öffnen **◀ ▶** den Sound des Packs vor oder nach dem ausgewählten, die runde Taste
+  spielt den ausgewählten Sound des Packs (oder seinen ersten) und stoppt ihn, und **PLAY ALL** darunter spielt das
+  ganze Pack. Ein Pack mit Loops zeigt sein Tempo und die Rollen seiner Presets. Dann folgen seine Beschreibung und
+  die **MACROS** des Presets, das du geöffnet hast, wie auf der Karte eines Presets.
+- **PRESETS WITH CLIPS** listet die Sounds des Packs auf: ihre Nummer, die Taste ihres Clips, ihren Namen, die Rolle
+  eines Loops und die Länge (die Takte und das Tempo eines Loops, die Sekunden eines Soundeffekts). Ein Preset, das
+  mehr als einmal vorkommt, hat eine Zeile für jeden seiner Clips, nach seinem Sound benannt. Die Soundeffekte stehen in
+  Abschnitten, und **LOOP** kennzeichnet einen, der sich nahtlos wiederholt. Ein Klick auf eine Zeile öffnet ihr Preset
+  und spielt den Clip dieser Zeile wie das Dreieck einer Zeile der Presets: Ein Loop spielt immer wieder, ein
+  Soundeffekt einmal. Eine Zeile des Presets, das du offen hast, spielt ihren Clip mit dem Sound, wie er ist. Ein Klick
+  auf die Zeile, die spielt, stoppt sie, und deine eigene Melodie kommt zurück wie bei den Presets.
+- Mit **PLAY ALL** an (sein Licht ist grün) spielt jede Zeile des Packs ihren Clip einmal, und die nächste folgt, bis
+  zum Ende des Packs. Ein Klick auf ein Cover schaltet es auch ein, und es bleibt an, bis du es ausschaltest. Stoppen
+  beendet das Abspielen, das Schließen des Fensters auch: Der Clip, der dann spielt, spielt weiter oder stoppt wie der
+  Clip einer Zeile.
+- Sobald du ein Preset eines Packs geöffnet hast, blättern **◀ ▶** in der Kopfzeile durch die Presets dieses Packs,
+  jedes einmal.
+- Die Tastatur funktioniert wie bei den Presets: <kbd>↓</kbd> und <kbd>↑</kbd> öffnen den nächsten Sound des Packs oder
+  den davor (und spielen ihn, solange das Pack spielt), die <kbd>Leertaste</kbd> spielt oder stoppt, <kbd>Esc</kbd>
+  schließt das Fenster.
+- Die Karte eines Presets aus einem Pack zeigt **PACK** und den Namen seines Packs: Ein Klick darauf öffnet das Pack.
+- In einem schmalen Browserfenster öffnet **CARD** über den Covern die Karte des Packs an ihrer Stelle, und **All
+  packs** darauf führt zu ihnen zurück.
+- Jedes Pack hat seinen eigenen Link (`chisper.qvantor.org/?pack=…`): Die Adressleiste zeigt ihn, solange das Pack
+  offen ist, und der Link öffnet das Fenster auf diesem Pack.
+
 ### Die Presets auf dem Smartphone
 
 <Figure name='presets-phone' alt='Die Presets auf einem Smartphone: unter der Kopfzeile der Streifen mit den Tabs der Listen, die Suche mit FILTERS, die Kategorien in einer Reihe, die Liste der Presets und darunter der Player des ausgewählten Presets' phone>
@@ -198,6 +246,24 @@ Karte neben der Liste, und es gibt keinen Player.
 Solange etwas läuft, spielen **‹ ›** weiter, wie die Pfeile am Computer. Ein Preset, das nichts zu spielen hat (kein
 Clip und keine Noten in der Piano Roll), bleibt still bis zum nächsten Preset mit Clip: Die runde Taste des Players
 bleibt so lange ein Quadrat, und die Karte zeigt **STOP** unter **NO CLIP**. Tippe auf eine der beiden, um zu stoppen.
+
+### Die Packs auf dem Smartphone
+
+Auf dem Smartphone stehen **PRESETS** und **PACKS** im Streifen oben, und **PACKS** zeigt die Packs anstelle der Liste
+der Presets.
+
+- Die Genres sind eine Reihe über den Covern, mit ihren Zahlen; die Subgenres des gewählten bilden eine Reihe darunter,
+  beginnend mit **All** dieses Genres.
+- **FILTERS** neben der Suche öffnet die Sortierung, **Tempo, BPM** und **Contains** über den Covern. Die letzte Taste
+  sagt, wie viele Packs sie übrig lassen, und schließt sie. Die, die an sind, bilden eine Reihe über den Covern, jeder
+  mit einem **×**, das ihn herausnimmt.
+- Ein Tippen auf ein Cover öffnet die Karte seines Packs, ohne es zu spielen; die runde Taste auf einem Cover spielt
+  das ganze Pack, mit **PLAY ALL** an, und stoppt es.
+- Der Player unter den Covern zeigt das gewählte Pack: seinen Sound, der spielt oder den du gewählt hast, seine Stelle
+  im Pack und seine runde Taste. Ein Tippen auf den Player öffnet die Karte des Packs.
+- Die Karte des Packs ist dieselbe wie am Computer, oben mit dem Weg zurück zu den Packs, der Stelle des Packs darin
+  und **‹ ›** zum nächsten oder vorigen Pack. Mit dem Smartphone quer steht die Karte neben den Covern, und es gibt
+  keinen Player.
 
 ## Was ist wo auf dem Bildschirm?
 
@@ -336,8 +402,10 @@ mindestens zwei Leute es je eine Minute gespielt. Ab dann bleibt es.
 ## Wie exportiere ich einen Clip als WAV?
 
 **.wav** in der Kopfzeile der Piano Roll speichert den Clip als Audiodatei: die Noten des Clips, gespielt vom Sound,
-wie er gerade ist, mit seinen Effekten und den Linien seiner Makros, im Tempo der Piano Roll. Auf dem Smartphone
-liegt dieselbe Taste ohne Beschriftung neben **Save** auf dem Bildschirm **CLIP**. Der Dialog fragt nach:
+wie er gerade ist, mit seinen Effekten und den Linien seiner Makros, im Tempo der Piano Roll. Auf dem Smartphone liegt
+dieselbe Taste ohne Beschriftung neben **Save** auf dem Bildschirm **CLIP**. Am Computer hat die Karte eines Presets
+im Fenster Presets auch **.wav**: derselbe Dialog für den Clip dieses Presets, gespielt vom Preset, wie es gespeichert
+wurde, im Tempo seines Clips. Der Dialog fragt nach:
 
 - **Format**: **16-bit** (Standard), **24-bit** oder **32-bit float**.
 - **Sample rate**: **44.1 kHz** (Standard) oder **48 kHz**.

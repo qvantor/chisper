@@ -12,6 +12,7 @@ import {
   take,
 } from 'rxjs';
 import toast from 'react-hot-toast';
+import { omit } from 'lodash';
 import { PrimitiveBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
 import type { LoadShare } from '@chisper/ui-kit';
 import {
@@ -44,6 +45,7 @@ import {
   getTopPresets,
   getUrlPresetId,
   markPresetOpened,
+  preloadSound,
   setEditToken,
   setUrlPresetId,
 } from '../services';
@@ -54,6 +56,11 @@ export interface CurrentPreset {
   // opened on start without a choice of the user, its listens and stays are not counted (see usePresetUsageTracker);
   // not in the url: after a reload it would open from the link as chosen
   auto?: boolean;
+  // opened by PLAY ALL of a pack after the one before, not by a hand, while PLAY ALL plays on: neither its listen nor
+  // its stay is counted, nor is it of Recent (a pack heard through would weigh on its presets and itself); PLAY ALL
+  // turned off, the user's from there; at the end of its list it stays so until another opens (the notes of its clip
+  // count as played a while after: a listen of them without a stay). Not in the url nor kept by a reload
+  advanced?: boolean;
   // the clip it opens with (missing: none)
   clipId?: string;
 }
@@ -135,8 +142,8 @@ export const stepIndex = (length: number, index: number, direction: 1 | -1, wrap
   return wrap ? (index + direction + length) % length : Math.min(Math.max(index + direction, 0), length - 1);
 };
 
-// a preset as a save wrote it; of the one known before it (the same preset: an overwrite) whether it is a factory one
-// and AI, none of a new one
+// a preset as a save wrote it; of the one known before it (the same preset: an overwrite) whether it is a factory one,
+// AI and its pack, none of a new one
 const writtenPreset = (
   saved: SavedPreset & { written: WrittenPreset },
   before: OpenedPreset | null
@@ -148,15 +155,23 @@ const writtenPreset = (
   info: saved.info ?? before?.info ?? EMPTY_PRESET_INFO,
   factory: before?.factory ?? false,
   features: savedFeatures(before?.features ?? [], { ...saved, clipId: saved.written.clip?.id ?? null }),
+  pack: before?.pack ?? null,
 });
 
 // the current preset of one the server gave (its other fields left out)
-const currentOf = ({ id, name, clipId }: SavedPreset, auto = false): CurrentPreset => ({
+const currentOf = (
+  { id, name, clipId }: SavedPreset,
+  { auto = false, advanced = false } = {}
+): CurrentPreset => ({
   id,
   name,
   ...(auto && { auto }),
+  ...(advanced && { advanced }),
   ...(clipId && { clipId }),
 });
+
+// the current preset as the user's: PLAY ALL is over for it
+const chosenOf = (current: CurrentPreset): CurrentPreset => omit(current, 'advanced');
 
 // a preset being opened while it isn't the current one yet: its id (null: Init), its name (null: not known yet, a
 // link) and whether its request is still on
@@ -165,6 +180,32 @@ export interface OpeningPreset {
   name: string | null;
   requested: boolean;
 }
+
+// a sound of a pack heard: a preset and the clip it plays (a preset of several sounds plays another in each row)
+export interface HeardSound {
+  id: string;
+  clip: PresetClip;
+}
+
+// whether a sound is the one heard: its preset, and its clip where the one heard was named (a Play of a list: the clip
+// of its preset)
+export const isHeard = ({ id, clip }: HeardSound, auditioning: string | null, auditionClip: string | null) =>
+  id === auditioning && (auditionClip === null || clip.id === auditionClip);
+
+// the Plays of the browser off (its Play, PLAY ALL)
+const browserPlaysOff = ({
+  $browserPlay,
+  $playAll,
+}: {
+  $browserPlay: PrimitiveBS<boolean>;
+  $playAll: BehaviorSubject<HeardSound[] | null>;
+}) => {
+  $browserPlay.next(false);
+  $playAll.next(null);
+};
+
+// a preset of a list ◀ ▶ walk
+export type ListedPreset = Pick<PresetListItem, 'id' | 'name'>;
 
 // the selected preset (lit in the list of the browser, shown by its card; where ◀ ▶ step from): the one being opened
 // (none while Init opens), else the current one
@@ -264,11 +305,12 @@ interface Dependencies {
 export const presets = ({
   soundSwitch: [{ $progress: $switchProgress, $switching }, { switchSound }],
   track: [
-    { $auditioning: $trackAuditioning, $rollOpen, $stops: $trackStops },
+    { $auditioning: $trackAuditioning, $rollOpen, $stops: $trackStops, $passes: $trackPasses },
     {
       openPresetClip,
       auditionClip,
       playAudition,
+      setAuditionOnce,
       holdAudition,
       endAudition,
       keepAudition,
@@ -286,14 +328,17 @@ export const presets = ({
     const $favorites = new BehaviorSubject<string[]>(readIds(FAVORITES_KEY));
     const $recent = new BehaviorSubject<string[]>(readIds(RECENT_KEY));
     const $mine = new BehaviorSubject<string[]>(editTokenIds());
-    // the preset whose clip is heard from the list (its Play: null, none), from the click to Stop
+    // the preset whose clip is heard from the list (its Play: null, none), from the click to Stop; the clip a row of a
+    // pack named for it (null: the clip of the preset)
     const $auditioning = new BehaviorSubject<string | null>(null);
+    const $auditionClip = new BehaviorSubject<string | null>(null);
     const $loadedHash = new BehaviorSubject<string | null>(null);
     // the levels of the macros of the current preset as it was opened or saved (RESET of the card of the browser: back
     // to them); null: Init, or not known (the state of the tab of a version before them)
     const $presetMacros = new BehaviorSubject<number[] | null>(null);
     const $dirty = new PrimitiveBS<boolean>(false); // params were changed after the preset was loaded
-    const $list = new BehaviorSubject<PresetListItem[]>([]); // list for ◀ ▶ (popular or the last search)
+    // list for ◀ ▶ (popular, the last search, a pack): the ids and the names of its presets
+    const $list = new BehaviorSubject<ListedPreset[]>([]);
     // popular presets, loaded once on start: one opened by a start without a link, ◀ ▶ without a list; null until
     // loaded
     const $top = new BehaviorSubject<PresetListItem[] | null>(null);
@@ -318,6 +363,10 @@ export const presets = ({
     // browser closed, ◀ ▶ and Init of the header, the track unable to play a clip (REC, MIDI Clock), the Stop of the
     // track and the clip heard ended by it
     const $browserPlay = new PrimitiveBS<boolean>(false);
+    // PLAY ALL of a pack: the sounds it plays in their order (its rows: a preset and its clip), each once, then the next
+    // (null: off); off as the Play of the browser goes off, at the end of the list, by a Play of a preset of the list
+    // of presets
+    const $playAll = new BehaviorSubject<HeardSound[] | null>(null);
     return {
       $current,
       $currentInfo,
@@ -325,6 +374,7 @@ export const presets = ({
       $recent,
       $mine,
       $auditioning,
+      $auditionClip,
       $loadedHash,
       $presetMacros,
       $dirty,
@@ -337,6 +387,7 @@ export const presets = ({
       $opened,
       $browserOpen,
       $browserPlay,
+      $playAll,
     };
   })
     .actions((model) => {
@@ -347,6 +398,7 @@ export const presets = ({
         $recent,
         $mine,
         $auditioning,
+        $auditionClip,
         $loadedHash,
         $presetMacros,
         $dirty,
@@ -358,6 +410,7 @@ export const presets = ({
         $opened,
         $browserOpen,
         $browserPlay,
+        $playAll,
       } = model;
       // the current preset (null: Init) with the hash of its params and the levels of its macros, clean and in the url
       // unless auto; its info (missing: not known)
@@ -388,7 +441,8 @@ export const presets = ({
         $ids.next(ids);
         writeStored('localStorage', key, ids);
       };
-      // a preset opened by the user (not on start by itself) or saved is the first of Recent
+      // a preset opened by the user (not on start by itself, nor by PLAY ALL after the one before) or saved is the first
+      // of Recent
       const addRecent = (id: string) => changeIds($recent, RECENT_KEY, (ids) => toFront(ids, id, RECENT_MAX));
 
       // opening own preset (saved from this browser) keeps it from the cleanup; the server counts days, so once
@@ -401,10 +455,10 @@ export const presets = ({
         markPresetOpened(id, { editToken }).catch(() => opened.delete(id));
       };
 
-      // the state the tab had before a reload, edits included
+      // the state the tab had before a reload, edits included (no PLAY ALL plays after it: its preset is the user's)
       const restore = ({ current, loadedHash, data, info, macros }: TabState) => {
         applySnapshot(normalizePreset(data));
-        setCurrent(current, loadedHash, macros ?? null, info);
+        setCurrent(current && chosenOf(current), loadedHash, macros ?? null, info);
         $dirty.next(isDirty(loadedHash));
         if (current && !current.auto) markOpened(current.id);
       };
@@ -432,21 +486,32 @@ export const presets = ({
       };
 
       // the clip of a preset heard from the list: the request of the last Play (a Play after it, Stop end it), the
-      // start of its notes once the sound plays
+      // start of its notes once the sound plays, whether its sound is one played once (a sound effect: PLAY ALL turned
+      // off leaves it once, a loop loops again)
       let auditionRequest = 0;
       let auditionStart: Subscription | undefined;
+      let soundOnce = false;
+      // the place in PLAY ALL of the sound heard (-1: none, not of it)
+      const heardInQueue = () =>
+        $playAll.value?.findIndex((sound) => isHeard(sound, $auditioning.value, $auditionClip.value)) ?? -1;
+      // whether the clip heard plays one pass alone: a sound played once, or one of PLAY ALL
+      const playsOnce = () => soundOnce || heardInQueue() >= 0;
       const cancelAudition = () => {
         auditionRequest++;
         auditionStart?.unsubscribe();
         if ($auditioning.value !== null) $auditioning.next(null);
+        if ($auditionClip.value !== null) $auditionClip.next(null);
       };
-      // no clip to hear after all (its preset failed, has none any more, the track can't now): the track as it was
+      // no clip to hear after all (its preset failed, has none any more, the track can't now): the track as it was;
+      // PLAY ALL ends there, the Play of the browser with it (the preset it opened last the user's)
       const failAudition = (request: number) => {
         if (request === 0 || request !== auditionRequest) return;
+        if ($playAll.value !== null) browserPlaysOff(model);
         cancelAudition();
         endAudition();
       };
-      // the notes start once the switch of the sound is over (not in its fade): the clip from its start, in a loop
+      // the notes start once the switch of the sound is over (not in its fade): the clip from its start, in a loop or
+      // one pass alone
       const startAudition = (request: number) => {
         auditionStart?.unsubscribe();
         auditionStart = $switching
@@ -455,7 +520,7 @@ export const presets = ({
             take(1)
           )
           .subscribe(() => {
-            if (request === auditionRequest) playAudition();
+            if (request === auditionRequest) playAudition(playsOnce());
           });
       };
 
@@ -464,12 +529,12 @@ export const presets = ({
         if (clip && auditionClip(clip)) startAudition(request);
         else failAudition(request);
       };
-      // the clip of the current preset heard as it sounds: the one it opened with, else its request for the clip alone
-      // (not known: a reload, a save)
-      const hearClip = async (id: string, request: number) => {
+      // the clip of the current preset heard as it sounds: the one a row of a pack names, else the one it opened with,
+      // else its request for the clip alone (not known: a reload, a save)
+      const hearClip = async (id: string, request: number, named?: PresetClip) => {
         try {
           const opened = $opened.value;
-          const clip = opened?.id === id ? opened.clip : (await getPreset(id)).clip;
+          const clip = named ?? (opened?.id === id ? opened.clip : (await getPreset(id)).clip);
           if (request === auditionRequest) hearPresetClip(clip, request);
         } catch (e) {
           if (request === auditionRequest) loadFailed(e);
@@ -479,10 +544,19 @@ export const presets = ({
 
       // in silence, once the sound of the preset before has faded out (a preset chosen meanwhile replaces it), its
       // clip with it (the track keeps a clip of the user; one heard from the list, `audition`, takes the place of
-      // the clip of the track while it is heard); one that throws as it is applied doesn't become the current one.
-      // Its opening (`token`) ends with it. Data the schema refuses throws at once; that and a throw as it is applied
-      // are reported (its id is public), whoever opened it
-      const applyPreset = (preset: Preset, token: number, { auto = false, audition = 0 } = {}) => {
+      // the clip of the track while it is heard: the one a row of a pack names, `clip`, else its own); one that throws
+      // as it is applied doesn't become the current one. Its opening (`token`) ends with it. Data the schema refuses
+      // throws at once; that and a throw as it is applied are reported (its id is public), whoever opened it
+      const applyPreset = (
+        preset: Preset,
+        token: number,
+        {
+          auto = false,
+          advanced = false,
+          audition = 0,
+          clip: named,
+        }: { auto?: boolean; advanced?: boolean; audition?: number; clip?: PresetClip } = {}
+      ) => {
         let data: PresetData;
         try {
           data = normalizePreset(preset.data);
@@ -503,36 +577,57 @@ export const presets = ({
             failAudition(audition);
             return;
           }
-          if (audition && audition === auditionRequest) hearPresetClip(clip, audition);
+          if (audition && audition === auditionRequest) hearPresetClip(named ?? clip, audition);
           else if (clip) openPresetClip(clip);
-          // (its info as Edit info changed it while it opened: `setInfo`)
+          // (its info as Edit info changed it while it opened: `setInfo`; PLAY ALL turned off meanwhile: the user's)
           const info = $opened.value?.id === preset.id ? $opened.value.info : preset.info;
+          const advancedNow = advanced && $playAll.value !== null;
           setCurrent(
-            currentOf({ ...preset, clipId: clip?.id }, auto),
+            currentOf({ ...preset, clipId: clip?.id }, { auto, advanced: advancedNow }),
             presetHash(data),
             macroLevels(data),
             info
           );
-          if (!auto) addRecent(preset.id);
+          if (!auto && !advancedNow) addRecent(preset.id);
           setOpening(token, null);
           markOpened(preset.id);
         });
       };
 
+      // a preset asked for ahead (the next of PLAY ALL): its answer waits for its opening, its sound loads meanwhile
+      let prefetched: { id: string; preset: Promise<Preset> } | null = null;
+      const prefetch = (id: string) => {
+        if (prefetched?.id === id) return;
+        const preset = getPreset(id);
+        prefetched = { id, preset };
+        preset.then((answer) => preloadSound(normalizePreset(answer.data))).catch(() => undefined);
+      };
+      const requestPreset = (id: string) => {
+        const ahead = prefetched?.id === id ? prefetched.preset : null;
+        prefetched = null;
+        return ahead ? ahead.catch(() => getPreset(id)) : getPreset(id);
+      };
+
       // its name in the list of ◀ ▶ is shown while it loads (none: a link); a failed request shows the current one
-      // again. Its clip heard (the request of a Play: `audition`)
+      // again. Its clip heard (the request of a Play: `audition`; the clip of a row of a pack: `clip`); opened by PLAY
+      // ALL after the one before: `advanced`
       let lastRequest = 0;
       const loadById = async (
         id: string,
-        { errorMessage, audition = 0 }: { errorMessage?: string; audition?: number } = {}
+        {
+          errorMessage,
+          audition = 0,
+          advanced = false,
+          clip,
+        }: { errorMessage?: string; audition?: number; advanced?: boolean; clip?: PresetClip } = {}
       ) => {
         const request = ++lastRequest;
         const name = $list.value.find((item) => item.id === id)?.name ?? null;
         const token = startOpening({ id, name, requested: true });
         try {
-          const preset = await getPreset(id);
+          const preset = await requestPreset(id);
           // fast ◀ ▶ clicks: only the last requested preset is applied
-          if (request === lastRequest) applyPreset(preset, token, { audition });
+          if (request === lastRequest) applyPreset(preset, token, { audition, advanced, clip });
           else failAudition(audition);
         } catch (e) {
           loadFailed(e, errorMessage);
@@ -562,13 +657,14 @@ export const presets = ({
       };
 
       const stopAudition = () => {
+        $playAll.next(null);
         if ($auditioning.value === null) return;
         cancelAudition();
         endAudition();
       };
       // Play of the browser off, a clip heard from it stopped: a preset opened by the header (◀ ▶, Init)
       const endBrowserPlay = () => {
-        $browserPlay.next(false);
+        browserPlaysOff(model);
         stopAudition();
       };
       // the browser closed (by itself, or for the piano roll: a click on the clip right of the keys), its Play off: a
@@ -577,13 +673,54 @@ export const presets = ({
       const setBrowserOpen = (open: boolean) => {
         if (open) setRollOpen(false);
         else {
-          $browserPlay.next(false);
+          browserPlaysOff(model);
           if ($auditioning.value !== null) {
             cancelAudition();
             keepAudition();
           }
         }
         $browserOpen.next(open);
+      };
+
+      // the clip of a preset heard (a Play of a row, PLAY ALL): its preset opens, the current one (none opening after
+      // it) isn't opened again; the clip a row of a pack names (`clip`), else its own. In PLAY ALL the next one is asked
+      // for and loaded ahead
+      const hear = (
+        id: string,
+        { advanced = false, clip }: { advanced?: boolean; clip?: PresetClip } = {}
+      ) => {
+        cancelAudition();
+        const request = auditionRequest;
+        $auditioning.next(id);
+        if (clip) $auditionClip.next(clip.id);
+        holdAudition();
+        const opening =
+          $current.value?.id === id && $opening.value === null
+            ? hearClip(id, request, clip)
+            : loadById(id, { audition: request, advanced, clip });
+        // (after its own request: one asked for ahead is its answer)
+        prefetchNext();
+        return opening;
+      };
+      // the one after the sound heard in PLAY ALL (none: not in it, or the last)
+      const nextInQueue = () => {
+        const at = heardInQueue();
+        return at >= 0 ? $playAll.value?.[at + 1] : undefined;
+      };
+      // (a preset after itself, another sound of it, is the current one: nothing to ask for)
+      const prefetchNext = () => {
+        const next = nextInQueue();
+        if (next && next.id !== $auditioning.value) prefetch(next.id);
+      };
+      // the clip heard came to the end of a pass: PLAY ALL plays the next of its list (none: it ends by itself, the
+      // preset it opened last the user's), a clip heard once ends (the clip of the track is back, the Play of the
+      // browser off: nothing plays, Space plays again, an arrow opens), a loop plays on. The pass of a sound effect
+      // holds its tail (its clip is as long as its sound at least: scripts/packs/pack.mjs)
+      const passed = () => {
+        if ($auditioning.value === null) return;
+        const next = nextInQueue();
+        if (next) hear(next.id, { advanced: true, clip: next.clip });
+        else if (playsOnce()) endBrowserPlay();
       };
 
       const step = async (direction: 1 | -1) => {
@@ -636,7 +773,7 @@ export const presets = ({
         // the next or the one before of the list (◀ ▶): opened by the user
         next: () => step(1),
         prev: () => step(-1),
-        setList: (list: PresetListItem[]) => $list.next(list),
+        setList: (list: ListedPreset[]) => $list.next(list),
         // the saved preset becomes current, current params are its params, it is as the save wrote it (the card of the
         // browser, the clip heard); a new one is of Mine (its edit token kept); one overwritten (what its data does
         // told) in the popular presets as saved
@@ -675,15 +812,35 @@ export const presets = ({
         // (its knobs turned since stay)
         audition: (id: string) => {
           featureUsed('preset', 'audition');
-          cancelAudition();
-          const request = auditionRequest;
-          $auditioning.next(id);
-          holdAudition();
-          if ($current.value?.id === id && $opening.value === null) return hearClip(id, request);
-          return loadById(id, { audition: request });
+          $playAll.next(null);
+          soundOnce = false;
+          return hear(id);
+        },
+        // a sound of a pack heard (its row, its cover: a preset and the clip of the row) as a Play of a row: its clip in
+        // a loop, or once (`once`: a sound effect); with PLAY ALL (`queue`: the rows of the pack in their order) each
+        // once, then the next one opens and plays (its sound loaded ahead; another sound of the same preset plays with
+        // its sound as it is), off at the end of the list. The browser counts the use
+        playPack: (
+          sound: HeardSound,
+          { once = false, queue = null }: { once?: boolean; queue?: HeardSound[] | null } = {}
+        ) => {
+          $playAll.next(queue);
+          soundOnce = once;
+          return hear(sound.id, { clip: sound.clip });
+        },
+        // PLAY ALL turned on (`queue`) or off as a sound of the pack plays: on, the next one after its pass (the one
+        // heard plays one pass); off, a clip heard once ends after it, a loop plays on
+        setPlayAll: (queue: HeardSound[] | null) => {
+          $playAll.next(queue);
+          if ($auditioning.value === null) return;
+          setAuditionOnce(playsOnce());
+          prefetchNext();
         },
         // Stop (a row clicked): the clip of the track is back, the track stopped; the preset stays. None heard: nothing
         stopAudition,
+        // whether the clip heard from the browser plays one pass alone (a sound effect, PLAY ALL): its notes are heard,
+        // not played (usePresetUsageTracker)
+        heardOnce: () => $auditioning.value !== null && playsOnce(),
         // a click on the clip of a preset in the browser (its card): the clip of the track, for its editor (false: not
         // now, REC records or a clip of a link loads); the one heard plays on (not heard yet: it doesn't start), Play of
         // the browser off
@@ -691,12 +848,13 @@ export const presets = ({
           if (!takeTrackClip(saved)) return false;
           featureUsed('preset', 'take_clip');
           cancelAudition();
-          $browserPlay.next(false);
+          browserPlaysOff(model);
           return true;
         },
         // the browser over the synth in place of the piano roll; closed, its Play goes off, a clip heard from it plays
         // on where the track was free, else stops
         setBrowserOpen,
+        passed,
         // Play of the browser on (Space, the Play of a clip) or off
         setBrowserPlay: (on: boolean) => $browserPlay.next(on),
         toggleBrowser: () => setBrowserOpen(!$browserOpen.value),
@@ -781,14 +939,30 @@ export const presets = ({
     // the track ended the clip heard (its Stop, REC, a MIDI Clock): no Play of a row is on, the browser's Play off;
     // so the Stop of the track off a loop the browser played (the window doesn't cover the clip right of the keys):
     // the arrows open alone
-    .subscriptions(({ $auditioning, $browserPlay }) => [
+    .subscriptions((model, { passed }) => [
       $trackAuditioning
-        .pipe(filter((auditioning) => !auditioning && $auditioning.value !== null))
+        .pipe(filter((auditioning) => !auditioning && model.$auditioning.value !== null))
         .subscribe(() => {
-          $auditioning.next(null);
-          $browserPlay.next(false);
+          model.$auditioning.next(null);
+          model.$auditionClip.next(null);
+          browserPlaysOff(model);
         }),
-      $trackStops.subscribe(() => $browserPlay.next(false)),
+      $trackStops.subscribe(() => browserPlaysOff(model)),
+      // the clip heard played a pass: the next of PLAY ALL, or its end
+      $trackPasses.subscribe(passed),
+      // PLAY ALL off (Stop, the window closed, a preset chosen, the end of its list): the preset it opened last is the
+      // user's from there, its listen and stay counted from a note the user plays (the notes of its clips are heard,
+      // not played: usePresetUsageTracker)
+      model.$playAll
+        .pipe(
+          map((queue) => queue === null),
+          distinctUntilChanged(),
+          filter((off) => off)
+        )
+        .subscribe(() => {
+          const current = model.$current.value;
+          if (current?.advanced) model.$current.next(chosenOf(current));
+        }),
     ])
     // the piano roll opened (its preview, Automate in clip): the browser closes (the roll shows the clip heard, which
     // plays on, where the track was free, else the clip of the user)

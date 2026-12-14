@@ -264,6 +264,8 @@ describe('PhonePresetBrowser', () => {
       expect(await card().findByText('2 of 3')).toBeInTheDocument();
       expect(card().getByRole('heading', { name: 'Top two' })).toBeInTheDocument();
       expect(await card().findByRole('button', { name: 'PLAY CLIP' })).toBeInTheDocument();
+      // (the bar it plays beside it: a phone has no files of the clip there)
+      expect(await within(card().getByLabelText('Clip')).findByText('Bar 1 of 2')).toBeInTheDocument();
       await user.click(card().getByRole('button', { name: 'Previous preset in the list' }));
       await waitFor(() => expect(presets[0].$current.value?.id).toBe('t1'));
 
@@ -430,7 +432,7 @@ describe('PhonePresetBrowser', () => {
       const { user } = await setup();
       await user.click(player().getByRole('button', { name: 'Open the card' }));
       const macros = () => within(card().getByRole('region', { name: 'Macros' }));
-      expect(macros().getByText('None in this preset')).toBeInTheDocument();
+      expect(macros().getAllByTestId('macro-unused')).toHaveLength(4);
       expect(card().getByRole('note').nextElementSibling).toBe(
         card().getByRole('region', { name: 'Macros' })
       );
@@ -441,6 +443,8 @@ describe('PhonePresetBrowser', () => {
       expect(card().getByLabelText('Clip')).not.toContainElement(
         card().getByRole('region', { name: 'Macros' })
       );
+      // (no files of its clip on a phone)
+      expect(card().queryByRole('group', { name: 'Download' })).not.toBeInTheDocument();
     });
   });
 
