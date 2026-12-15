@@ -53,6 +53,9 @@
         "Modern Poly",
         "PWM Circling",
         "PWM Eighties",
+        "PWM Ensemble",
+        "PWM Filtered",
+        "PWM Needle",
         "PWM Sine Squeeze",
         "PWM Valley",
         "PWM Wander",
@@ -81,6 +84,7 @@
         "Saw Resonance Fades",
         "Saw Squelch 1",
         "Saw Squelch 2",
+        "Saw String Machine",
         "Saw Studio",
         "Saw Swarm 1",
         "Saw Swarm 2",
@@ -337,7 +341,9 @@
         "Drawbar Organ 1",
         "Drawbar Organ 2",
         "Hybrid Tines",
+        "Lute Harpsichord",
         "Organ Registers",
+        "Pipe Organ",
         "Pixel Keys",
         "Reed Piano",
         "Soft Mallet",
@@ -355,6 +361,7 @@
       "label": "Strings & Plucks",
       "about": "Guitars, bowed and plucked strings",
       "tables": [
+        "Bowed Bass",
         "Cello Bow",
         "Clean Electric",
         "Concert Harp",
@@ -384,6 +391,7 @@
       "label": "Brass & Wind",
       "about": "Brass, woodwinds, blown pipes",
       "tables": [
+        "Bassoon",
         "Brass Hits",
         "Brass Punch",
         "Brass Section 1",
@@ -391,7 +399,9 @@
         "Breathy Flute",
         "Drone Pipe",
         "French Horn",
+        "Harmonica",
         "Mellow Sax",
+        "Muted Trumpet",
         "Pan Pipes",
         "Plain Brass",
         "Reed Clarinet",
@@ -401,6 +411,8 @@
         "Trumpet 1",
         "Trumpet 2",
         "Trumpet 3",
+        "Tuba",
+        "Wah Trumpet",
         "Warm Horn"
       ]
     },
@@ -425,6 +437,7 @@
         "Small Bell",
         "Thin Bell",
         "Tin",
+        "Tubular Bells",
         "Wind Chime",
         "Zip"
       ]

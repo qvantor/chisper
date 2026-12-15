@@ -11,7 +11,7 @@ test('the manifest of the repository keeps the rules: 13 categories, Basic first
   assert.deepEqual(manifestErrors(manifest), []);
   assert.equal(manifest.categories.length, 13);
   const order = tableOrder(manifest);
-  assert.equal(order.length, 424);
+  assert.equal(order.length, 437);
   assert.equal(new Set(order).size, order.length);
   assert.equal(order[0], 'Basic/Basic Shapes.wav');
   assert.ok(order.includes('Keys & Mallets/Crystal Marimba.wav'));
