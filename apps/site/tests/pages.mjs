@@ -52,6 +52,10 @@ export const LEARN = {
 };
 export const LEARN_PAGES = Object.keys(LEARN);
 
+// the list of the packs in each language; a pack is at its slug under it (the packs are those of the API as the site
+// built: tests/packs.test.mjs reads them from the list as built)
+export const PACKS = { en: '/packs/', es: '/es/packs/', de: '/de/packs/' };
+
 // the sections: their pages, and the hub each opens at its folder
 export const SECTIONS = { manual: MANUAL, learn: LEARN };
 export const HUBS = { manual: 'getting-started', learn: 'wavetable-synthesis' };

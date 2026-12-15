@@ -1,4 +1,4 @@
-import { SEEK_STEP, initPlayers } from './player';
+import { SEEK_STEP, drawWave, initPlayers } from './player';
 
 // the markup of DemoCard.astro, as much of it as the players read
 const card = (slug: string, duration: number) => `
@@ -9,6 +9,42 @@ const card = (slug: string, duration: number) => `
     </div>
     <audio preload="none" src="/demos/${slug}.mp3"></audio>
   </article>`;
+
+// a row of a pack (PackRow.astro): its wave a canvas of its peaks
+const row = (duration: number, peaks: string) => `
+  <li data-player data-duration="${duration}">
+    <button type="button" data-play aria-pressed="false" aria-label="Play Coin"></button>
+    <div data-wave data-peaks="${peaks}" role="slider" tabindex="0" aria-label="Position in Coin">
+      <canvas></canvas>
+    </div>
+    <audio preload="none"><source src="https://previews.chisper.qvantor.org/a.mp3" type="audio/mpeg" /></audio>
+  </li>`;
+
+// a 2D context that records the rectangles of each fill and the clip of the played part (px)
+const recording = () => {
+  const drawn = { fills: [] as number[][][], clips: [] as number[][], rects: [] as number[][] };
+  const context = {
+    clearRect: () => undefined,
+    beginPath: () => (drawn.rects = []),
+    rect: (...rect: number[]) => drawn.rects.push(rect),
+    fill: () => drawn.fills.push(drawn.rects),
+    clip: () => drawn.clips.push(drawn.rects[0]),
+    save: () => undefined,
+    restore: () => undefined,
+    createLinearGradient: () => ({ addColorStop: () => undefined }),
+    fillStyle: '' as unknown,
+  };
+  return { drawn, context: context as unknown as CanvasRenderingContext2D };
+};
+
+// a canvas of 300 × 40 px whose drawing is recorded
+const canvasOf = (canvas: HTMLCanvasElement) => {
+  const { drawn, context } = recording();
+  canvas.getContext = (() => context) as never;
+  Object.defineProperty(canvas, 'clientWidth', { value: 300 });
+  Object.defineProperty(canvas, 'clientHeight', { value: 40 });
+  return drawn;
+};
 
 // jsdom has no playback: play and pause set the state and fire their events as a browser does
 const playing = new WeakSet<HTMLMediaElement>();
@@ -90,6 +126,15 @@ describe('initPlayers', () => {
     expect(first.wave.getAttribute('aria-valuetext')).toBe('0:04 / 0:08');
   });
 
+  it('takes no late play event of a clip paused since: it pauses no other', () => {
+    const { first, second } = setup();
+    second.play.click();
+    first.audio.dispatchEvent(new Event('play'));
+    expect(second.audio.paused).toBe(false);
+    expect(first.play.getAttribute('aria-pressed')).toBe('false');
+    expect(first.root.classList.contains('playing')).toBe(false);
+  });
+
   it('goes back to the start when a clip ends', () => {
     const { first } = setup();
     first.play.click();
@@ -110,7 +155,7 @@ describe('initPlayers', () => {
     expect(second.audio.paused).toBe(true);
   });
 
-  it('moves by the arrows within the clip, Home and End to its ends', () => {
+  it('moves by ← → within the clip, Home and End to its ends; ↑ ↓ are the page’s', () => {
     const { first } = setup();
     const key = (name: string) => {
       const event = new KeyboardEvent('keydown', { key: name, cancelable: true });
@@ -128,12 +173,64 @@ describe('initPlayers', () => {
     key('End');
     expect(first.audio.currentTime).toBe(8.5);
     expect(key('Tab')).toBe(false);
+    expect(key('ArrowUp')).toBe(false);
+    expect(key('ArrowDown')).toBe(false);
+    expect(first.audio.currentTime).toBe(8.5);
     // the arrows don't start it
     expect(first.audio.paused).toBe(true);
   });
 
-  it('counts the players it set up', () => {
-    document.body.innerHTML = card('acid-bass', 8.5) + '<article data-player></article>';
-    expect(initPlayers()).toBe(1);
+  it('plays a sound of a pack in one at a time with the clips', () => {
+    document.body.innerHTML = card('acid-bass', 8.5) + row(1.5, '0.5,1,0.25');
+    const drawn = canvasOf(document.querySelector('canvas') as HTMLCanvasElement);
+    expect(initPlayers()).toHaveLength(2);
+    const [clip, sound] = [...document.querySelectorAll('audio')];
+    clip.play();
+    (document.querySelectorAll('[data-play]')[1] as HTMLButtonElement).click();
+    expect(clip.paused).toBe(true);
+    expect(sound.paused).toBe(false);
+    at(sound, 0.75);
+    // the played part: half of the canvas, over the bars of its three peaks
+    expect(drawn.clips.at(-1)).toEqual([0, 0, 150, 40]);
+    expect(drawn.fills.at(-1)).toHaveLength(3);
+  });
+
+  it('gives the players it set up, in the order of the page', () => {
+    document.body.innerHTML =
+      card('acid-bass', 8.5) + '<article data-player></article>' + card('theremin', 17.3);
+    expect(initPlayers().map(({ duration }) => duration)).toEqual([8.5, 17.3]);
+  });
+
+  it('tells whoever follows a player every time its wave is drawn', () => {
+    document.body.innerHTML = card('acid-bass', 8.5);
+    const [player] = initPlayers();
+    const told: number[] = [];
+    player.shown = ({ audio }) => told.push(audio.currentTime);
+    player.play.click();
+    at(player.audio, 2);
+    player.wave.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    player.audio.pause();
+    expect(told).toEqual([2, 2 + SEEK_STEP, 2 + SEEK_STEP]);
+  });
+});
+
+describe('drawWave', () => {
+  it('draws a bar a peak around the middle, the shortest still a line', () => {
+    const { drawn, context } = recording();
+    drawWave(context, 100, 40, [1, 0, 0.5, 0.25], 0);
+    expect(drawn.fills).toHaveLength(1);
+    const [loud, silent, half] = drawn.fills[0];
+    // a step of 25 px, a bar 60 % of it in its middle
+    expect(loud).toEqual([5, 1, 15, 38]);
+    expect(silent).toEqual([30, 19.4, 15, 1.2]);
+    expect(half[1]).toBeCloseTo(10.5);
+    expect(drawn.clips).toEqual([]);
+  });
+
+  it('draws the played part over the bars, up to its share of the width', () => {
+    const { drawn, context } = recording();
+    drawWave(context, 100, 40, [1, 0, 0.5, 0.25], 0.3);
+    expect(drawn.fills).toHaveLength(2);
+    expect(drawn.clips).toEqual([[0, 0, 30, 40]]);
   });
 });

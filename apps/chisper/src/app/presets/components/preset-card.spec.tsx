@@ -215,10 +215,41 @@ describe('the card of the selected preset', () => {
       // (known once the preset is: its row has no clip)
       expect(await clip.findByText('2 bars · 100 BPM')).toBeInTheDocument();
       expect(drawn(clip.getByTestId('preset-clip')).length).toBeGreaterThan(0);
-      expect(clip.getByText('Bar 1 of 2')).toBeInTheDocument();
+      // (the bar it plays not said: its playhead, the files of its clip in that room)
+      expect(clip.queryByText(/^Bar /)).not.toBeInTheDocument();
     });
 
-    it('PLAY CLIP plays it, the bar the output plays told; STOP ends it, the preset stays', async () => {
+    it('its files beside PLAY CLIP: .mid saves the notes of its clip as saved, told as of the card', async () => {
+      const createObjectURL = jest.fn<string, [Blob]>(() => 'blob:x');
+      Object.assign(URL, { createObjectURL, revokeObjectURL: jest.fn() });
+      const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+      await ready('t2');
+      const { named, features } = recordAnalytics();
+      const files = within(within(card().getByLabelText('Clip')).getByRole('group', { name: 'Download' }));
+      expect(files.getAllByRole('button').map((key) => key.textContent)).toEqual(['.mid', '.wav']);
+      const midi = files.getByRole('button', { name: 'Export MIDI' });
+      await waitFor(() => expect(midi).toBeEnabled());
+      fireEvent.click(midi);
+      expect(createObjectURL.mock.calls[0][0].type).toBe('audio/midi');
+      expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe('clip.mid');
+      expect(named('midi_export')).toEqual([{ notes: '1-9', bars: 2, bpm: 100, from: 'card' }]);
+      expect(features()).toEqual(['export:midi']);
+      // (the engine of the spec doesn't play: the export of the .wav is held by its own spec)
+      expect(files.getByRole('button', { name: 'Export WAV' })).toBeDisabled();
+      click.mockRestore();
+    });
+
+    it('its files are off while its clip is not known yet (its preset requested)', async () => {
+      const { user } = await ready('t2');
+      getPresetMock.mockReturnValueOnce(new Promise(() => undefined));
+      await user.click(await rowOf('Top three'));
+      expect(await card().findByRole('heading', { name: 'Top three' })).toBeInTheDocument();
+      const files = within(card().getByRole('group', { name: 'Download' }));
+      expect(files.getByRole('button', { name: 'Export MIDI' })).toBeDisabled();
+      expect(files.getByRole('button', { name: 'Export WAV' })).toBeDisabled();
+    });
+
+    it('PLAY CLIP plays it, its playhead over the notes; STOP ends it, the preset stays', async () => {
       const track = fakeTrack();
       const { presets } = await ready('t2', track);
       const [{ positionAt }, { auditionClip, endAudition }] = track;
@@ -229,12 +260,13 @@ describe('the card of the selected preset', () => {
       expect(clip.getByRole('button', { name: 'STOP' })).toHaveAttribute('aria-pressed', 'true');
 
       jest.mocked(positionAt).mockReturnValue(CLIP_BAR + 10);
-      expect(await clip.findByText('Bar 2 of 2')).toBeInTheDocument();
+      const notes = () => clip.getByTestId('preset-clip').parentElement as HTMLElement;
+      await waitFor(() => expect(notes().querySelectorAll('canvas')).toHaveLength(2));
 
       await act(async () => clip.getByRole('button', { name: 'STOP' }).click());
       expect(endAudition).toHaveBeenCalled();
       expect(presets[0].$auditioning.value).toBeNull();
-      expect(await clip.findByText('Bar 1 of 2')).toBeInTheDocument();
+      await waitFor(() => expect(notes().querySelectorAll('canvas')).toHaveLength(1));
       expect(presets[0].$current.value?.id).toBe('t2');
     });
 
@@ -420,6 +452,7 @@ describe('the card of the selected preset', () => {
         'NO CLIPSpace plays the loop of the track under this preset'
       );
       expect(card().queryByLabelText('Clip')).not.toBeInTheDocument();
+      expect(card().queryByRole('group', { name: 'Download' })).not.toBeInTheDocument();
     });
   });
 
@@ -440,15 +473,15 @@ describe('the card of the selected preset', () => {
       expect(macros().getByText('MACRO 1')).toBeInTheDocument();
       expect(macros().getByText('Bright')).toBeInTheDocument();
       expect(unused()).toHaveLength(2);
-      expect(macros().queryByText('None in this preset')).not.toBeInTheDocument();
       // (under the clip, in its frame)
       expect(card().getByLabelText('Clip').parentElement).toContainElement(
         card().getByRole('region', { name: 'Macros' })
       );
 
+      // a preset without macros: all four dimmed, nothing said of it
       await user.click(await rowOf('Top one'));
-      expect(await macros().findByText('None in this preset')).toBeInTheDocument();
-      expect(unused()).toHaveLength(4);
+      await waitFor(() => expect(unused()).toHaveLength(4));
+      expect(macros().queryByText(/None/)).not.toBeInTheDocument();
       // (a frame of its own under NO CLIP)
       expect(card().getByRole('note').nextElementSibling).toBe(
         card().getByRole('region', { name: 'Macros' })
@@ -505,11 +538,11 @@ describe('the card of the selected preset', () => {
       await user.click(await rowOf('Top three'));
       await waitFor(() => expect(presets[0].$opening.value?.id).toBe('t3'));
       expect(unused()).toHaveLength(4);
-      expect(macros().queryByText('None in this preset')).not.toBeInTheDocument();
       expect(macros().queryByRole('button', { name: 'RESET' })).not.toBeInTheDocument();
       await waitFor(() => expect(pending).toHaveLength(1));
       flush();
-      expect(await macros().findByText('None in this preset')).toBeInTheDocument();
+      await waitFor(() => expect(presets[0].$current.value?.id).toBe('t3'));
+      expect(unused()).toHaveLength(4);
       expect(modulation[0].$macros.value).toEqual([0, 0, 0, 0]);
     });
   });

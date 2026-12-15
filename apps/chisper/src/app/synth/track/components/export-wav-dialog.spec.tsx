@@ -2,7 +2,7 @@ import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { CLIP_BAR, CLIP_PPQ, ClipAuto } from '@chisper/preset-schema';
+import { CLIP_BAR, CLIP_PPQ, Clip, ClipAuto, presetDataSchema } from '@chisper/preset-schema';
 import { getSnapshot } from '../../../app';
 import { UPDATED } from '../../../common/services';
 import { PresetsContext } from '../../../presets';
@@ -15,12 +15,23 @@ import { SynthCoreContext } from '../../common/modules/synth-core';
 import { TransportContext } from '../../common/modules/transport';
 import type { LoadNoiseSample, NoiseSample } from '../../services';
 import { exportWav } from '../export';
+import { presetSound } from '../export/preset-sound';
+import type { RenderSound } from '../export/render-models';
 import { TrackContext } from '../modules/track';
 import { RollHeader } from './roll-header';
-import { durationLabel, sizeLabel, wavFileName, wavTitle } from './export-wav-dialog';
+import {
+  durationLabel,
+  ExportPresetWav,
+  SavedPreset,
+  sizeLabel,
+  wavFileName,
+  wavTitle,
+} from './export-wav-dialog';
 
 jest.mock('../export', () => ({ exportWav: jest.fn() }));
+jest.mock('../export/preset-sound', () => ({ presetSound: jest.fn() }));
 const exportMock = exportWav as jest.MockedFunction<typeof exportWav>;
+const presetSoundMock = jest.mocked(presetSound);
 
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve)));
 const SAW = Array.from({ length: 2048 }, (_, i) => i / 1024 - 1);
@@ -31,6 +42,7 @@ afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
   exportMock.mockReset();
+  presetSoundMock.mockReset();
   sessionStorage.clear();
   // (the tempo of the field is kept there)
   localStorage.clear();
@@ -720,6 +732,156 @@ describe('Export WAV', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(key());
     expect(radios().some((radio) => radio.disabled)).toBe(false);
+  });
+});
+
+// the clip of a preset of the card as it was saved: 2 bars at 100 BPM
+const RIFF: Clip = { name: 'Riff', bpm: 100, length: 2 * CLIP_BAR, notes: [[0, CLIP_PPQ, 60, 100]] };
+const SAVED: SavedPreset = { data: presetDataSchema.parse({}), clip: RIFF };
+// the sound presetSound gives (exportWav is mocked: it renders nothing)
+const SOUND = { bpm: 100 } as RenderSound;
+
+// the export of a preset of the card of the browser in the synth, its key a plain one (the card draws its own: the
+// why of it its title); its data and its clip known (else not yet)
+const setupPreset = async ({ known = true } = {}) => {
+  const modules = createSynth(['default'], () => Promise.resolve({ frames: [SAW], morph: false }));
+  await flush();
+  const { track } = createTrack(modules);
+  const stop = jest.spyOn(track[1], 'stop');
+  const ui = (value: SavedPreset | undefined, name: string) => (
+    <SynthCoreContext.Provider value={modules.synthCore}>
+      <TrackContext.Provider value={track}>
+        <ExportPresetWav
+          preset={{ id: 'p9', name }}
+          saved={value}
+          renderKey={(why, onClick) => (
+            <button
+              type='button'
+              aria-label='Export WAV'
+              title={why ?? 'Export'}
+              disabled={why !== null}
+              onClick={onClick}
+            />
+          )}
+        />
+      </TrackContext.Provider>
+    </SynthCoreContext.Provider>
+  );
+  const result = render(ui(known ? SAVED : undefined, 'Warm Pad'));
+  return {
+    modules,
+    stop,
+    rerender: (value: SavedPreset | undefined, name = 'Warm Pad') => result.rerender(ui(value, name)),
+  };
+};
+
+describe('Export WAV of a preset (its card)', () => {
+  it('its clip played by the preset as it was saved, at the tempo of the clip, through the master of the page; named, tagged and told as of the card', async () => {
+    const { modules, stop } = await setupPreset();
+    act(() => {
+      modules.synthCore[1].setMasterGain(0.5);
+      modules.synthCore[1].setMasterStage('clipper');
+    });
+    presetSoundMock.mockResolvedValue(SOUND);
+    const download = withDownload();
+    const render = pending();
+    const { named, features } = recordAnalytics();
+    fireEvent.click(key());
+    const dialog = within(screen.getByRole('dialog'));
+    expect(
+      dialog.getByText(
+        'The clip of this preset played by its sound as it was saved, at the tempo of the clip.'
+      )
+    ).toBeTruthy();
+    expect(dialog.getByText('Warm Pad - Riff 100 BPM.wav')).toBeTruthy();
+    const fact = (name: string) => dialog.getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect([fact('Clip'), fact('Duration')]).toEqual(['2 bars', '4.80 s']);
+    fireEvent.click(exportKey());
+    await flush();
+    expect(stop).toHaveBeenCalled();
+    expect(presetSoundMock).toHaveBeenCalledWith(SAVED.data, 100, 0.5, 'clipper', expect.any(AbortSignal));
+    expect(exportMock.mock.calls[0][0]).toBe(SOUND);
+    expect(exportMock.mock.calls[0][1]).toBe(RIFF);
+    expect(render.options().tags).toEqual({
+      title: 'Warm Pad - Riff',
+      preset: { name: 'Warm Pad', url: 'http://localhost/?preset=p9' },
+      synthUrl: 'http://localhost/',
+      date: expect.any(Date),
+    });
+    render.resolve(new Blob(['RIFF']));
+    await flush();
+    expect(download.name()).toBe('Warm Pad - Riff 100 BPM.wav');
+    expect(named('wav_export')).toEqual([
+      {
+        format: 'pcm16',
+        sampleRate: 44100,
+        span: 'clip',
+        level: 'played',
+        seconds: 5,
+        preset: 'p9',
+        from: 'card',
+      },
+    ]);
+    expect(features()).toEqual(['export:wav']);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('off until the preset is known, while its clip has no notes, where the synth does not play', async () => {
+    const { modules, rerender } = await setupPreset({ known: false });
+    expect(key().disabled).toBe(true);
+    expect(key().title).toBe('Loading its clip…');
+    rerender({ ...SAVED, clip: { ...RIFF, notes: [] } });
+    expect(key().title).toBe('The clip has no notes');
+    rerender(SAVED);
+    expect(key().disabled).toBe(false);
+    act(() => modules.synthCore[0].wavetables.$status.next('unsupported'));
+    expect(key().title).toBe('The synth does not play here');
+  });
+
+  it('a sound that does not load: told, nothing rendered, not reported as a render (its load reported itself)', async () => {
+    await setupPreset();
+    presetSoundMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const error = jest.spyOn(toast, 'error').mockImplementation(() => '');
+    const { fingerprints } = recordAnalytics();
+    fireEvent.click(key());
+    fireEvent.click(exportKey());
+    await flush();
+    expect(error).toHaveBeenCalledWith('The sound could not load: try again');
+    expect(exportMock).not.toHaveBeenCalled();
+    expect(fingerprints()).toEqual([]);
+    // (the dialog free again)
+    expect(exportKey().textContent).toBe('Export');
+  });
+
+  it('Cancel while the sound loads: its loads given up, nothing told, nothing rendered', async () => {
+    await setupPreset();
+    presetSoundMock.mockImplementation(
+      (_data, _bpm, _gain, _stage, signal) =>
+        new Promise((_, reject) =>
+          signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        )
+    );
+    const error = jest.spyOn(toast, 'error');
+    fireEvent.click(key());
+    fireEvent.click(exportKey());
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(presetSoundMock.mock.calls[0][4]?.aborted).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+    expect(exportMock).not.toHaveBeenCalled();
+  });
+
+  it('the dialog stays on the preset it was opened on (the card stepped to another meanwhile)', async () => {
+    const { rerender } = await setupPreset();
+    presetSoundMock.mockResolvedValue(SOUND);
+    pending();
+    fireEvent.click(key());
+    rerender({ ...SAVED, clip: { ...RIFF, name: 'Hook', bpm: 90 } }, 'Cold Lead');
+    expect(within(screen.getByRole('dialog')).getByText('Warm Pad - Riff 100 BPM.wav')).toBeTruthy();
+    fireEvent.click(exportKey());
+    await flush();
+    expect(exportMock.mock.calls[0][1]).toBe(RIFF);
   });
 });
 

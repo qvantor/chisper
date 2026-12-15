@@ -342,7 +342,7 @@ interface EntryProps {
 }
 
 // a row of the column, its name and its count (a space between them: its name "Pad 5")
-const Entry = ({ label, count, pressed, lit = pressed, sub = false, onClick }: EntryProps) => (
+export const Entry = ({ label, count, pressed, lit = pressed, sub = false, onClick }: EntryProps) => (
   <Row aria-pressed={pressed} className={cls({ lit, sub })} onClick={onClick}>
     <Name>{label}</Name>
     {count !== undefined && (
@@ -354,7 +354,7 @@ const Entry = ({ label, count, pressed, lit = pressed, sub = false, onClick }: E
   </Row>
 );
 
-const Column = styled.div`
+export const Column = styled.div`
   flex: none;
   display: flex;
   flex-direction: column;

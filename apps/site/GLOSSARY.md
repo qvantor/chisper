@@ -195,6 +195,8 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | loop point (where a loop starts again)              | el punto de loop                           | der Loop-Punkt                              | es: punto de bucle                                              |
 | pass (the shape of an LFO in **Env** once)          | la pasada                                  | der Durchlauf                               | es: ciclo; de: Zyklus (a cycle repeats)                         |
 | player (of audio files)                             | el reproductor                             | der Player                                  | de: Abspieler                                                   |
+| volume (of a player)                                | el volumen                                 | die Lautstärke                              | de: Volumen                                                     |
+| to mute (a player)                                  | silenciar                                  | stummschalten                               | es: mutear; de: muten                                           |
 | click (a short noise in the sound)                  | el chasquido                               | der Knackser                                | es: clic (of the mouse); de: Klick                              |
 | to fade out                                         | desvanecerse                               | ausblenden                                  | de: ausfaden                                                    |
 | limiter                                             | el limitador                               | der Limiter                                 | es: limiter                                                     |
@@ -225,6 +227,16 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | card (of the selected preset, beside the list)      | la ficha                                   | die Karte                                   | es: tarjeta; de: Steckbrief                                     |
 | player (under the list of presets on a phone)       | el reproductor                             | der Player                                  | es: minirreproductor; de: Abspieler                             |
 | listener (of a preset: who stayed with it)          | el oyente                                  | der Zuhörer                                 | es: usuario; de: Hörer                                          |
+| pack (a set of presets, each with its clip)         | el pack                                    | das Pack                                    | es: paquete; de: Paket                                          |
+| genre (of a pack: House, Techno…)                   | el género                                  | das Genre                                   | de: Gattung                                                     |
+| subgenre (of a pack)                                | el subgénero                               | das Subgenre                                |                                                                 |
+| cover (of a pack)                                   | la portada                                 | das Cover                                   | es: carátula; de: Titelbild                                     |
+| sound effect                                        | el efecto de sonido                        | der Soundeffekt                             | es: SFX; de: Geräusch                                           |
+| free (costs nothing: a pack, the synth)             | gratis                                     | kostenlos                                   | es: gratuito; de: gratis, umsonst                               |
+| royalty free (the license of a pack)                | libre de derechos                          | lizenzfrei                                  | es: sin copyright, libre de regalías; de: GEMA-frei             |
+| sample pack (a pack of loops, as searched)          | el sample pack                             | das Sample Pack                             | es: paquete de samples; de: Samplepack                          |
+| game (what a sound effect is for)                   | el juego, el videojuego                    | das Spiel                                   | de: Game (but Game Over, Level-up, Retro-Spiel)                 |
+| role (of a preset in a pack: Bass, Lead…)           | el rol                                     | die Rolle                                   | es: papel                                                       |
 
 ## Playing
 

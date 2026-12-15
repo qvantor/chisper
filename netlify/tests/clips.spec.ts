@@ -329,6 +329,17 @@ describe('PUT /api/clips/:id', () => {
     expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`clip-${ID}`] });
   });
 
+  it('purges the packs of the rows that play it too (a pack gives its clips whole)', async () => {
+    const PACK_ID = '00000000-0000-4000-8000-000000000088';
+    editable({});
+    mockSql.respond(Q.update, [{ packIds: [PACK_ID] }]);
+    expect((await update()).status).toBe(200);
+    expect(mockSql.find(Q.update)[0].text).toContain(
+      'RETURNING ARRAY(SELECT DISTINCT i.pack_id FROM pack_items i WHERE i.clip_id = clips.id) AS "packIds"'
+    );
+    expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`clip-${ID}`, `pack-${PACK_ID}`] });
+  });
+
   it('overwrites the lines too, and takes them away', async () => {
     const auto = { macro1: { points: [[0, 500]] } };
     editable({});

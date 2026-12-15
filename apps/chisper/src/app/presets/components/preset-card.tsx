@@ -19,7 +19,16 @@ import { Turnstile } from '@marsidev/react-turnstile';
 import toast from 'react-hot-toast';
 import { keepFocus, text10, text12, textBold12, theme } from '@chisper/ui-kit';
 import { categoryLabel, FEATURE_LOOKS, tagLabel } from '@chisper/preset-schema';
-import { screenScrollStyle, SCREEN_LINE, ScreenKey, TipWrap } from '../../common/components';
+import {
+  DownloadIcon,
+  Ext,
+  screenScrollStyle,
+  SCREEN_LINE,
+  ScreenKey,
+  TipWrap,
+} from '../../common/components';
+import { ExportPresetWav } from '../../synth/track/components/export-wav-dialog';
+import { exportMidi } from '../../synth/track/export-midi';
 import { lengthLabel } from '../../synth/track/track-edit';
 import { PresetBrowserState, SelectedPreset } from '../hooks/use-preset-browser';
 import { reportPreset, sharePreset, TURNSTILE_SITE_KEY, useCaptchaTimeout } from '../services';
@@ -240,6 +249,67 @@ const Small = styled.span`
   }
 `;
 
+// the files of the clip (a computer), right of the row of its Play
+const Files = styled.div`
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+`;
+
+// a file of the clip saved: the icon and the extension of the piano roll, on the dark of the clip (narrower than
+// there: with PLAY CLIP in the narrower card)
+const FileKey = styled(ScreenKey)`
+  height: 26px;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid ${colors.primaryDarkMediumContrast};
+  font-size: 11px;
+
+  &:disabled {
+    opacity: 0.4;
+  }
+`;
+
+// a key of a file and its tip (why it is off, else what it saves)
+const FileTip = ({ tip, children }: React.PropsWithChildren<{ tip: string }>) => (
+  <Tooltip title={tip}>
+    <TipWrap>{children}</TipWrap>
+  </Tooltip>
+);
+
+// the files of the clip of the preset: its notes as a .mid, its sound as a .wav (the preset as it was saved, the
+// dialog of the export of the piano roll); off until the preset is known
+const ClipFiles = ({ preset }: { preset: SelectedPreset }) => {
+  const { saved } = preset;
+  return (
+    <Files role='group' aria-label='Download'>
+      <FileTip tip={saved ? 'Download .mid' : 'Loading its clip…'}>
+        <FileKey
+          aria-label='Export MIDI'
+          disabled={!saved}
+          onClick={() => saved && exportMidi(saved.clip, 'card')}
+        >
+          <DownloadIcon />
+          <Ext>.mid</Ext>
+        </FileKey>
+      </FileTip>
+      <ExportPresetWav
+        preset={preset}
+        saved={saved}
+        renderKey={(why, onClick) => (
+          <FileTip tip={why ?? 'Export .wav'}>
+            <FileKey aria-label='Export WAV' disabled={why !== null} onClick={onClick}>
+              <DownloadIcon />
+              <Ext>.wav</Ext>
+            </FileKey>
+          </FileTip>
+        )}
+      />
+    </Files>
+  );
+};
+
 // no clip: what Space plays instead
 const NoClip = styled.div`
   ${text12};
@@ -320,6 +390,52 @@ const Type = styled.div`
 
   &:empty {
     display: none;
+  }
+`;
+
+// the pack the preset is of: a key into it (the tab of the packs)
+const PackKey = styled.button.attrs({ type: 'button', onMouseDown: keepFocus })`
+  ${text12};
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: -6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: ${colors.white};
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+
+  b {
+    ${text10};
+    flex: none;
+    color: ${colors.primaryDarkHighContrast};
+    font-weight: 700;
+    letter-spacing: 1.5px;
+  }
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  svg {
+    flex: none;
+    color: ${colors.primaryDarkHighContrast};
+  }
+
+  &:hover span {
+    color: ${colors.secondAccent};
+  }
+
+  &:focus-visible {
+    outline: 1px solid ${colors.secondAccent};
   }
 `;
 
@@ -597,11 +713,13 @@ const ClipPanel = ({
                 {playing ? 'STOP' : 'PLAY CLIP'}
               </PlayKey>
             </BlockedTip>
-            {clip && (
+            {/* (the bar it plays: a phone; on a computer the playhead over its notes, the files of the clip there) */}
+            {phone && clip && (
               <Small>
                 Bar {bar ?? 1} of {barsOf(clip.length)}
               </Small>
             )}
+            {!phone && <ClipFiles preset={preset} />}
           </PlayRow>
         </ClipScreen>
         {!phone && <PresetMacros browser={browser} inside />}
@@ -774,6 +892,16 @@ export const PresetCard = ({ browser, phone = false, onBack, onOpenClip, classNa
             </Meta>
             <Name>{preset.name}</Name>
             <Type>{typeOf(preset.info)}</Type>
+            {preset.pack && (
+              <PackKey
+                aria-label={`Pack: ${preset.pack.name}`}
+                onClick={() => preset.pack && browser.packs.showPack(preset.pack.slug)}
+              >
+                <b>PACK</b>
+                <span>{preset.pack.name}</span>
+                <AiOutlineRight />
+              </PackKey>
+            )}
             {preset.info.tags.length > 0 && (
               <Tags aria-label='Character'>
                 {preset.info.tags.map((tag) => (

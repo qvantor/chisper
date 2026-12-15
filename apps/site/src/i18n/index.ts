@@ -17,3 +17,7 @@ export const marks = (text: string) =>
     .split('**')
     .map((part, i) => ({ text: part, strong: i % 2 === 1 }))
     .filter((part) => part.text);
+
+// a count in its words: the first form of one, the second of any other count (`{count}` filled in)
+export const counted = ([one, other]: string[], count: number) =>
+  fill(count === 1 ? one : other, { count: String(count) });

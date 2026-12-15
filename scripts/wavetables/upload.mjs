@@ -5,15 +5,12 @@
 // with --delete a key of the bucket it doesn't name is removed. A dry run unless --apply: it writes to the bucket
 // the site plays from.
 //   node scripts/wavetables/upload.mjs [--from=tmp/wavetables] [--delete] [--apply]
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
-import { siteBucket } from '../bench-common.mjs';
+import { bucketEtags, md5, siteBucket } from '../bench-common.mjs';
 import { startedAs } from '../presets/rehash.mjs';
 import { manifestErrors, ORDER_FILE, readManifest, ROOT, TABLES_DIR, tableOrder } from './manifest.mjs';
-
-const md5 = (bytes) => createHash('md5').update(bytes).digest('hex');
 
 // what a run does (pure: the test of the script). `order`: the keys of the manifest; `local`: key → the md5 of its
 // file here; `remote`: key → its ETag in the bucket; `orderMd5`: of the order.json to put
@@ -33,7 +30,7 @@ export const uploadPlan = ({ order, local, remote, orderMd5, remove = false }) =
 
 const main = async () => {
   const require = createRequire(import.meta.url);
-  const { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand } = require('@aws-sdk/client-s3');
+  const { DeleteObjectsCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
   const args = Object.fromEntries(
     process.argv.slice(2).map((arg) => {
       const [key, value] = arg.replace(/^--/, '').split('=');
@@ -61,13 +58,7 @@ const main = async () => {
 
   // the bucket: its keys and their ETags (the md5 of a file put whole)
   const { client, Bucket } = siteBucket();
-  const remote = new Map();
-  let token;
-  do {
-    const page = await client.send(new ListObjectsV2Command({ Bucket, ContinuationToken: token }));
-    (page.Contents ?? []).forEach(({ Key, ETag }) => remote.set(Key, ETag?.replace(/"/g, '')));
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
+  const remote = await bucketEtags(client, Bucket);
 
   const { puts, deletes, gone, strangers, missing } = uploadPlan({
     order,

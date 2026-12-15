@@ -1,0 +1,281 @@
+---
+import { getImage } from 'astro:assets';
+import PackCover from './PackCover.astro';
+import PackDock from './PackDock.astro';
+import PackRow from './PackRow.astro';
+import PacksFrame from './PacksFrame.astro';
+import { genreLabel, subgenreLabel } from '@chisper/preset-schema';
+import synth from '../../assets/synth.png';
+import { MESSAGES, counted, fill } from '../../i18n';
+import { LOCALES, type Lang } from '../../i18n/locales';
+import { packPath, packPaths, packsPaths } from '../../manual/pages';
+import { descriptionOf, titleOf, type SitePack } from '../../packs/api';
+import {
+  bpmLabel,
+  coverSources,
+  packInSynth,
+  packSections,
+  previewSources,
+  rowName,
+  shortDescription,
+} from '../../packs/view';
+import { packJsonLd } from '../../seo/packs-json-ld';
+
+interface Props {
+  lang: Lang;
+  pack: SitePack;
+  // every pack (the others are linked under it)
+  packs: SitePack[];
+}
+
+// the page of a pack: its cover, genre and subgenre, its title in the language of the page (its name where it has
+// none), what it has, its description in the language of the page, the license of its kind and the key that opens it
+// in the synth; its sounds in their sections, each with its player and its link into the synth; the other packs (a
+// small cover and the title of each); the dock of the sound heard (the pack by its name, as the synth shows it)
+const { lang, pack, packs } = Astro.props;
+const m = MESSAGES[lang];
+const paths = packPaths(pack.slug);
+const description = descriptionOf(pack, lang);
+const title = titleOf(pack, lang);
+const count = pack.presets.length;
+const contents = counted(pack.kind === 'sfx' ? m.packs.sounds : m.packs.loops, count);
+const sections = packSections(pack);
+const [cover] = coverSources(pack);
+const coverAlt = fill(m.packs.coverAlt, { name: pack.name });
+const crumbs = [
+  { name: 'Chisper', path: LOCALES[lang].path },
+  { name: m.packs.name, path: packsPaths()[lang] },
+  { name: title, path: paths[lang] },
+];
+const screenshot = await getImage({ src: synth, format: 'webp', width: 1440 });
+const structured = packJsonLd(
+  {
+    lang,
+    path: paths[lang],
+    name: title,
+    description,
+    screenshot: screenshot.src,
+    crumbs,
+    image: cover ?? null,
+  },
+  pack.presets.flatMap((preset) =>
+    preset.preview
+      ? [
+          {
+            name: rowName(preset),
+            contentUrl: previewSources(preset.preview.key)[0],
+            duration: preset.preview.duration,
+          },
+        ]
+      : []
+  )
+);
+const others = packs.filter((other) => other.slug !== pack.slug);
+---
+
+<PacksFrame
+  lang={lang}
+  m={m}
+  title={fill(m.packs.title, { title })}
+  description={shortDescription(description)}
+  paths={paths}
+  structured={structured}
+  crumbs={crumbs}
+  image={cover ? { url: cover, width: 600, height: 600 } : undefined}
+  imageAlt={coverAlt}
+>
+  <header class='pack'>
+    <div class='art'>
+      <PackCover pack={pack} count={count} m={m} alt={coverAlt} eager />
+    </div>
+    <div class='about'>
+      <p class='kicker'>
+        {genreLabel(pack.genre)} · {subgenreLabel(pack.genre, pack.subgenre)}
+      </p>
+      <h1>{title}</h1>
+      <p class='facts'>
+        {contents}
+        {pack.bpm && ` · ${bpmLabel(pack.bpm)}`}
+      </p>
+      <p class='description'>{description}</p>
+      <p class='license'>{pack.kind === 'sfx' ? m.packs.licenseSfx : m.packs.licenseLoops}</p>
+      <a class='key key-glow open' href={packInSynth(pack.slug)}>
+        {m.packs.open}
+      </a>
+    </div>
+  </header>
+  <section class='sounds' aria-labelledby='sounds'>
+    <h2 id='sounds'>{m.packs.list}</h2>
+    <p class='how'>{m.packs.howTo}</p>
+    {sections.map((section) => (
+      <>
+        {section.title && <h3>{section.title}</h3>}
+        <ol class='rows'>
+          {section.rows.map(({ preset, index }) => (
+            <PackRow
+              preset={preset}
+              number={index + 1}
+              count={count}
+              slug={pack.slug}
+              pack={pack.name}
+              m={m}
+            />
+          ))}
+        </ol>
+      </>
+    ))}
+  </section>
+  {others.length > 0 && (
+    <nav class='more' aria-labelledby='more'>
+      <h2 id='more'>{m.packs.more}</h2>
+      <ul>
+        {others.map((other) => (
+          <li>
+            <a href={packPath(other.slug, lang)}>
+              <span class='thumb'>
+                <PackCover pack={other} count={other.presets.length} m={m} />
+              </span>
+              <span class='other'>{titleOf(other, lang)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )}
+  <PackDock pack={pack} m={m} />
+</PacksFrame>
+
+<style>
+  .pack {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: 36px;
+    align-items: start;
+  }
+
+  .art :global(.cover) {
+    box-shadow: var(--raised);
+  }
+
+  .about {
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+  }
+
+  .kicker {
+    font: 600 12px/1.3 var(--font);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  h1 {
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.12;
+  }
+
+  .facts,
+  .license {
+    font-size: 15px;
+    color: var(--text-muted);
+  }
+
+  .license {
+    max-width: 680px;
+  }
+
+  .description {
+    max-width: 680px;
+    font-size: 17px;
+  }
+
+  .open {
+    margin-top: 8px;
+  }
+
+  .sounds {
+    margin-top: 48px;
+  }
+
+  h2 {
+    font-size: 24px;
+  }
+
+  .how {
+    max-width: 760px;
+    margin: 8px 0 16px;
+    font-size: 15px;
+    color: var(--text-muted);
+  }
+
+  h3 {
+    margin: 24px 0 8px;
+    font: 600 13px/1 var(--font);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .rows {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .more {
+    margin-top: 56px;
+  }
+
+  .more ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 8px 24px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .more a {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 6px;
+    border-radius: var(--radius-m);
+    color: var(--text);
+    text-decoration: none;
+    transition: background 150ms;
+  }
+
+  .more a:hover {
+    background: var(--surface);
+  }
+
+  .thumb :global(.cover) {
+    box-shadow: var(--raised);
+  }
+
+  .other {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .more a:hover .other {
+    color: var(--accent);
+  }
+
+  @media (max-width: 720px) {
+    .pack {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+
+    .art {
+      max-width: 240px;
+    }
+  }
+</style>

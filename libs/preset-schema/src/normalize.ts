@@ -1,4 +1,4 @@
-import { PresetData, presetDataSchema } from './schema';
+import { type PresetData, presetDataSchema } from './schema';
 
 const SIGNIFICANT_DIGITS = 4;
 

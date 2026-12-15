@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ClipResponse } from './clip';
+import type { PresetPack } from './packs';
 import { isProfane, profaneDescription } from './profanity';
 import {
   CATEGORY_SLUGS,
@@ -1163,6 +1164,8 @@ export interface PresetListItem {
   features: PresetFeature[];
   // a preset of the synth (its author's)
   factory: boolean;
+  // the pack it is of (null: none)
+  pack: PresetPack | null;
 }
 
 // the presets of each category and subcategory (not hidden)
@@ -1184,6 +1187,8 @@ export interface Preset {
   info: PresetInfo;
   factory: boolean;
   features: PresetFeature[];
+  // the pack it is of (null: none)
+  pack: PresetPack | null;
 }
 
 export interface PresetsPage {

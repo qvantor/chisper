@@ -2,17 +2,32 @@
 import { getCollection } from 'astro:content';
 import Landing from '../components/Landing.astro';
 import ArticlePage from '../components/manual/ArticlePage.astro';
+import PackPage from '../components/packs/PackPage.astro';
+import PacksPage from '../components/packs/PacksPage.astro';
 import { LANGS, LOCALES, type Lang } from '../i18n/locales';
 import { sectionEntries } from '../manual/entries';
-import { SECTIONS, SECTION_PAGES, isSitePage, pagePath, type SitePage } from '../manual/pages';
+import {
+  PACKS_BASE,
+  SECTIONS,
+  SECTION_PAGES,
+  isSitePage,
+  packPath,
+  pagePath,
+  type SitePage,
+} from '../manual/pages';
+import { loadPacks, type SitePack } from '../packs/api';
 
 interface Props {
   lang: Lang;
   page?: SitePage;
+  // the list of the packs, or one of them (with all: the others are linked)
+  packs?: SitePack[];
+  pack?: SitePack;
 }
 
 // the landing per language at the path of its locale; every page of the manual and of Learn per language at its own
-// path. A text of no page or language, or a page without its text in a language, fails the build
+// path; the packs (as the API of production has them as the site builds: src/packs/api.ts) and a page of each. A text
+// of no page or language, a page without its text in a language, or packs that can't be read fail the build
 export const getStaticPaths = async () => {
   for (const section of SECTIONS) {
     const ids = new Set((await getCollection(section)).map((entry) => entry.id));
@@ -26,13 +41,30 @@ export const getStaticPaths = async () => {
   const articles = SECTIONS.flatMap((section) => SECTION_PAGES[section]).flatMap((page) =>
     LANGS.map((lang) => ({ params: { page: pagePath(page, lang).slice(1, -1) }, props: { lang, page } }))
   );
+  const packs = await loadPacks();
+  const packPages = LANGS.flatMap((lang) => [
+    { params: { page: PACKS_BASE[lang].slice(1, -1) }, props: { lang, packs } },
+    ...packs.map((pack) => ({
+      params: { page: packPath(pack.slug, lang).slice(1, -1) },
+      props: { lang, pack, packs },
+    })),
+  ]);
   return [
     ...LANGS.map((lang) => ({ params: { page: LOCALES[lang].path.slice(1, -1) }, props: { lang } })),
     ...articles,
+    ...packPages,
   ];
 };
 
-const { lang, page } = Astro.props;
+const { lang, page, packs, pack } = Astro.props;
 ---
 
-{page ? <ArticlePage lang={lang} page={page} /> : <Landing lang={lang} />}
+{page ? (
+  <ArticlePage lang={lang} page={page} />
+) : pack && packs ? (
+  <PackPage lang={lang} pack={pack} packs={packs} />
+) : packs ? (
+  <PacksPage lang={lang} packs={packs} />
+) : (
+  <Landing lang={lang} />
+)}

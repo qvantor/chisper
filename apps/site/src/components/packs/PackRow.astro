@@ -1,0 +1,292 @@
+---
+import { fill, type Messages } from '../../i18n';
+import type { SitePackPreset } from '../../packs/api';
+import { loopLength, macroNames, presetInSynth, previewSources, roleName, rowName } from '../../packs/view';
+import { clock } from '../../scripts/clock';
+import { isoDuration } from '../../data/clips';
+
+interface Props {
+  preset: SitePackPreset;
+  // its place in the pack (from 1) and the sounds of the pack
+  number: number;
+  count: number;
+  slug: string;
+  // the name of the pack
+  pack: string;
+  m: Messages;
+}
+
+// a sound of a pack: its number, its name, its role and length (a loop) or LOOP (a sound effect that loops), its
+// player (the
+// script of player.ts: the key, the wave of its peaks on a canvas, its length; a sound without a preview has none) and
+// the link that opens its preset in the synth with the pack; what the dock of the page tells of it while it is heard
+// (its template: PackDock.astro, dock.ts)
+const { preset, number, count, slug, pack, m } = Astro.props;
+const name = rowName(preset);
+const role = roleName(preset.role);
+const length = loopLength(preset, m.packs.bars);
+const preview = preset.preview;
+const peaks = preview?.peaks.map((peak) => String(Math.round(peak * 100) / 100)).join(',');
+// the dock: its place in the pack, its role, section and length, the preset of a sound of a name of its own, the pack
+const facts = [
+  fill(m.packs.place, { number: String(number), count: String(count) }),
+  role,
+  preset.section,
+  length,
+  preset.title !== null && preset.title !== preset.name ? fill(m.packs.preset, { name: preset.name }) : null,
+  pack,
+].filter((fact): fact is string => Boolean(fact));
+const macros = macroNames(preset);
+---
+
+<li class='row' data-player={preview ? '' : undefined} data-duration={preview?.duration}>
+  <span class='number'>{number}</span>
+  {preview ? (
+    <button
+      class='play'
+      type='button'
+      data-play
+      aria-pressed='false'
+      aria-label={fill(m.card.play, { name })}
+    >
+      <svg viewBox='0 0 24 24' aria-hidden='true'>
+        <path class='icon-play' d='M8 5.5v13l10.5-6.5z' />
+        <path class='icon-pause' d='M7 5.5h3.5v13H7zM13.5 5.5H17v13h-3.5z' />
+      </svg>
+    </button>
+  ) : (
+    <span class='play' aria-hidden='true' />
+  )}
+  <span class='name'>
+    <span class='title'>{name}</span>
+    {role && <span class='role'>{role}</span>}
+    {length && <span class='length'>{length}</span>}
+    {preset.loop && (
+      <span class='badge' title={m.packs.loopTitle}>
+        {m.packs.loop}
+      </span>
+    )}
+  </span>
+  {preview && (
+    <div
+      class='wave'
+      data-wave
+      data-peaks={peaks}
+      role='slider'
+      tabindex='0'
+      aria-label={fill(m.card.seek, { name })}
+      aria-valuemin='0'
+      aria-valuemax={Math.round(preview.duration)}
+      aria-valuenow='0'
+      aria-valuetext={`0:00 / ${clock(preview.duration)}`}
+    >
+      <canvas aria-hidden='true' />
+    </div>
+  )}
+  {preview && <time datetime={isoDuration(preview.duration)}>{clock(preview.duration)}</time>}
+  <a class='open' href={presetInSynth(preset.id, slug)} aria-label={fill(m.packs.openSound, { name })}>
+    {m.card.open}
+    <span aria-hidden='true'> →</span>
+  </a>
+  {preview && (
+    <template data-info>
+      <span class='info-name'>
+        <span class='info-title'>{name}</span>
+        {preset.loop && (
+          <span class='info-badge' title={m.packs.loopTitle}>
+            {m.packs.loop}
+          </span>
+        )}
+      </span>
+      <span class='info-meta'>
+        {facts.map((fact) => (
+          <span>{fact}</span>
+        ))}
+      </span>
+      {macros.length > 0 && (
+        <span class='info-macros' title={m.packs.macros}>
+          {macros.map((macro) => (
+            <span class='info-macro'>{macro}</span>
+          ))}
+        </span>
+      )}
+    </template>
+  )}
+  {preview && (
+    <audio preload='none'>
+      {previewSources(preview.key).map((src) => (
+        <source src={src} type='audio/mpeg' />
+      ))}
+    </audio>
+  )}
+</li>
+
+<style>
+  /* a row of the list: the number, the key, the name, the wave, the length, the link */
+  .row {
+    display: grid;
+    grid-template-columns: 24px 36px minmax(0, 1fr) minmax(0, 1.2fr) 40px auto;
+    grid-template-areas: 'number play name wave time open';
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: var(--radius-m);
+    transition: background 150ms;
+  }
+
+  .row:hover,
+  .row:global(.playing),
+  .row:global(.current) {
+    background: var(--surface);
+  }
+
+  /* the sound of the dock, playing or not */
+  .row:global(.current) {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .row:global(.current) .number {
+    color: var(--accent);
+  }
+
+  .number {
+    grid-area: number;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    text-align: right;
+  }
+
+  .play {
+    grid-area: play;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+  }
+
+  button.play {
+    background: var(--key-glow);
+    color: var(--dark);
+    cursor: pointer;
+    transition:
+      box-shadow 200ms,
+      transform 120ms;
+  }
+
+  button.play:hover {
+    transform: scale(1.06);
+  }
+
+  .play[aria-pressed='true'] {
+    box-shadow:
+      0 0 0 4px rgb(46 204 113 / 22%),
+      0 0 18px 2px rgb(46 204 113 / 45%);
+  }
+
+  .play svg {
+    width: 20px;
+    height: 20px;
+    fill: currentColor;
+  }
+
+  .icon-pause,
+  .play[aria-pressed='true'] .icon-play {
+    display: none;
+  }
+
+  .play[aria-pressed='true'] .icon-pause {
+    display: inline;
+  }
+
+  .name {
+    grid-area: name;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+  }
+
+  .title {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .role,
+  .badge {
+    font: 600 11px/1 var(--font);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .role {
+    color: var(--text-muted);
+  }
+
+  .length {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+
+  .badge {
+    padding: 3px 6px;
+    border-radius: var(--radius-s);
+    color: var(--dark);
+    background: var(--third-accent);
+  }
+
+  .wave {
+    grid-area: wave;
+    height: 32px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .wave canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  time {
+    grid-area: time;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-medium);
+    text-align: right;
+  }
+
+  .open {
+    grid-area: open;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .open:hover {
+    text-decoration: underline;
+  }
+
+  /* a phone: the name and the link over the wave and the length */
+  @media (max-width: 640px) {
+    .row {
+      grid-template-columns: 20px 36px minmax(0, 1fr) auto;
+      grid-template-areas:
+        'number play name open'
+        '. wave wave time';
+      gap: 6px 10px;
+      padding: 10px 8px;
+    }
+
+    .open {
+      font-size: 13px;
+    }
+  }
+</style>

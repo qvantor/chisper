@@ -12,6 +12,7 @@ import {
   LEARN,
   MANUAL,
   MANUAL_PAGES,
+  PACKS,
   PAGES,
   ROOT,
   SITE,
@@ -248,7 +249,7 @@ describe('every version of the page', () => {
           MANUAL['getting-started'][lang],
         ]);
         assert.equal(attr(document, 'header a.manual', 'href'), MANUAL['getting-started'][lang]);
-        // the header has the manual and the synth; Learn is in the footer
+        // the header has the manual and the synth; the packs and Learn are in the footer
         assert.deepEqual(hrefs(document.querySelectorAll('header .links a')), [
           MANUAL['getting-started'][lang],
           '/',
@@ -418,10 +419,17 @@ describe('the build', () => {
     const sitemap = new JSDOM(readFileSync(join(DIST, 'sitemap-0.xml'), 'utf8'), { contentType: 'text/xml' })
       .window.document;
     const urls = [...sitemap.getElementsByTagName('url')];
+    // the packs: those of the list as built
+    const packs = hrefs(pageAt(PACKS.en).querySelectorAll('main a.card')).map((href) =>
+      href.slice(PACKS.en.length)
+    );
+    assert.ok(packs.length > 0);
     const groups = [
       Object.fromEntries(LANGS.map((lang) => [lang, PAGES[lang].path])),
       ...MANUAL_PAGES.map((page) => MANUAL[page]),
       ...Object.values(LEARN),
+      PACKS,
+      ...packs.map((slug) => Object.fromEntries(LANGS.map((lang) => [lang, `${PACKS[lang]}${slug}`]))),
     ];
     assert.deepEqual(
       urls.map((url) => url.getElementsByTagName('loc')[0].textContent).sort(),

@@ -65,9 +65,10 @@
     "@pmmmwh/react-refresh-webpack-plugin",
     "conventional-changelog-conventionalcommits"
   ],
-  "ignoreBinaries": ["mkcert", "caffeinate", "notifyutil", "swiftc", "afconvert", "afinfo"],
+  "ignoreBinaries": ["mkcert", "caffeinate", "notifyutil", "swiftc", "afconvert", "afinfo", "cwebp"],
   "ignoreUnresolved": ["^[\\w.-]+=apps/chisper/src/.+\\.(worklet|worker)\\.ts$"],
   "ignoreExportsUsedInFile": true,
+  "paths": { "@chisper/preset-schema": ["libs/preset-schema/src/index.ts"] },
   "astro": {
     "config": ["apps/site/astro.config.mjs"],
     "entry": [

@@ -34,10 +34,11 @@ import {
   getTopPresets,
   getUrlPresetId,
   markPresetOpened,
+  preloadSound,
   setEditToken,
   setUrlPresetId,
 } from '../services';
-import { CurrentPreset, INIT_NAME, keepOrder, presets, RECENT_MAX } from './presets';
+import { CurrentPreset, HeardSound, INIT_NAME, keepOrder, presets, RECENT_MAX } from './presets';
 
 jest.mock('../services', () => ({
   clearUrlPresetId: jest.fn(),
@@ -47,6 +48,7 @@ jest.mock('../services', () => ({
   getTopPresets: jest.fn(),
   getUrlPresetId: jest.fn(() => null),
   markPresetOpened: jest.fn(),
+  preloadSound: jest.fn(async () => []),
   setEditToken: jest.fn(),
   setUrlPresetId: jest.fn(),
 }));
@@ -1024,6 +1026,17 @@ describe('presets model', () => {
       expect($top.value?.map(({ id }) => id)).toEqual(['a']);
     });
 
+    it("a reload plays no PLAY ALL: the preset it opened is the user's", async () => {
+      getUrlPresetIdMock.mockReturnValue('p2');
+      getTopPresetsMock.mockResolvedValue(['a'].map(listItem));
+      storeTabState({ id: 'p2', name: 'Preset p2', advanced: true }, 0.5, 0.5);
+      const {
+        model: [{ $current }],
+      } = setup();
+      await flush();
+      expect($current.value).toEqual({ id: 'p2', name: 'Preset p2' });
+    });
+
     it('the preset opened on start stays after a reload, still out of the url', async () => {
       getTopPresetsMock.mockResolvedValue(['b'].map(listItem));
       storeTabState({ id: 'a', name: 'Preset a', auto: true }, 0.5, 0.5);
@@ -1751,15 +1764,17 @@ describe('presets model', () => {
       expect(auditionClip).toHaveBeenCalledWith(clip);
     });
 
-    it('knows a preset saved as the save wrote it: factory and AI of the one overwritten; nothing of a sound saved before', async () => {
+    it('knows a preset saved as the save wrote it: factory, AI and the pack of the one overwritten; nothing of a sound saved before', async () => {
       const {
         model: [{ $opened }, { loadById, setSaved }],
       } = setup();
+      const pack = { slug: 'retro', name: 'Retro' };
       getPresetMock.mockResolvedValue({
         ...withClip('p1'),
         info: EMPTY_PRESET_INFO,
         factory: true,
         features: ['clip', 'ai'],
+        pack,
       });
       await loadById('p1');
       const data = normalizePreset({});
@@ -1780,6 +1795,7 @@ describe('presets model', () => {
         info,
         factory: true,
         features: ['ai', 'mono'],
+        pack,
       });
 
       // (a sound saved before: the server keeps its clip)
@@ -1914,6 +1930,344 @@ describe('presets model', () => {
       expect($auditioning.value).toBeNull();
       expect($browserPlay.value).toBe(false);
       expect($current.value).toBeNull();
+    });
+  });
+
+  describe('PLAY ALL of a pack, a clip heard once', () => {
+    const clip = { id: 'c1', clip: { bpm: 100, length: CLIP_BAR, notes: [], name: 'Riff' } };
+    const withClip = (id: string): Preset => ({ ...preset(id, 0.5), clip });
+    // the rows of a pack: each preset with its clip
+    const sound = (id: string): HeardSound => ({ id, clip });
+    const sounds = (...ids: string[]) => ids.map(sound);
+
+    it('plays the clip of each preset once, the next one asked for and loaded ahead, then ends', async () => {
+      const { features } = recordAnalytics();
+      const {
+        model: [{ $auditioning, $current, $playAll, $recent }, { playPack, heardOnce }],
+        track,
+      } = setup();
+      const [{ $passes, $playing }, { playAudition, endAudition }] = track;
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      await playPack(sound('p1'), { queue: sounds('p1', 'p2', 'p3') });
+      await flush();
+      expect($auditioning.value).toBe('p1');
+      expect(playAudition).toHaveBeenLastCalledWith(true);
+      // (its notes heard, not played)
+      expect(heardOnce()).toBe(true);
+      // chosen by a hand: its stay counts
+      expect($current.value).toEqual({ id: 'p1', name: 'Preset p1', clipId: 'c1' });
+      // (the next asked for at once)
+      expect(getPresetMock.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2']);
+      expect(preloadSound).toHaveBeenCalledWith(normalizePreset(withClip('p2').data));
+
+      $passes.next();
+      expect($playing.value).toBe(false);
+      await flush();
+      expect($auditioning.value).toBe('p2');
+      expect($current.value).toEqual({ id: 'p2', name: 'Preset p2', clipId: 'c1', advanced: true });
+      expect(playAudition).toHaveBeenLastCalledWith(true);
+      // its answer was there already
+      expect(getPresetMock.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2', 'p3']);
+      expect(endAudition).not.toHaveBeenCalled();
+
+      $passes.next();
+      await flush();
+      expect($auditioning.value).toBe('p3');
+      expect($current.value?.advanced).toBe(true);
+      $passes.next();
+      await flush();
+      // the end of the list: the clip of the track back, the last one the user's (its count from a note played)
+      expect(endAudition).toHaveBeenCalledTimes(1);
+      expect($auditioning.value).toBeNull();
+      expect($playAll.value).toBeNull();
+      expect($current.value).toEqual({ id: 'p3', name: 'Preset p3', clipId: 'c1' });
+      expect(heardOnce()).toBe(false);
+      // (the browser counts what the user did)
+      expect(features()).toEqual([]);
+      // those PLAY ALL went on to are not of Recent
+      expect($recent.value).toEqual(['p1']);
+    });
+
+    it.each([
+      ['Stop', ({ stopAudition }: { stopAudition: () => void }) => stopAudition()],
+      [
+        'the browser closed',
+        ({ setBrowserOpen }: { setBrowserOpen: (open: boolean) => void }) => setBrowserOpen(false),
+      ],
+      [
+        'PLAY ALL off',
+        ({ setPlayAll }: { setPlayAll: (queue: HeardSound[] | null) => void }) => setPlayAll(null),
+      ],
+    ])("the preset it went on to is the user's once %s ends it", async (_, end) => {
+      const {
+        model: [{ $current, $recent }, actions],
+        track,
+      } = setup();
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      actions.setBrowserOpen(true);
+      await actions.playPack(sound('p1'), { queue: sounds('p1', 'p2', 'p3') });
+      await flush();
+      track[0].$passes.next();
+      await flush();
+      expect($current.value).toEqual({ id: 'p2', name: 'Preset p2', clipId: 'c1', advanced: true });
+      end(actions as never);
+      expect($current.value).toEqual({ id: 'p2', name: 'Preset p2', clipId: 'c1' });
+      expect($recent.value).toEqual(['p1']);
+    });
+
+    it("a preset opening as PLAY ALL is stopped is the user's", async () => {
+      const {
+        model: [{ $current, $recent }, { playPack, stopAudition }],
+        track,
+      } = setup();
+      const next = deferred<Preset>();
+      getPresetMock.mockImplementation(async (id) => (id === 'p2' ? next.promise : withClip(id)));
+      await playPack(sound('p1'), { queue: sounds('p1', 'p2') });
+      await flush();
+      track[0].$passes.next();
+      stopAudition();
+      next.resolve(withClip('p2'));
+      await flush();
+      expect($current.value).toEqual({ id: 'p2', name: 'Preset p2', clipId: 'c1' });
+      expect($recent.value).toEqual(['p2', 'p1']);
+    });
+
+    it('plays each row of a preset of several sounds with its clip, the preset opened once', async () => {
+      const {
+        model: [{ $auditioning, $auditionClip, $current }, { playPack, stopAudition }],
+        track,
+      } = setup();
+      const [{ $passes }, { auditionClip }] = track;
+      const start = { id: 'c2', clip: { ...clip.clip, name: 'Start' } };
+      const stop = { id: 'c3', clip: { ...clip.clip, name: 'Stop' } };
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      const queue = [{ id: 'p1', clip: start }, { id: 'p1', clip: stop }, sound('p2')];
+      await playPack(queue[0], { queue });
+      await flush();
+      // the clip of the row, not the one the preset opens with
+      expect(auditionClip).toHaveBeenLastCalledWith(start);
+      expect($auditionClip.value).toBe('c2');
+      expect($current.value).toEqual({ id: 'p1', name: 'Preset p1', clipId: 'c1' });
+
+      $passes.next();
+      await flush();
+      expect($auditioning.value).toBe('p1');
+      expect($auditionClip.value).toBe('c3');
+      expect(auditionClip).toHaveBeenLastCalledWith(stop);
+      // its sound as it is: asked for once, the next preset ahead
+      expect(getPresetMock.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2']);
+      expect($current.value).toEqual({ id: 'p1', name: 'Preset p1', clipId: 'c1' });
+
+      $passes.next();
+      await flush();
+      expect($auditioning.value).toBe('p2');
+      expect($auditionClip.value).toBe('c1');
+      expect(auditionClip).toHaveBeenLastCalledWith(clip);
+      stopAudition();
+      expect($auditioning.value).toBeNull();
+      expect($auditionClip.value).toBeNull();
+    });
+
+    it('starts from the preset chosen in the list', async () => {
+      const {
+        model: [{ $auditioning }, { playPack }],
+        track,
+      } = setup();
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      await playPack(sound('p3'), { queue: sounds('p1', 'p2', 'p3') });
+      await flush();
+      expect($auditioning.value).toBe('p3');
+      track[0].$passes.next();
+      await flush();
+      expect($auditioning.value).toBeNull();
+      expect(track[1].endAudition).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['Stop', ({ stopAudition }: { stopAudition: () => void }) => stopAudition()],
+      [
+        'the browser closed',
+        ({ setBrowserOpen }: { setBrowserOpen: (open: boolean) => void }) => setBrowserOpen(false),
+      ],
+      ['a Play of a preset', ({ audition }: { audition: (id: string) => void }) => audition('p9')],
+    ])('goes off by %s', async (_, end) => {
+      const {
+        model: [{ $playAll, $current }, actions],
+        track,
+      } = setup();
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      actions.setBrowserOpen(true);
+      await actions.playPack(sound('p1'), { queue: sounds('p1', 'p2') });
+      expect($playAll.value).toEqual(sounds('p1', 'p2'));
+      end(actions as never);
+      expect($playAll.value).toBeNull();
+      await flush();
+      track[0].$passes.next();
+      await flush();
+      expect($current.value?.id).not.toBe('p2');
+    });
+
+    it('goes off with the Stop of the track and the clip the track ends (REC, a MIDI Clock)', async () => {
+      const {
+        model: [{ $playAll }, { playPack }],
+        track,
+      } = setup();
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      await playPack(sound('p1'), { queue: sounds('p1', 'p2') });
+      track[1].stop();
+      expect($playAll.value).toBeNull();
+      await playPack(sound('p1'), { queue: sounds('p1', 'p2') });
+      track[1].endAudition();
+      expect($playAll.value).toBeNull();
+    });
+
+    type Track = ReturnType<typeof setup>['track'];
+    it.each([
+      // (its request ahead too)
+      ['its request fails', { fails: 'p3', current: 'p2' }, () => undefined],
+      [
+        'the track can no longer play it (REC)',
+        { fails: null, current: 'p3' },
+        (track: Track) => track[0].$auditionBlocked.next('rec'),
+      ],
+    ])(
+      "ends as the next sound is not heard after all (%s): the Plays off, the preset it opened the user's",
+      async (_, { fails, current }, block) => {
+        const {
+          model: [{ $auditioning, $browserPlay, $current, $playAll }, { playPack, setBrowserPlay }],
+          track,
+        } = setup();
+        getPresetMock.mockImplementation(async (id) => {
+          if (id === fails) throw new Error('Not found');
+          return withClip(id);
+        });
+        setBrowserPlay(true);
+        await playPack(sound('p1'), { queue: sounds('p1', 'p2', 'p3') });
+        await flush();
+        track[0].$passes.next();
+        await flush();
+        expect($current.value).toEqual({ id: 'p2', name: 'Preset p2', clipId: 'c1', advanced: true });
+
+        block(track);
+        track[0].$passes.next();
+        await flush();
+        expect(track[1].endAudition).toHaveBeenCalledTimes(1);
+        expect($auditioning.value).toBeNull();
+        expect($playAll.value).toBeNull();
+        expect($browserPlay.value).toBe(false);
+        expect($current.value).toEqual({ id: current, name: `Preset ${current}`, clipId: 'c1' });
+      }
+    );
+
+    it('turned on as a preset of the pack loops: the next after its pass; off: the loop plays on', async () => {
+      const {
+        model: [{ $auditioning, $playAll }, { playPack, setPlayAll }],
+        track,
+      } = setup();
+      const [{ $passes }, { endAudition }] = track;
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      await playPack(sound('p1'));
+      $passes.next();
+      expect($auditioning.value).toBe('p1');
+      setPlayAll(sounds('p1', 'p2', 'p3'));
+      await flush();
+      expect(getPresetMock.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2']);
+      $passes.next();
+      await flush();
+      expect($auditioning.value).toBe('p2');
+
+      setPlayAll(null);
+      expect($playAll.value).toBeNull();
+      $passes.next();
+      expect($auditioning.value).toBe('p2');
+      expect(endAudition).not.toHaveBeenCalled();
+    });
+
+    it('turned off as a loop plays in it: the loop plays on, a sound effect ends after its pass', async () => {
+      const {
+        model: [{ $auditioning }, { playPack, setPlayAll, heardOnce }],
+        track,
+      } = setup();
+      const [{ $passes, $playing }, { playAudition, setAuditionOnce, endAudition }] = track;
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      await playPack(sound('p1'), { queue: sounds('p1', 'p2') });
+      await flush();
+      expect(playAudition).toHaveBeenLastCalledWith(true);
+      setPlayAll(null);
+      expect(setAuditionOnce).toHaveBeenLastCalledWith(false);
+      // (a loop the user's: its notes played)
+      expect(heardOnce()).toBe(false);
+      $passes.next();
+      expect($playing.value).toBe(true);
+      expect($auditioning.value).toBe('p1');
+      // on again: one pass, then the next
+      setPlayAll(sounds('p1', 'p2'));
+      expect(setAuditionOnce).toHaveBeenLastCalledWith(true);
+      expect(heardOnce()).toBe(true);
+      $passes.next();
+      await flush();
+      expect($auditioning.value).toBe('p2');
+
+      await playPack(sound('p3'), { once: true, queue: sounds('p3', 'p4') });
+      await flush();
+      setPlayAll(null);
+      expect(setAuditionOnce).toHaveBeenLastCalledWith(true);
+      expect(heardOnce()).toBe(true);
+      $passes.next();
+      expect($auditioning.value).toBeNull();
+      expect(endAudition).toHaveBeenCalledTimes(1);
+      expect(heardOnce()).toBe(false);
+    });
+
+    it('the end of a clip heard once, of PLAY ALL: the Play of the browser off (nothing plays)', async () => {
+      const {
+        model: [{ $auditioning, $browserPlay }, { playPack, setBrowserPlay }],
+        track,
+      } = setup();
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      setBrowserPlay(true);
+      await playPack(sound('p1'), { once: true });
+      await flush();
+      track[0].$passes.next();
+      expect($auditioning.value).toBeNull();
+      expect($browserPlay.value).toBe(false);
+
+      setBrowserPlay(true);
+      await playPack(sound('p1'), { queue: sounds('p1') });
+      await flush();
+      track[0].$passes.next();
+      expect($auditioning.value).toBeNull();
+      expect($browserPlay.value).toBe(false);
+    });
+
+    it('a clip heard once ends at the end of its pass, a loop plays on', async () => {
+      const {
+        model: [{ $auditioning }, { audition, playPack, stopAudition, heardOnce }],
+        track,
+      } = setup();
+      const [{ $passes }, { playAudition, endAudition }] = track;
+      getPresetMock.mockImplementation(async (id) => withClip(id));
+      expect(heardOnce()).toBe(false);
+      await audition('p1');
+      expect(playAudition).toHaveBeenLastCalledWith(false);
+      expect(heardOnce()).toBe(false);
+      $passes.next();
+      expect($auditioning.value).toBe('p1');
+      expect(endAudition).not.toHaveBeenCalled();
+
+      await playPack(sound('p2'), { once: true });
+      expect(playAudition).toHaveBeenLastCalledWith(true);
+      expect(heardOnce()).toBe(true);
+      $passes.next();
+      expect($auditioning.value).toBeNull();
+      expect(endAudition).toHaveBeenCalledTimes(1);
+      expect(heardOnce()).toBe(false);
+
+      // stopped on its way: nothing heard
+      await playPack(sound('p2'), { once: true });
+      expect(heardOnce()).toBe(true);
+      stopAudition();
+      expect(heardOnce()).toBe(false);
     });
   });
 

@@ -4,7 +4,7 @@ import SocialIcon from './SocialIcon.astro';
 import type { Messages } from '../i18n';
 import { LANGS, LINKS, LOCALES, type Lang } from '../i18n/locales';
 import { sectionNav } from '../manual/entries';
-import { SECTIONS } from '../manual/pages';
+import { PACKS_BASE, SECTIONS } from '../manual/pages';
 
 interface Props {
   lang: Lang;
@@ -81,6 +81,14 @@ const SOCIAL = [
       <ul>
         <li>
           <a href='/'>{m.openSynth}</a>
+        </li>
+        <li>
+          <a
+            href={PACKS_BASE[lang]}
+            aria-current={Astro.url.pathname === PACKS_BASE[lang] ? 'page' : undefined}
+          >
+            {m.packs.name}
+          </a>
         </li>
         <li>
           <a class='with-icon' href={LINKS.github} rel='noopener'>

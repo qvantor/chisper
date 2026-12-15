@@ -13,7 +13,7 @@ import { PlayIcon, StopIcon } from './feature-icons';
 
 const { colors } = theme;
 
-// a strip under the list: the selected preset, its Play; a tap opens its card
+// a strip under a list: what is selected, its Play; a tap opens its card
 const Root = styled.div`
   position: relative;
   flex: none;
@@ -128,6 +128,62 @@ const Up = styled(ScreenKey)`
   justify-content: center;
 `;
 
+interface StripProps {
+  // the clip heard (its length) and whether it is: how far it plays
+  length: number;
+  hearing: boolean;
+  thumb: React.ReactNode;
+  name: string;
+  meta: React.ReactNode;
+  // the meta in the green of what plays
+  lit: boolean;
+  // Stop in place of Play
+  stop: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  // what the key of the card says it opens
+  openLabel: string;
+  onOpen: () => void;
+}
+
+// the strip of a player of a phone under a list (the presets, the packs): how far the clip heard plays, a thumb, the
+// name and what it is, Play or Stop, the way to the card (a tap on the strip too)
+export const PlayerStrip = ({
+  length,
+  hearing,
+  thumb,
+  name,
+  meta,
+  lit,
+  stop,
+  disabled,
+  onToggle,
+  openLabel,
+  onOpen,
+}: StripProps) => (
+  <Root role='region' aria-label='Player' onClick={onOpen}>
+    <ClipProgress length={length} on={hearing} />
+    <Row>
+      {thumb}
+      <Info>
+        <Name>{name}</Name>
+        <Meta className={lit ? 'playing' : undefined}>{meta}</Meta>
+      </Info>
+      <PlayKey
+        aria-label={stop ? 'Stop' : 'Play'}
+        aria-pressed={stop}
+        disabled={disabled}
+        onClick={only(onToggle)}
+      >
+        {stop ? <StopIcon /> : <PlayIcon />}
+      </PlayKey>
+      <Up aria-label={openLabel} onClick={only(onOpen)}>
+        <AiOutlineUp />
+      </Up>
+    </Row>
+  </Root>
+);
+
 // the player of a phone under the list: the clip of the selected preset (its notes, how far it plays), its name and
 // what it is (the bar of its clip heard), Play (Space of a computer: its clip, else the loop of the track) and the way
 // to its card
@@ -139,36 +195,30 @@ export const MiniPlayer = ({ browser, onOpen }: { browser: PresetBrowserState; o
   const { clip } = preset;
   const playing = bar !== null && !!clip;
   return (
-    <Root role='region' aria-label='Player' onClick={onOpen}>
-      <ClipProgress length={clip?.length ?? CLIP_BAR} on={hearing} />
-      <Row>
-        {browser.hasClip ? (
+    <PlayerStrip
+      length={clip?.length ?? CLIP_BAR}
+      hearing={hearing}
+      thumb={
+        browser.hasClip ? (
           <Thumb aria-hidden>
             <ClipNotes clip={clip} playing={false} />
           </Thumb>
         ) : (
           <Thumb className='none'>NO CLIP</Thumb>
-        )}
-        <Info>
-          <Name>{preset.name}</Name>
-          <Meta className={playing ? 'playing' : undefined}>
-            {playing
-              ? `Playing · bar ${bar} of ${barsOf(clip.length)}`
-              : [typeOf(preset.info), clip && lengthLabel(clip.length)].filter(Boolean).join(' · ')}
-          </Meta>
-        </Info>
-        <PlayKey
-          aria-label={browser.playing ? 'Stop' : 'Play'}
-          aria-pressed={browser.playing}
-          disabled={!browser.canPlay}
-          onClick={only(browser.togglePlay)}
-        >
-          {browser.playing ? <StopIcon /> : <PlayIcon />}
-        </PlayKey>
-        <Up aria-label='Open the card' onClick={only(onOpen)}>
-          <AiOutlineUp />
-        </Up>
-      </Row>
-    </Root>
+        )
+      }
+      name={preset.name}
+      meta={
+        playing
+          ? `Playing · bar ${bar} of ${barsOf(clip.length)}`
+          : [typeOf(preset.info), clip && lengthLabel(clip.length)].filter(Boolean).join(' · ')
+      }
+      lit={playing}
+      stop={browser.playing}
+      disabled={!browser.canPlay}
+      onToggle={browser.togglePlay}
+      openLabel='Open the card'
+      onOpen={onOpen}
+    />
   );
 };

@@ -3,7 +3,7 @@ title: 'How to Use Chisper: Getting Started with the Online Synth'
 h1: 'Getting started with Chisper'
 description: 'Play the free online synth with your computer keyboard, a MIDI keyboard or touch, open presets, learn the screen and save a sound to share, no account.'
 nav: 'Getting started'
-updated: 2026-12-09
+updated: 2026-12-15
 preset: biting-brass-keys
 image: synth-map
 ---
@@ -97,18 +97,20 @@ through them one after another.
   lists stay in this browser.
 - A **FACTORY** badge after a name marks a preset made for Chisper.
 - The card on the right tells about the selected preset, the one you opened: its clip (its notes over its bars, its
-  length and tempo, **PLAY CLIP** and the bar it plays; **NO CLIP** if it has none), its macros, its number in the
-  list, **Factory** or **Community**, its listeners, its name and type, its tags, the description its author wrote and
-  what it does, most of it with a line on what that means. Under it are **FAVORITE**, **COPY LINK**, **EDIT INFO** (it
-  works only on a preset saved from this browser) and the flag that reports the preset.
+  length and tempo and **PLAY CLIP**; **NO CLIP** if it has none), its macros, its number in the list, **Factory** or
+  **Community**, its listeners, its name and type, its tags, the description its author wrote and what it does, most
+  of it with a line on what that means. Under it are **FAVORITE**, **COPY LINK**, **EDIT INFO** (it works only on a
+  preset saved from this browser) and the flag that reports the preset.
+- On a computer, **.mid** and **.wav** beside **PLAY CLIP** download the clip of the preset: **.mid** its notes as a
+  MIDI file, **.wav** its sound as an audio file, through the same dialog as in the piano roll. The audio file is the
+  clip played by the preset as it was saved, at the tempo of the clip, even after you have turned its knobs.
 - In a narrow browser window the card leaves its room to the list: **CARD** over the list opens it in place of the
   list, with the way back to the list on top, the place of the preset in it and **‹ ›** to the next or the one before.
   As the window widens, the card is beside the list again.
 - **MACROS**, under the clip in the card, are the knobs of the macros of the preset, each with its number and its
   name. They are the macros of the synth: turn one and the sound changes as it does there. A macro the preset doesn't
-  use is greyed out, and a preset without any says *None in this preset*. **RESET** brings the macros back to their
-  levels of the preset. If the clip moves a macro while it plays, a turn of its knob takes the macro over until the
-  clip stops, and **RESET** gives it back to the clip.
+  use is greyed out. **RESET** brings the macros back to their levels of the preset. If the clip moves a macro while
+  it plays, a turn of its knob takes the macro over until the clip stops, and **RESET** gives it back to the clip.
 - **◀ ▶** beside the name in the header step through the list you last opened a preset from (with its category, sort
   or search, or one of your lists; until then, the popular presets), so you don't even need the window.
 - The circular arrow, **Init preset**, loads *Init*: a plain sound of one oscillator with the rest switched off.
@@ -148,6 +150,49 @@ stops the clip of the selected preset; on a preset without a clip it plays the c
 notes. While something plays, the arrows go on playing: a preset with a clip plays its own, one without it plays the
 clip of the piano roll. In the search field <kbd>Space</kbd> types a space, and <kbd>↓</kbd> <kbd>↑</kbd> still step
 through the list. <kbd>Esc</kbd> closes the window.
+
+### Packs
+
+Once there are packs, the header of the window has **PRESETS** and **PACKS**, each with how many it has: **PACKS**
+shows the packs in place of the presets, **PRESETS** the presets again. A pack is a set of sounds made to go together,
+each a preset with a clip: the loops of a genre, or a set of sound effects. A preset may come more than once in a pack,
+each time with another clip: an engine that starts, runs and stops. The header of the packs tells how many there are
+and how many presets they hold.
+
+- The packs are covers, grouped by genre; under each are its name, its subgenre and how many sounds or loops it has. A
+  click on a cover chooses the pack and plays all of it from its first sound, with **PLAY ALL** on, and a click on it
+  again stops it. While one of its sounds plays, the cover says which.
+- The column on the left narrows them to a genre, each with how many packs it has (**All packs** at its top shows them
+  all); the subgenres of the one you choose are under it. **Tempo** keeps the packs of loops in the ranges of tempo
+  you choose, **Contains** the packs with presets of every role you choose (**Bass**, **Lead**, **Pad**…); **Clear
+  all** takes them off. A genre, a tempo or a role that no pack has isn't shown.
+- *Search packs and their sounds* searches the names of the packs and of their presets. The packs are sorted by
+  **Popular**, **New** or **A–Z**.
+- The card on the right tells about the chosen pack: its cover, genre and subgenre, its name and how many sounds or
+  loops it has. Under its name, **◀ ▶** open the sound of the pack before or after the selected one, the round button
+  plays the selected sound of the pack (or its first) and stops it, and **PLAY ALL** under them plays the whole pack.
+  A pack of loops shows its tempo and the roles of its presets. Then come its description and the **MACROS** of the
+  preset you opened, as on the card of a preset.
+- **PRESETS WITH CLIPS** lists the sounds of the pack: their number, the button of their clip, their name, the role of
+  a loop and the length (the bars and the tempo of a loop, the seconds of a sound effect). A preset that comes more
+  than once has a row for each of its clips, named after its sound. The sound effects are in sections, and **LOOP**
+  marks one that loops without a seam. A click on a row opens its preset and plays the clip of that row as the triangle
+  of a row of presets does: a loop plays again and again, a sound effect once. A row of the preset you have open plays
+  its clip with the sound as it is. A click on the row that plays stops it, and your own melody comes back as with the
+  presets.
+- With **PLAY ALL** on (its light is green), each row of the pack plays its clip once and the next one follows, to the
+  end of the pack. A click on a cover turns it on too, and it stays on until you turn it off. Stop ends the playing,
+  and so does closing the window: the clip that plays then goes on or stops as the clip of a row does.
+- Once you have opened a preset of a pack, **◀ ▶** in the header step through the presets of that pack, each once.
+- The keyboard works as with the presets: <kbd>↓</kbd> and <kbd>↑</kbd> open the next sound of the pack or the one
+  before it (and play it while the pack plays), <kbd>Space</kbd> plays or stops, <kbd>Esc</kbd> closes the window.
+- The card of a preset of a pack shows **PACK** and the name of its pack: a click on it opens the pack.
+- In a narrow browser window, **CARD** over the covers opens the card of the pack in their place, and **All packs** on
+  it goes back to them.
+- Every pack has a link of its own (`chisper.qvantor.org/?pack=…`): the address bar shows it while the pack is open,
+  and the link opens the window on that pack.
+- The [packs](/packs/) also have pages on this site, one for each pack: its cover and description, and every sound of
+  it to hear before you open it in the synth.
 
 ### The presets on a phone
 
@@ -189,6 +234,24 @@ card is beside the list, and there is no player.
 While something plays, **‹ ›** go on playing, as the arrows of a computer do. A preset with nothing to play (no clip,
 and no notes in the piano roll) stays quiet until the next preset with a clip: the round button of the player stays a
 square meanwhile, and the card shows **STOP** under **NO CLIP**. Tap either to stop.
+
+### The packs on a phone
+
+On a phone **PRESETS** and **PACKS** are on the strip on top, and **PACKS** shows the packs in place of the list of
+presets.
+
+- The genres are a row over the covers, with their counts; the subgenres of the one you choose are a row under it,
+  from **All** of that genre.
+- **FILTERS** beside the search opens the sort, **Tempo, BPM** and **Contains** over the covers. Its last button says
+  how many packs they leave and closes them. Those that are on make a row over the covers, each with a **×** that
+  takes it off.
+- A tap on a cover opens the card of its pack without playing it; the round button on a cover plays the whole pack,
+  with **PLAY ALL** on, and stops it.
+- The player under the covers shows the chosen pack: its sound that plays or that you chose, its place in the pack and
+  its round button. A tap on the player opens the card of the pack.
+- The card of the pack is the same as on a computer, with the way back to the packs on top, the place of the pack
+  among them and **‹ ›** to the next pack or the one before. With the phone on its side the card is beside the covers,
+  and there is no player.
 
 ## What is on the screen?
 
@@ -322,9 +385,11 @@ it for a minute. From then on it stays.
 
 ## How do I export a clip as a WAV?
 
-**.wav** in the header of the piano roll saves the clip as an audio file: the notes of the clip played by the sound
-as it is now, with its effects and the lines of its macros, at the tempo of the piano roll. On a phone the same key,
-without its label, is beside **Save** on the **CLIP** screen. The dialog asks for:
+**.wav** in the header of the piano roll saves the clip as an audio file: the notes of the clip played by the sound as
+it is now, with its effects and the lines of its macros, at the tempo of the piano roll. On a phone the same key,
+without its label, is beside **Save** on the **CLIP** screen. On a computer the card of a preset in the Presets window
+has a **.wav** too: the same dialog for the clip of that preset, played by the preset as it was saved, at the tempo of
+its clip. The dialog asks for:
 
 - **Format**: **16-bit** (the default), **24-bit** or **32-bit float**.
 - **Sample rate**: **44.1 kHz** (the default) or **48 kHz**.

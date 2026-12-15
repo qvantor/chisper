@@ -7,7 +7,7 @@ import { Tooltip } from 'antd';
 import { MdOutlineAudioFile } from 'react-icons/md';
 import { LoadProgress, text10, textBold12, theme } from '@chisper/ui-kit';
 import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
-import { CLIP_PPQ, type Clip } from '@chisper/preset-schema';
+import { CLIP_PPQ, type Clip, type PresetData } from '@chisper/preset-schema';
 import {
   Bar,
   Choice,
@@ -24,7 +24,7 @@ import {
 } from '../../../common/components';
 import { isChunkGone, readStored, saveFile, UPDATED, writeStored } from '../../../common/services';
 import { captureError, errorMessage, featureUsed, track } from '../../../common/services/analytics';
-import { PresetsContext } from '../../../presets';
+import { PresetsContext } from '../../../presets/modules/presets';
 import { presetUrl, synthUrl } from '../../../presets/services';
 import type { NoiseModel, OscillatorModel } from '../../common/modules';
 import { NoiseContext } from '../../common/modules/noise';
@@ -36,7 +36,9 @@ import type { WavetableStatus } from '../../common/wavetable/wavetable-engine';
 import type { MasterStage } from '../../common/chain/chain-params';
 import { STAGE_NAMES } from '../../common/master/master-stage';
 import { pageSound, soundLoading } from '../export/page-sound';
+import { presetSound } from '../export/preset-sound';
 import type { ClipLevel, ClipSpan } from '../export/render-clip';
+import type { RenderSound } from '../export/render-models';
 import { bpmLabel, wavTagChunks, type WavTags } from '../export/wav-tags';
 import { safeFileName } from '../midi-file';
 import { lengthLabel } from '../track-edit';
@@ -303,6 +305,15 @@ export const wavFileName = (clip: Pick<Clip, 'name'>, preset: string | null, bpm
 // the preset playing (none: Init, or no presets)
 type Preset = { id: string; name: string } | null;
 
+// what the file of an export is of: the clip it plays, the preset its name and its tags tell, whether the sound is not
+// that preset as it was saved (`dirty`: no link of it in the tags), the tempo it plays at
+export interface WavFile {
+  clip: Clip;
+  preset: Preset;
+  dirty: boolean;
+  bpm: number;
+}
+
 // what the tags of the file tell: its title, the preset and its link where the sound is that preset as saved (not
 // changed since: `dirty` false), the link of the synth, the time now
 const wavTagsOf = (clip: Pick<Clip, 'name'>, preset: Preset, dirty: boolean): WavTags => ({
@@ -355,18 +366,11 @@ interface PageModels extends PageTempo {
   $masterStage: BehaviorSubject<MasterStage>;
 }
 
-// the file an export saves as it is now (the clip, the preset, the tempo, the choices): its name, the length of the
-// clip, the duration and the size of the file with its tags (as long as the clip; a tail's are of the clip alone,
-// its tail known once rendered). Its props the same while a render goes on: not made again at each step of its progress
-const FileInfo = React.memo(({ $bpm, $tempo, $source, options }: PageTempo & { options: Options }) => {
-  const [{ $clip }] = useTrack();
-  const clip = useBehaviorSubject($clip);
-  const bpm = useTempoNow({ $bpm, $tempo, $source });
-  const presets = React.useContext(PresetsContext);
-  const $preset = presets?.[0].$current;
-  const $dirty = presets?.[0].$dirty;
-  const preset = useObservable<Preset>($preset ?? NEVER, $preset?.value ?? null);
-  const dirty = useObservable<boolean>($dirty ?? NEVER, $dirty?.value ?? false);
+// the file an export saves (the clip, the preset, the tempo, the choices): its name, the length of the clip, the
+// duration and the size of the file with its tags (as long as the clip; a tail's are of the clip alone, its tail
+// known once rendered). Its props the same while a render goes on: not made again at each step of its progress
+const FileInfo = React.memo(({ file, options }: { file: WavFile; options: Options }) => {
+  const { clip, preset, dirty, bpm } = file;
   const name = wavFileName(clip, preset?.name ?? null, bpm);
   const beats = clip.length / CLIP_PPQ;
   const seconds = (beats * 60) / bpm;
@@ -404,27 +408,44 @@ const FileInfo = React.memo(({ $bpm, $tempo, $source, options }: PageTempo & { o
   );
 });
 
-interface Props extends PageModels {
+// the file of the page as it is now: the clip of the track, the preset playing and whether it changed since, the tempo
+// of the roll (its own: the dialog is not rendered again as they change)
+const PageFileInfo = React.memo(({ $bpm, $tempo, $source, options }: PageTempo & { options: Options }) => {
+  const [{ $clip }] = useTrack();
+  const clip = useBehaviorSubject($clip);
+  const bpm = useTempoNow({ $bpm, $tempo, $source });
+  const presets = React.useContext(PresetsContext);
+  const $preset = presets?.[0].$current;
+  const $dirty = presets?.[0].$dirty;
+  const preset = useObservable<Preset>($preset ?? NEVER, $preset?.value ?? null);
+  const dirty = useObservable<boolean>($dirty ?? NEVER, $dirty?.value ?? false);
+  const file = React.useMemo(() => ({ clip, preset, dirty, bpm }), [clip, preset, dirty, bpm]);
+  return <FileInfo file={file} options={options} />;
+});
+
+// what an export renders as it is clicked: its file and the sound that plays it (a load: rejected where it failed);
+// null: nothing now (a toast told why)
+type Prepare = () => { file: WavFile; sound: (signal: AbortSignal) => Promise<RenderSound> } | null;
+
+interface DialogProps {
   open: boolean;
   onClose: () => void;
+  // what it exports, under its title
+  intro: string;
+  // the label and the facts of the file of the choices (`FileInfo`)
+  info: (options: Options) => React.ReactNode;
+  prepare: Prepare;
+  // the last stage of the master of the page (the note of the level)
+  $masterStage: BehaviorSubject<MasterStage>;
+  // where the export was asked (its events: the card of a preset; none, the piano roll)
+  from?: 'card';
 }
 
-// The export of the clip as a .wav: the clip played by the sound of the page, rendered faster than it plays (the
-// track stops meanwhile; the keys and the MIDI play on), the format, the rate and the length chosen; its progress,
-// Cancel. The render is a module of its own, loaded at the first export
-export const ExportWavDialog = ({
-  open,
-  onClose,
-  oscillators,
-  noise,
-  $bpm,
-  $tempo,
-  $source,
-  $masterGain,
-  $masterStage,
-}: Props) => {
-  const [{ $clip }, { stop }] = useTrack();
-  const presets = React.useContext(PresetsContext);
+// The export of a clip as a .wav: the clip played by a sound, rendered faster than it plays (the track stops
+// meanwhile; the keys and the MIDI play on), the format, the rate and the length chosen; its progress, Cancel. The
+// render is a module of its own, loaded at the first export
+const WavDialog = ({ open, onClose, intro, info, prepare, $masterStage, from }: DialogProps) => {
+  const [, { stop }] = useTrack();
   const [options, setOptions] = React.useState<Options>(readOptions);
   const masterStage = useBehaviorSubject($masterStage);
   const [progress, setProgress] = React.useState<number | null>(null);
@@ -443,24 +464,25 @@ export const ExportWavDialog = ({
   };
 
   const start = async () => {
-    if (soundLoading(oscillators, noise)) {
-      toast.error('The sound is still loading: export it once it has loaded');
-      return;
-    }
+    const prepared = prepare();
+    if (!prepared) return;
+    const { clip, preset, dirty, bpm } = prepared.file;
     const controller = new AbortController();
     abort.current = controller;
     setProgress(0);
     stop();
-    const clip = $clip.value;
-    const bpm = tempoNow({ $bpm, $tempo, $source });
-    const preset = presets?.[0].$current.value ?? null;
-    const dirty = presets?.[0].$dirty.value ?? false;
     const tags = wavTagsOf(clip, preset, dirty);
-    // the sound of the click, as its name and its tags (a preset applied while the chunk of the render loads is not
-    // in it: its knobs on the tables of the one before)
-    const sound = pageSound(oscillators, noise, bpm, $masterGain.value, $masterStage.value);
     let shown = 0;
     try {
+      let sound: RenderSound;
+      try {
+        sound = await prepared.sound(controller.signal);
+      } catch {
+        // (a load that failed reported itself)
+        if (!controller.signal.aborted) toast.error('The sound could not load: try again');
+        return;
+      }
+      controller.signal.throwIfAborted();
       const { exportWav } = await import('../export');
       const blob = await exportWav(sound, clip, {
         format: options.format,
@@ -482,6 +504,7 @@ export const ExportWavDialog = ({
         seconds: Math.round((clip.length / CLIP_PPQ) * (60 / bpm)),
         // (a public preset as it was saved: its id is in its link)
         preset: preset && !dirty ? preset.id : null,
+        ...(from && { from }),
       });
       featureUsed('export', 'wav');
       onClose();
@@ -531,8 +554,8 @@ export const ExportWavDialog = ({
 
   return (
     <Dialog title='Export WAV' open={open} onCancel={cancel} width={400} destroyOnHidden focusless>
-      <DialogIntro>The clip played by the sound as it is now, at the tempo of the piano roll.</DialogIntro>
-      <FileInfo $bpm={$bpm} $tempo={$tempo} $source={$source} options={options} />
+      <DialogIntro>{intro}</DialogIntro>
+      {info(options)}
       <Panel data-testid='export-wav'>
         <Pair>
           <Field>
@@ -575,6 +598,94 @@ export const ExportWavDialog = ({
         </Key>
       </Bar>
     </Dialog>
+  );
+};
+
+// The export of the clip of the track as a .wav, played by the sound of the page as it is now (its tables and its
+// sample as they are: a table may be drawn), at the tempo of the piano roll
+const ExportWavDialog = ({
+  open,
+  onClose,
+  oscillators,
+  noise,
+  $bpm,
+  $tempo,
+  $source,
+  $masterGain,
+  $masterStage,
+}: PageModels & { open: boolean; onClose: () => void }) => {
+  const [{ $clip }] = useTrack();
+  const presets = React.useContext(PresetsContext);
+  const prepare: Prepare = () => {
+    if (soundLoading(oscillators, noise)) {
+      toast.error('The sound is still loading: export it once it has loaded');
+      return null;
+    }
+    const bpm = tempoNow({ $bpm, $tempo, $source });
+    const file: WavFile = {
+      clip: $clip.value,
+      preset: presets?.[0].$current.value ?? null,
+      dirty: presets?.[0].$dirty.value ?? false,
+      bpm,
+    };
+    // the sound of the click, as its name and its tags (a preset applied while the chunk of the render loads is not
+    // in it: its knobs on the tables of the one before)
+    const sound = pageSound(oscillators, noise, bpm, $masterGain.value, $masterStage.value);
+    return { file, sound: () => Promise.resolve(sound) };
+  };
+  return (
+    <WavDialog
+      open={open}
+      onClose={onClose}
+      intro='The clip played by the sound as it is now, at the tempo of the piano roll.'
+      info={(options) => <PageFileInfo $bpm={$bpm} $tempo={$tempo} $source={$source} options={options} />}
+      prepare={prepare}
+      $masterStage={$masterStage}
+    />
+  );
+};
+
+// a preset with its clip, as it was saved (the answer of the server)
+export interface SavedPreset {
+  data: PresetData;
+  clip: Clip;
+}
+
+// The export of the clip of a preset as a .wav (the card of the browser), played by the preset as it was saved (not
+// the sound of the page: one opening, one changed since), at the tempo of the clip, through the master of the page
+const PresetWavDialog = ({
+  open,
+  onClose,
+  preset: { id, name },
+  saved,
+  $masterGain,
+  $masterStage,
+}: {
+  open: boolean;
+  onClose: () => void;
+  preset: { id: string; name: string };
+  saved: SavedPreset;
+  $masterGain: BehaviorSubject<number>;
+  $masterStage: BehaviorSubject<MasterStage>;
+}) => {
+  const file = React.useMemo<WavFile>(
+    () => ({ clip: saved.clip, preset: { id, name }, dirty: false, bpm: saved.clip.bpm }),
+    [saved, id, name]
+  );
+  const prepare: Prepare = () => ({
+    file,
+    sound: (signal) => presetSound(saved.data, file.bpm, $masterGain.value, $masterStage.value, signal),
+  });
+  return (
+    <WavDialog
+      open={open}
+      onClose={onClose}
+      intro='The clip of this preset played by its sound as it was saved, at the tempo of the clip.'
+      info={(options) => <FileInfo file={file} options={options} />}
+      prepare={prepare}
+      $masterStage={$masterStage}
+      from='card'
+    />
   );
 };
 
@@ -635,6 +746,82 @@ export const ExportWav = ({ compact = false }: { compact?: boolean }) => {
       $masterGain={synthCore[0].$masterGain}
       $masterStage={synthCore[0].$masterStage}
       $status={synthCore[0].wavetables.$status}
+    />
+  );
+};
+
+// a preset of the card and its clip as it was saved
+interface PresetOfCard {
+  preset: { id: string; name: string };
+  saved: SavedPreset;
+}
+
+// the key of the export of a preset and its dialog: off until the preset is known, while its clip has no notes or the
+// synth doesn't play; the dialog keeps the preset it was opened on (the card may step to another meanwhile)
+const PresetWavControls = ({
+  preset,
+  saved,
+  renderKey,
+  $masterGain,
+  $masterStage,
+  $status,
+}: PresetWavProps & {
+  $masterGain: BehaviorSubject<number>;
+  $masterStage: BehaviorSubject<MasterStage>;
+  $status: BehaviorSubject<WavetableStatus>;
+}) => {
+  const ready = useBehaviorSubject($status) === 'ready';
+  const [open, setOpen] = React.useState(false);
+  const [shown, setShown] = React.useState<PresetOfCard | null>(null);
+  const why = !saved
+    ? 'Loading its clip…'
+    : saved.clip.notes.length === 0
+      ? 'The clip has no notes'
+      : !ready
+        ? 'The synth does not play here'
+        : null;
+  const show = () => {
+    if (!saved) return;
+    setShown({ preset: { id: preset.id, name: preset.name }, saved });
+    setOpen(true);
+  };
+  return (
+    <>
+      {renderKey(why, show)}
+      {shown && (
+        <PresetWavDialog
+          open={open}
+          onClose={() => setOpen(false)}
+          preset={shown.preset}
+          saved={shown.saved}
+          $masterGain={$masterGain}
+          $masterStage={$masterStage}
+        />
+      )}
+    </>
+  );
+};
+
+interface PresetWavProps {
+  preset: { id: string; name: string };
+  // (none: not known yet, it opens)
+  saved: SavedPreset | undefined;
+  // the key, as the card draws it: why it can't export (null: it can), what a click does
+  renderKey: (why: string | null, onClick: () => void) => React.ReactNode;
+}
+
+// the export of the clip of a preset of the browser as a .wav (its card), where the synth is there (outside it, a spec
+// of the browser: nothing)
+export const ExportPresetWav = (props: PresetWavProps) => {
+  const synthCore = React.useContext(SynthCoreContext);
+  if (!synthCore) return null;
+  const [{ $masterGain, $masterStage, wavetables }] = synthCore;
+  return (
+    <PresetWavControls
+      {...props}
+      $masterGain={$masterGain}
+      $masterStage={$masterStage}
+      $status={wavetables.$status}
     />
   );
 };

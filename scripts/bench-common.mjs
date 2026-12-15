@@ -1,6 +1,7 @@
 // what the benchmarks of scripts/ share (bench-osc, bench-perf): the root of the repo and its require, the
 // arguments, Playwright (not a dependency of the project: from `npx -p playwright`), the env of .env, the tables
 // of the bucket
+import { createHash } from 'crypto';
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
@@ -47,8 +48,8 @@ export const readEnv = () => {
   }
 };
 
-// a bucket of the site, Cloudflare R2 through its S3 API (the R2_* of .env): the tables (R2_BUCKET) or the noise
-// samples (R2_NOISES_BUCKET); scripts/noises/upload.mjs writes there
+// a bucket of the site, Cloudflare R2 through its S3 API (the R2_* of .env): the tables (R2_BUCKET), the noise
+// samples (R2_NOISES_BUCKET; scripts/noises/upload.mjs writes there) or the covers of the packs (R2_PACKS_BUCKET)
 export const siteBucket = (bucket = 'R2_BUCKET') => {
   readEnv();
   const names = ['R2_ACCOUNT_ID', bucket, 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'];
@@ -64,6 +65,22 @@ export const siteBucket = (bucket = 'R2_BUCKET') => {
     },
   });
   return { client, Bucket: process.env[bucket] };
+};
+
+// the md5 of the bytes of a file: the ETag of a bucket has it of a file put whole
+export const md5 = (bytes) => createHash('md5').update(bytes).digest('hex');
+
+// the keys of a bucket of the site (those under `Prefix`, none: all) and their ETags, every page of the list
+export const bucketEtags = async (client, Bucket, Prefix) => {
+  const { ListObjectsV2Command } = require('@aws-sdk/client-s3');
+  const etags = new Map();
+  let token;
+  do {
+    const page = await client.send(new ListObjectsV2Command({ Bucket, Prefix, ContinuationToken: token }));
+    (page.Contents ?? []).forEach(({ Key, ETag }) => etags.set(Key, ETag?.replace(/"/g, '')));
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return etags;
 };
 
 export const fileName = (key) => key.split('/').at(-1);

@@ -61,12 +61,16 @@ const Title = styled.h4`
   letter-spacing: 1.5px;
 `;
 
-const Note = styled.span`
-  font-size: 10.5px;
-
-  .phone & {
-    font-size: 11.5px;
-  }
+// the preset they are of, after the title (the card of a pack: one of its presets)
+const Of = styled.span`
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: ${colors.primaryDarkHighContrast};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 `;
 
 // RESET: in the lit blue of the browser, as tall as the head on a phone (a finger)
@@ -191,13 +195,15 @@ interface Props {
   browser: PresetBrowserState;
   // in the frame of the clip, under it (a desktop): no frame of its own
   inside?: boolean;
+  // the name of the preset after the title (none: the card of the preset tells it)
+  of?: string;
 }
 
 // MACROS of the card of the selected preset: the knobs of its macros with routes, the very macros of the synth (a turn
 // moves the sound, a line of the clip that plays one gives it to the hand until Stop), each with its plate and its name;
 // those without routes dimmed. RESET: the levels of the preset again, the lines given their macros back. While the
 // preset opens the synth has the one before: all of them dimmed
-export const PresetMacros = ({ browser, inside = false }: Props) => {
+export const PresetMacros = ({ browser, inside = false, of }: Props) => {
   const [{ $routes, $macros, $macroNames }, { setPresetMacros }] = useModulation();
   const [{ $takenOver }, { resumeLine }] = useTrack();
   const [{ $presetMacros }] = usePresets();
@@ -217,7 +223,6 @@ export const PresetMacros = ({ browser, inside = false }: Props) => {
   );
   const opening = browser.opening;
   const routed = opening ? MACROS.map(() => false) : routedOf(routes);
-  const none = !opening && !routed.some(Boolean);
 
   const reset = () => {
     const levels = $presetMacros.value;
@@ -234,7 +239,7 @@ export const PresetMacros = ({ browser, inside = false }: Props) => {
     <Root aria-label='Macros' className={cls({ inside })}>
       <Head>
         <Title>MACROS</Title>
-        {none && <Note>None in this preset</Note>}
+        {of && <Of>{of}</Of>}
         {!opening && edited && (
           <Reset title='Back to the levels of the preset' onClick={reset}>
             RESET

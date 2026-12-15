@@ -5,10 +5,9 @@ import hexToRgba from 'hex-to-rgba';
 import { Dropdown } from 'antd';
 import { LoadingOutlined } from '@ant-design/icons';
 import { AiOutlineClose, AiOutlineDown, AiOutlineLink, AiOutlineSave } from 'react-icons/ai';
-import { CLIP_BAR, CLIP_NAME_MAX_LENGTH, type Clip } from '@chisper/preset-schema';
+import { CLIP_NAME_MAX_LENGTH } from '@chisper/preset-schema';
 import { theme } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
-import { number } from '@chisper/math';
 import {
   Bar,
   BarTitle,
@@ -24,10 +23,8 @@ import {
   Spacer,
   TipKey,
 } from '../../../common/components';
-import { saveFile } from '../../../common/services';
-import { countBucket, featureUsed, track } from '../../../common/services/analytics';
+import { exportMidi } from '../export-midi';
 import { useTrack } from '../modules/track';
-import { midiFileName, writeMidiFile } from '../midi-file';
 import { ExportWav } from './export-wav-dialog';
 import { ROLL_SHORTCUTS } from './roll-shortcuts';
 import { SaveKind } from './use-clip-saving';
@@ -65,17 +62,6 @@ const Name = styled.input`
 // a .mid in place of the notes (the key, or a file dropped on the roll)
 export const readMidiFile = (file: File, importMidi: (bytes: ArrayBuffer) => boolean) =>
   file.arrayBuffer().then(importMidi);
-
-// the notes of the clip saved as a .mid
-const exportMidi = (clip: Clip) => {
-  saveFile(new Blob([writeMidiFile(clip)], { type: 'audio/midi' }), midiFileName(clip));
-  track('midi_export', {
-    notes: countBucket(clip.notes.length),
-    bars: number.round(clip.length / CLIP_BAR, 100),
-    bpm: Math.round(clip.bpm),
-  });
-  featureUsed('export', 'midi');
-};
 
 interface Props {
   editor: RollEditor;
