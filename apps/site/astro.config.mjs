@@ -1,6 +1,7 @@
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
 import { defineConfig, fontProviders } from 'astro/config';
+import { devFiles } from './dev-files.mjs';
 import { SITE } from './src/i18n/locales.ts';
 import { alternatesOf } from './src/manual/pages.ts';
 
@@ -31,6 +32,8 @@ export default defineConfig({
       fallbacks: ['sans-serif'],
     },
   ],
+  // the dev server as the site on Netlify (/files/*), the pages of the packs with the previews of the last dry run
+  vite: { plugins: [devFiles()] },
   integrations: [
     // the texts of the manual (src/content/manual) with its components
     mdx(),

@@ -111,6 +111,7 @@ describe('packFileSchema', () => {
     genre: 'fx',
     subgenre: 'game',
     description: { en: 'Coins.', es: 'Monedas.', de: 'Münzen.' },
+    title: { en: 'Free Retro Game Sounds', es: 'Sonidos retro gratis', de: 'Kostenlose Retro-Sounds' },
     cover: { image: 'retro-game-sounds.webp' },
     presets: [
       { id: ID, name: 'Coin', section: 'Coins', duration: 0.5 },
@@ -169,9 +170,44 @@ describe('packFileSchema', () => {
     ],
     ['a clip that is no id', { presets: [{ id: ID, name: 'Coin', clip: 'c1', duration: 1 }] }],
     ['no presets', { presets: [] }],
+    ['no title of its page', { title: undefined }],
+    ['no title of its page in a language', { title: { en: 'Retro Game Sounds', es: 'Sonidos retro' } }],
+    ['a title of its page too long', { title: { en: 'A'.repeat(81), es: 'B', de: 'C' } }],
     ['an unknown role', { presets: [{ id: ID, name: 'Coin', duration: 1, role: 'drums' }] }],
   ])('refuses %s', (_, change) => {
     expect(packFileSchema.safeParse({ ...sfx, ...change }).success).toBe(false);
+  });
+
+  it('takes where a sound effect is in its clip and its fade', () => {
+    const presets = [
+      { id: ID, name: 'Engine', title: 'Engine Stop', duration: 5.8, from: 6.4, fade: 1.2, fadeIn: 0.02 },
+      { id: OTHER, name: 'Hum', duration: 20, loop: true, from: 3, fade: 2 },
+    ];
+    expect(
+      packFileSchema.parse({ ...sfx, presets }).presets.map(({ from, fade, fadeIn }) => [from, fade, fadeIn])
+    ).toEqual([
+      [6.4, 1.2, 0.02],
+      [3, 2, undefined],
+    ]);
+  });
+
+  it.each([
+    ['a loop of a pack of loops from a second', { from: 2 }],
+    ['a loop of a pack of loops faded', { fade: 0.1 }],
+    ['a loop of a pack of loops faded in', { fadeIn: 0.1 }],
+  ])('refuses %s: a loop plays its clip whole', (_, change) => {
+    const presets = [{ id: ID, name: 'Chords', role: 'chords', ...change }];
+    expect(packFileSchema.safeParse({ ...loops, presets }).success).toBe(false);
+  });
+
+  it.each([
+    ['a fade over half its sound', { fade: 0.3 }],
+    ['a place before its clip', { from: -1 }],
+    ['no fade', { fade: 0 }],
+    ['a loop faded in', { loop: true, fadeIn: 0.1 }],
+  ])('refuses %s', (_, change) => {
+    const presets = [{ id: ID, name: 'Coin', duration: 0.5, ...change }];
+    expect(packFileSchema.safeParse({ ...sfx, presets }).success).toBe(false);
   });
 
   it('takes a picture for the cover of loops, and refuses a loop mark on a loop', () => {

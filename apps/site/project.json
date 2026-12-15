@@ -10,7 +10,7 @@
       "options": { "command": "astro build", "cwd": "apps/site" },
       "inputs": ["production"],
       "outputs": ["{workspaceRoot}/dist/apps/site"],
-      "cache": true
+      "cache": false
     },
     "dev": {
       "executor": "nx:run-commands",

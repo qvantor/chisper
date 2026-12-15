@@ -3,7 +3,20 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { loadSchema, packColumns, plan, readPacks } from './pack.mjs';
+import {
+  applyEnv,
+  applyPacks,
+  cacheTags,
+  isLocalDatabase,
+  listingOf,
+  loadSchema,
+  packColumns,
+  plan,
+  readPacks,
+  soundOf,
+  write,
+} from './pack.mjs';
+import { CACHE_DIR } from './previews.mjs';
 
 const schema = await loadSchema('pack-test');
 
@@ -24,6 +37,7 @@ const sfx = (presets, rest = {}) => ({
   genre: 'fx',
   subgenre: 'game',
   description: { en: 'Coins.', es: 'Monedas.', de: 'Münzen.' },
+  title: { en: 'Free Retro Sounds', es: 'Sonidos retro gratis', de: 'Kostenlose Retro-Sounds' },
   cover: { image: 'retro.webp' },
   presets,
   ...rest,
@@ -63,7 +77,7 @@ test('the files of the folder, each checked: one of another slug or of no schema
   }
 });
 
-const assignment = (id, clip, position, rest = {}) => ({
+const assignment = (id, clip, position, name, rest = {}) => ({
   id,
   slug: 'retro',
   clip,
@@ -73,6 +87,8 @@ const assignment = (id, clip, position, rest = {}) => ({
   section: null,
   loop: false,
   duration: 1,
+  name,
+  kind: 'sfx',
   ...rest,
 });
 
@@ -87,8 +103,8 @@ test('a new pack: its presets in its order, each with its clip, section, loop an
   assert.equal(result.blocked, false);
   assert.deepEqual(result.lines, ['make retro: 2 sounds of 2 presets, 1 loops']);
   assert.deepEqual(result.assignments, [
-    assignment(A, CLIP_A, 0, { section: 'Coins', duration: 0.5 }),
-    assignment(B, CLIP_B, 1, { section: 'Hums', loop: true, duration: 20 }),
+    assignment(A, CLIP_A, 0, 'Coin', { section: 'Coins', duration: 0.5 }),
+    assignment(B, CLIP_B, 1, 'Hum', { section: 'Hums', loop: true, duration: 20 }),
   ]);
   assert.deepEqual(result.leaving, []);
 });
@@ -105,9 +121,9 @@ test('a preset of several sounds: a row each, with the clip the file names or it
   assert.equal(result.blocked, false);
   assert.deepEqual(result.lines, ['make retro: 3 sounds of 2 presets']);
   assert.deepEqual(result.assignments, [
-    assignment(A, OTHER_CLIP, 0, { title: 'Engine Start', duration: 6.5 }),
-    assignment(B, CLIP_B, 1, { duration: 20 }),
-    assignment(A, CLIP_A, 2, { title: 'Engine Stop', duration: 5.8 }),
+    assignment(A, OTHER_CLIP, 0, 'Engine Start', { title: 'Engine Start', duration: 6.5 }),
+    assignment(B, CLIP_B, 1, 'Hum', { duration: 20 }),
+    assignment(A, CLIP_A, 2, 'Engine Stop', { title: 'Engine Stop', duration: 5.8 }),
   ]);
 });
 
@@ -204,7 +220,7 @@ test('stops at a file of errors', () => {
   assert.deepEqual(result.lines, ['  bad: subgenre: Unknown subgenre']);
 });
 
-test('the columns of a pack: its translations, its cover in the folder of the covers of the bucket', () => {
+test('the columns of a pack: its translations, the titles of its pages, its cover in the folder of the covers of the bucket', () => {
   const columns = packColumns(schema.packFileSchema.parse(sfx([{ id: A, name: 'Coin', duration: 1 }])));
   assert.deepEqual(columns, {
     slug: 'retro',
@@ -215,6 +231,9 @@ test('the columns of a pack: its translations, its cover in the folder of the co
     description: 'Coins.',
     description_es: 'Monedas.',
     description_de: 'Münzen.',
+    title: 'Free Retro Sounds',
+    title_es: 'Sonidos retro gratis',
+    title_de: 'Kostenlose Retro-Sounds',
     cover_color: null,
     cover_lines: null,
     cover_image: 'retro.webp',
@@ -231,4 +250,223 @@ test('the columns of a pack: its translations, its cover in the folder of the co
     [packColumns(loops).cover_color, packColumns(loops).cover_lines, packColumns(loops).cover_image],
     ['#123456', ['DEEP', 'HOUSE'], null]
   );
+});
+
+test('carries how a sound effect is cut out of its clip to its preview', () => {
+  const pack = parsed(
+    sfx([
+      { id: A, name: 'Engine', title: 'Engine Stop', duration: 5.8, from: 6.7, fadeIn: 0.02 },
+      { id: B, name: 'Hum', loop: true, duration: 20, from: 3, fade: 2 },
+    ])
+  );
+  const seconds = { [CLIP_A]: 14, [CLIP_B]: 29 };
+  const result = plan([pack], [row(A, 'Engine'), row(B, 'Hum')], { seconds });
+  assert.equal(result.blocked, false);
+  assert.deepEqual(result.assignments, [
+    assignment(A, CLIP_A, 0, 'Engine Stop', { title: 'Engine Stop', duration: 5.8, from: 6.7, fadeIn: 0.02 }),
+    assignment(B, CLIP_B, 1, 'Hum', { loop: true, duration: 20, from: 3, fade: 2 }),
+  ]);
+});
+
+test('stops at a sound cut out of its clip past its end', () => {
+  const pack = parsed(sfx([{ id: A, name: 'Engine', duration: 5.8, from: 9 }]));
+  const result = plan([pack], [row(A, 'Engine')], { seconds: { [CLIP_A]: 14 } });
+  assert.equal(result.blocked, true);
+  assert.deepEqual(result.lines.slice(1), [
+    `  retro #1 Engine: its clip ${CLIP_A} plays 14 s, its sound 9 s + 5.8 s`,
+  ]);
+});
+
+// --- --apply ---
+
+const IDS = new Map([['retro', 'p1']]);
+const applied = (steps = {}) => {
+  const calls = [];
+  const step =
+    (name, answer) =>
+    async (...args) => {
+      calls.push([name, ...args]);
+      if (steps[name]) return steps[name](...args);
+      return answer;
+    };
+  return {
+    calls,
+    steps: {
+      upload: step('upload'),
+      write: step('write', IDS),
+      purge: step('purge'),
+      build: step('build'),
+    },
+  };
+};
+const result = {
+  assignments: [
+    { id: A, slug: 'retro', clip: CLIP_A },
+    { id: A, slug: 'retro', clip: OTHER_CLIP },
+    { id: B, slug: 'retro', clip: CLIP_B },
+  ],
+  leaving: [{ id: C, slug: 'retro' }],
+};
+const previews = new Map([[soundOf(result.assignments[0]), { key: 'a.mp3' }]]);
+
+test('a dry run puts no mp3, writes nothing, purges nothing, builds nothing', async () => {
+  const { calls, steps } = applied();
+  assert.equal(await applyPacks({ apply: false, result, previews, local: false }, steps), null);
+  assert.deepEqual(calls, []);
+});
+
+test('--apply puts the mp3s, then writes the database, then purges the CDN, then builds the site', async () => {
+  const { calls, steps } = applied();
+  const { ids, tags } = await applyPacks({ apply: true, result, previews, local: false }, steps);
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ['upload', 'write', 'purge', 'build']
+  );
+  assert.deepEqual(calls[0][1], [{ key: 'a.mp3' }]);
+  assert.deepEqual(calls[1].slice(1), [result, previews]);
+  assert.deepEqual(calls[2][1], tags);
+  assert.deepEqual(calls[3][1], 'packs: retro');
+  assert.equal(ids, IDS);
+});
+
+test('--apply stops at a step that fails: no build after a write or a purge that failed', async () => {
+  for (const failing of ['upload', 'write', 'purge']) {
+    const { calls, steps } = applied({
+      [failing]: () => {
+        throw new Error(failing);
+      },
+    });
+    await assert.rejects(
+      applyPacks({ apply: true, result, previews, local: false }, steps),
+      new RegExp(failing)
+    );
+    const names = calls.map(([name]) => name);
+    assert.equal(names.at(-1), failing);
+    assert.ok(!names.includes('build'));
+  }
+});
+
+test('--apply on a database of this machine puts and writes, purges nothing, builds nothing', async () => {
+  const { calls, steps } = applied();
+  assert.deepEqual(await applyPacks({ apply: true, result, previews, local: true }, steps), {
+    ids: IDS,
+    tags: [],
+  });
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ['upload', 'write']
+  );
+  assert.equal(isLocalDatabase('postgres://postgres:secret@localhost:5432/waveform'), true);
+  assert.equal(isLocalDatabase('postgres://u:p@127.0.0.1/w'), true);
+  assert.equal(isLocalDatabase('postgres://u:p@db.example.supabase.co:5432/postgres'), false);
+  assert.deepEqual(applyEnv(true), [
+    'R2_ACCOUNT_ID',
+    'R2_PREVIEWS_BUCKET',
+    'R2_ACCESS_KEY_ID',
+    'R2_SECRET_ACCESS_KEY',
+  ]);
+  assert.deepEqual(applyEnv(false).slice(-2), ['NETLIFY_SITE_ID', 'NETLIFY_BUILD_HOOK']);
+});
+
+test('purges the list of the packs, each pack written, each preset of them and each that left', () => {
+  assert.deepEqual(
+    cacheTags(
+      result,
+      new Map([
+        ['retro', 'p1'],
+        ['other', 'p2'],
+      ])
+    ),
+    ['packs', 'pack-p1', 'pack-p2', `preset-${A}`, `preset-${B}`, `preset-${C}`]
+  );
+});
+
+// a transaction of postgres.js that records what it is given: a query (its text, its values) or the columns of a
+// helper (an object)
+const recordingSql = () => {
+  const queries = [];
+  const transaction = (first, ...values) => {
+    if (!Array.isArray(first) || !('raw' in first)) return { helper: first };
+    const text = first.join('?');
+    queries.push({ text, values });
+    if (/RETURNING id/.test(text)) return Promise.resolve([{ id: `id-of-${values[0].helper.slug}` }]);
+    return Promise.resolve([]);
+  };
+  return { queries, sql: { begin: (run) => run(transaction) } };
+};
+
+test('writes the preview of each row with it, a row of none keeps its own', async () => {
+  const pack = parsed(
+    sfx([
+      { id: A, name: 'Coin', duration: 0.5 },
+      { id: B, name: 'Hum', duration: 1 },
+    ])
+  );
+  const rows = plan([pack], [row(A, 'Coin'), row(B, 'Hum')]);
+  const { queries, sql } = recordingSql();
+  const preview = { key: `${A}-0123456789abcdef.mp3`, duration: 0.5, peaks: [0.5, 1, 0.25] };
+  const ids = await write(sql, rows, new Map([[soundOf(rows.assignments[0]), preview]]));
+  assert.deepEqual([...ids], [['retro', 'id-of-retro']]);
+  const items = queries.filter(({ text }) => text.includes('INSERT INTO pack_items'));
+  assert.deepEqual(
+    items.map(({ values }) => values[0].helper),
+    [
+      {
+        pack_id: 'id-of-retro',
+        preset_id: A,
+        clip_id: CLIP_A,
+        position: 0,
+        title: null,
+        role: null,
+        section: null,
+        loop: false,
+        duration: 0.5,
+        preview_key: preview.key,
+        preview_duration: 0.5,
+        preview_peaks: [0.5, 1, 0.25],
+      },
+      {
+        pack_id: 'id-of-retro',
+        preset_id: B,
+        clip_id: CLIP_B,
+        position: 1,
+        title: null,
+        role: null,
+        section: null,
+        loop: false,
+        duration: 1,
+      },
+    ]
+  );
+  // (a row written again: its columns, its preview with them where it has one)
+  assert.deepEqual(Object.keys(items[0].values[1].helper), Object.keys(items[0].values[0].helper).slice(3));
+  assert.ok(!Object.keys(items[1].values[1].helper).includes('preview_key'));
+});
+
+test('lists the previews of a run row by row, their files in the cache', () => {
+  const rows = [assignment(A, CLIP_A, 0, 'Coin'), assignment(B, CLIP_B, 1, 'Hum')];
+  const preview = {
+    key: `${A}-0123456789abcdef.mp3`,
+    file: path.join(CACHE_DIR, 'abc.mp3'),
+    duration: 0.5,
+    peaks: [1],
+    lufs: -16,
+    truePeak: -2,
+    gain: 3,
+  };
+  assert.deepEqual(listingOf(rows, new Map([[soundOf(rows[0]), preview]])), [
+    {
+      slug: 'retro',
+      position: 0,
+      name: 'Coin',
+      id: A,
+      clip: CLIP_A,
+      key: preview.key,
+      file: 'abc.mp3',
+      duration: 0.5,
+      peaks: [1],
+      lufs: -16,
+      truePeak: -2,
+    },
+  ]);
 });

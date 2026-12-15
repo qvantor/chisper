@@ -94,6 +94,7 @@ const sfx = (id: string, name: string, patch: Partial<PackPreset>): PackPreset =
 
 const RETRO: Pack = {
   ...PACKS[0],
+  descriptions: { es: '', de: '' },
   presets: [
     {
       id: 'r1',
@@ -136,6 +137,7 @@ const RETRO: Pack = {
 
 const DEEP: Pack = {
   ...PACKS[2],
+  descriptions: { es: '', de: '' },
   presets: [
     {
       id: 'd1',
@@ -167,6 +169,7 @@ const DEEP: Pack = {
 // a preset of three sounds: an engine's start, loop and stop, each a clip of its own
 const SHIPS: Pack = {
   ...PACKS[1],
+  descriptions: { es: '', de: '' },
   presets: [
     sfx('s1', 'Spaceship Engine', { title: 'Engine Start', clip: clipOf('start', 1, 60) }),
     sfx('s1', 'Spaceship Engine', { title: 'Engine Loop', clip: clipOf('loop', 2, 60), loop: true }),

@@ -218,6 +218,8 @@ export const PACK_NAME_MAX_LENGTH = 80;
 export const PACK_DESCRIPTION_MAX_LENGTH = 600;
 export const PACK_SECTION_MAX_LENGTH = 60;
 export const PACK_TITLE_MAX_LENGTH = 80;
+// the title of the page of a pack in a language of the site (its h1 and its <title>)
+export const PACK_PAGE_TITLE_MAX_LENGTH = 80;
 export const PACK_PRESETS_MAX = 200;
 
 // the cover of a pack: of loops a picture or drawn from its color and its text in two lines, of sfx a picture (its
@@ -291,8 +293,11 @@ export interface PackPreset {
 // the name a row shows: of its sound, else of its preset
 export const packRowName = ({ title, name }: Pick<PackPreset, 'title' | 'name'>) => title ?? name;
 
-// a pack with its presets (GET /api/packs/:slug)
+// a pack with its presets (GET /api/packs/:slug); its description in the other languages of the site (the synth shows
+// the English one) and the title of its page in each (none: a pack written before them, its page has its name)
 export interface Pack extends Omit<PackListItem, 'names' | 'count' | 'presetCount'> {
+  descriptions: { es: string; de: string };
+  titles?: { en: string; es: string; de: string };
   presets: PackPreset[];
 }
 
@@ -323,9 +328,17 @@ const packPresetFileSchema = z.object({
   loop: z.boolean().optional(),
   // seconds
   duration: z.number().positive().max(600).optional(),
+  // where in its clip a sound effect is (s; its preview, scripts/packs/previews.mjs): a sound cut out of a longer take
+  // (the stop of an engine, a round of a hum) starts there (none: where its clip first sounds), its last `fade`
+  // seconds faded out (a loop: its first crossfaded with what comes after its round), its first `fadeIn` faded in (a
+  // cut that starts while it sounds)
+  from: z.number().min(0).max(600).optional(),
+  fade: z.number().positive().max(10).optional(),
+  fadeIn: z.number().positive().max(10).optional(),
 });
 
 const description = z.string().trim().min(1).max(PACK_DESCRIPTION_MAX_LENGTH);
+const pageTitle = z.string().trim().min(1).max(PACK_PAGE_TITLE_MAX_LENGTH);
 
 export const packFileSchema = z
   .object({
@@ -335,6 +348,8 @@ export const packFileSchema = z
     genre: z.enum(GENRE_SLUGS),
     subgenre: z.string(),
     description: z.object({ en: description, es: description, de: description }),
+    // the title of its page on the site in each language (its h1 and its <title>; the name stays English everywhere)
+    title: z.object({ en: pageTitle, es: pageTitle, de: pageTitle }),
     cover: z.union([
       z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i), lines: z.tuple([z.string(), z.string()]) }),
       z.object({ image: z.string().regex(/^[a-z0-9-]+\.(?:webp|png|jpg)$/) }),
@@ -365,5 +380,11 @@ export const packFileSchema = z
       if (pack.kind === 'sfx' && preset.role !== undefined)
         issue('A sound effect has no role', ['presets', i, 'role']);
       if (pack.kind === 'loops' && preset.loop) issue('Every preset of loops loops', ['presets', i, 'loop']);
+      const cut = (['from', 'fade', 'fadeIn'] as const).find((key) => preset[key] !== undefined);
+      if (pack.kind === 'loops' && cut) issue('A loop plays its clip whole', ['presets', i, cut]);
+      if (preset.loop && preset.fadeIn !== undefined)
+        issue('A loop fades in nowhere', ['presets', i, 'fadeIn']);
+      if (preset.fade !== undefined && preset.duration !== undefined && preset.fade * 2 > preset.duration)
+        issue('A fade of half its sound at most', ['presets', i, 'fade']);
     });
   });

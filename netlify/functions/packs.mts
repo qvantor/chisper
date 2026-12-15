@@ -11,7 +11,7 @@ import type {
   PackPreset,
   PackRole,
 } from '../../libs/preset-schema/src';
-import { cachedHeaders, packTag, PRESET_CDN_CACHE, SUMMARY_CACHE } from '../utils/cdn-cache';
+import { cachedHeaders, PACKS_TAG, packTag, PRESET_CDN_CACHE, SUMMARY_CACHE } from '../utils/cdn-cache';
 import { db } from '../utils/db';
 import { errorResponse, HttpError, json } from '../utils/http';
 import { clipOfRow } from '../utils/queries';
@@ -27,6 +27,12 @@ interface PackRow {
   genre: Genre;
   subgenre: string;
   description: string;
+  descriptionEs: string;
+  descriptionDe: string;
+  // the titles of its pages (null: a pack written before them)
+  title: string | null;
+  titleEs: string | null;
+  titleDe: string | null;
   coverColor: string | null;
   coverLines: string[] | null;
   coverImage: string | null;
@@ -36,6 +42,8 @@ interface PackRow {
 
 const packColumns = (sql: postgres.Sql) => sql`
   pk.id, pk.slug, pk.name, pk.kind, pk.genre, pk.subgenre, pk.description,
+  pk.description_es AS "descriptionEs", pk.description_de AS "descriptionDe",
+  pk.title, pk.title_es AS "titleEs", pk.title_de AS "titleDe",
   pk.cover_color AS "coverColor", pk.cover_lines AS "coverLines", pk.cover_image AS "coverImage", pk.featured,
   pk.created_at AS "createdAt"`;
 
@@ -43,6 +51,12 @@ const coverOf = ({ coverColor, coverLines, coverImage }: PackRow): PackCover =>
   coverImage !== null
     ? { image: coverImage }
     : { color: coverColor ?? '#000000', lines: [coverLines?.[0] ?? '', coverLines?.[1] ?? ''] };
+
+// the titles of the pages of a pack, all three or none (a pack written before them: its pages have its name)
+const titlesOf = ({ title, titleEs, titleDe }: PackRow) =>
+  title !== null && titleEs !== null && titleDe !== null
+    ? { titles: { en: title, es: titleEs, de: titleDe } }
+    : {};
 
 const packOf = (row: PackRow) => ({
   slug: row.slug,
@@ -101,8 +115,9 @@ const listPacks = async () => {
     roles: rolesOf(row.roles),
     names: row.names,
   }));
-  // (kept 5 minutes by the CDN, as the popular presets: its order is their scores)
-  return json(packs, 200, SUMMARY_CACHE);
+  // (kept 5 minutes by the CDN, as the popular presets: its order is their scores; under its tag: the script of the
+  // packs purges it before the build of the site reads it)
+  return json(packs, 200, { ...SUMMARY_CACHE, 'Netlify-Cache-Tag': PACKS_TAG });
 };
 
 // a row of a pack: its preset (of its data the routes and the macros alone: what the answer tells of them) and its clip
@@ -160,6 +175,9 @@ const getPack = async (slug: string) => {
   const presets = rows.map((row) => presetOf(pack.kind, row));
   const response: Pack = {
     ...packOf(pack),
+    // (the pages of the packs of the site in its other languages)
+    descriptions: { es: pack.descriptionEs, de: pack.descriptionDe },
+    ...titlesOf(pack),
     bpm: bpmOf(
       pack.kind,
       presets.map(({ clip }) => clip.clip.bpm)

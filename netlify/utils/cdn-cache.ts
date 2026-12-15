@@ -10,7 +10,7 @@ export const LIST_CDN_CACHE = 'public, durable, s-maxage=86400, stale-while-reva
 export const PRESET_CDN_CACHE = 'public, durable, s-maxage=86400, stale-while-revalidate=60';
 export const BROWSER_REVALIDATE = 'public, max-age=0, must-revalidate';
 // the popular presets, the counts of the categories, the packs: kept 5 minutes by the CDN (their order and counts
-// follow the scores and the saves; no purge)
+// follow the scores and the saves; no write purges them, the script of the packs purges their list: PACKS_TAG)
 export const SUMMARY_CACHE = { 'Cache-Control': 'public, s-maxage=300' };
 
 // a cached answer that may change before its day is over carries the tags of what it is made of; the write that
@@ -18,6 +18,8 @@ export const SUMMARY_CACHE = { 'Cache-Control': 'public, s-maxage=300' };
 export const presetTag = (id: string) => `preset-${id}`;
 export const clipTag = (id: string) => `clip-${id}`;
 export const packTag = (id: string) => `pack-${id}`;
+// the list of the packs (its 5 minutes: scripts/packs/pack.mjs purges it before the build of the site reads it)
+export const PACKS_TAG = 'packs';
 
 export const cachedHeaders = (cdnCache: string, tags: string[] = []) => ({
   'Cache-Control': BROWSER_REVALIDATE,

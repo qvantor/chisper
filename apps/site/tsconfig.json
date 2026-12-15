@@ -3,7 +3,9 @@
   "compilerOptions": {
     "noImplicitOverride": true,
     "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    // the schema of the presets (the packs, their genres, their covers drawn) as the workspace names it
+    "paths": { "@chisper/preset-schema": ["../../libs/preset-schema/src/index.ts"] }
   },
   "include": [".astro/types.d.ts", "src/**/*"],
   "exclude": ["src/**/*.spec.ts"]

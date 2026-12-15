@@ -47,6 +47,11 @@
   to = "https://packs.chisper.qvantor.org/:splat"
   status = 200
 
+[[redirects]]
+  from = "/files/previews/*"
+  to = "https://previews.chisper.qvantor.org/:splat"
+  status = 200
+
 # the analytics and the error reports of the synth (PostHog Cloud EU) through the site: a blocker sees no domain of
 # theirs. The path is ANALYTICS_PATH of apps/chisper/src/app/common/services/analytics.ts (no word a filter list
 # blocks); the assets first, as PostHog's guide for Netlify has them. Only on a domain of the site: *.netlify.app
