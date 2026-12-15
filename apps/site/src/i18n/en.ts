@@ -292,6 +292,55 @@ export const en = {
       no: 'No',
     },
   },
+  // the pages of the packs (components/packs/): the list of the packs and a page of each; the names of the packs, of
+  // their sounds, genres, subgenres and roles stay English, as the synth shows them
+  packs: {
+    name: 'Packs',
+    meta: {
+      title: 'Free Sound Effects & Loops: Royalty Free SFX Packs | Chisper',
+      description:
+        'Free sound effects for games and videos, and house loops: alarms, whooshes, notifications, glitches, cartoon, UI, sci fi and 8 bit SFX, royalty free.',
+    },
+    h1: 'Free sound effects and loops',
+    lead: 'Royalty free sound effects for games, videos and apps, and loops for your tracks: alarm and alert sounds, whooshes and transitions, notification sounds, glitch, cartoon, UI, magic, laser and 8 bit game sounds, cinematic booms and a house sample pack. Every sound is a preset of Chisper, a free synth in your browser: hear it here, open it, change it and download it as WAV or MIDI for any DAW, from FL Studio to Ableton Live and Logic Pro, without an account.',
+    nav: 'Packs by genre',
+    // the <title> of the page of a pack ({title}: the title of its page in the language, else its name)
+    title: '{title} | Chisper',
+    open: 'Open the pack in Chisper',
+    openSound: 'Open {name} in Chisper',
+    sounds: ['{count} sound', '{count} sounds'],
+    loops: ['{count} loop', '{count} loops'],
+    // of a loop: 4 bars · 124 BPM
+    bars: ['bar', 'bars'],
+    // the mark of a sound effect that loops
+    loop: 'Loop',
+    loopTitle: 'A seamless loop',
+    coverAlt: 'The cover of {name}',
+    // the heading of the sound effects in the list of the packs, of the loops of a genre ({genre}: its label)
+    fxHeading: 'Sound effects (SFX)',
+    loopsHeading: '{genre} loops and sample packs',
+    // the license under the description of a pack: of sound effects, of loops
+    licenseSfx:
+      'Free and royalty free (CC0): use them in games, videos and apps, commercial ones included, no credit needed.',
+    licenseLoops:
+      'Free and royalty free: use them in your tracks, commercial releases included, no credit needed.',
+    list: 'Listen to every sound',
+    more: 'More free sound effects and loops',
+    howTo:
+      'Every sound is a preset of the synth with its clip: open it and Chisper plays the clip. Change the sound with its knobs, then, on a computer, download it with .wav and .mid on the card of the preset: the sound and its notes, ready for any DAW or game engine.',
+    // the player at the bottom of the page of a pack: the sound heard, its place in the pack, the keys
+    player: 'Player of the pack',
+    play: 'Play',
+    previous: 'Previous sound',
+    next: 'Next sound',
+    position: 'Position in the sound',
+    mute: 'Mute',
+    volume: 'Volume',
+    place: '{number} of {count}',
+    // the preset of a sound of a name of its own
+    preset: 'Preset {name}',
+    macros: 'Macros',
+  },
   footer: {
     source: 'Source on GitHub',
     follow: 'Follow',

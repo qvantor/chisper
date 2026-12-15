@@ -1,0 +1,103 @@
+---
+import '../../styles/global.css';
+import { Font } from 'astro:assets';
+import Footer from '../Footer.astro';
+import Head from '../Head.astro';
+import Header from '../Header.astro';
+import type { Messages } from '../../i18n';
+import type { Lang } from '../../i18n/locales';
+import type { Crumb } from '../../seo/manual-json-ld';
+
+interface Props {
+  lang: Lang;
+  m: Messages;
+  title: string;
+  description: string;
+  paths: Record<Lang, string>;
+  structured: object;
+  crumbs: Crumb[];
+  image?: { url: string; width: number; height: number };
+  imageAlt?: string;
+}
+
+// a page of the packs: its head, the header, where it is (breadcrumbs), its content, the footer; the players of its
+// sounds (player.ts) and the dock of the page of a pack (dock.ts)
+const { lang, m, title, description, paths, structured, crumbs, image, imageAlt } = Astro.props;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <Head
+      lang={lang}
+      title={title}
+      description={description}
+      paths={paths}
+      ogType='website'
+      ogImageAlt={imageAlt ?? m.meta.ogImageAlt}
+      structured={structured}
+      image={image}
+    />
+    <Font cssVariable='--font-inter-tight' preload />
+  </head>
+  <body>
+    <Header lang={lang} m={m} />
+    <main class='column packs'>
+      <nav class='crumbs' aria-label={m.manual.breadcrumbs}>
+        <ol>
+          {crumbs.map((crumb, index) =>
+            index < crumbs.length - 1 ? (
+              <li>
+                <a href={crumb.path}>{crumb.name}</a>
+              </li>
+            ) : (
+              <li aria-current='page'>{crumb.name}</li>
+            )
+          )}
+        </ol>
+      </nav>
+      <slot />
+    </main>
+    <Footer lang={lang} m={m} paths={paths} />
+    <script>
+      import { initDock } from '../../scripts/dock';
+      import { initPlayers } from '../../scripts/player';
+
+      const players = initPlayers();
+      const dock = document.querySelector<HTMLElement>('[data-dock]');
+      if (dock) initDock(dock, players);
+    </script>
+  </body>
+</html>
+
+<style>
+  .packs {
+    padding-top: 24px;
+    padding-bottom: 72px;
+  }
+
+  .crumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 24px;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+
+  .crumbs li + li::before {
+    content: '›';
+    margin-right: 6px;
+  }
+
+  .crumbs a {
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .crumbs a:hover {
+    color: var(--text);
+  }
+</style>

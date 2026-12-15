@@ -11,6 +11,9 @@ import {
   isSitePage,
   langOf,
   neighbours,
+  packPath,
+  packPaths,
+  packsPaths,
   pagePath,
   pagePaths,
   sectionOf,
@@ -95,5 +98,36 @@ describe('the pages of the manual and of Learn', () => {
     expect(langOf('/es/aprende/que-es-la-sintesis-wavetable/')).toBe('es');
     expect(langOf('/de/lernen/was-ist-wavetable-synthese/')).toBe('de');
     expect(langOf('/design/')).toBe('en');
+  });
+});
+
+describe('the pages of the packs', () => {
+  it('are under the folder of the packs of each language, a pack at its slug', () => {
+    expect(packsPaths()).toEqual({ en: '/packs/', es: '/es/packs/', de: '/de/packs/' });
+    expect(packPath('retro', 'de')).toBe('/de/packs/retro/');
+    expect(packPaths('retro')).toEqual({
+      en: '/packs/retro/',
+      es: '/es/packs/retro/',
+      de: '/de/packs/retro/',
+    });
+    expect(langOf('/es/packs/retro/')).toBe('es');
+    expect(langOf('/packs/')).toBe('en');
+  });
+
+  it('are grouped with their translations by their paths (the packs are those of the build)', () => {
+    expect(alternatesOf('https://chisper.qvantor.org/es/packs/')).toEqual({
+      en: 'https://chisper.qvantor.org/packs/',
+      es: 'https://chisper.qvantor.org/es/packs/',
+      de: 'https://chisper.qvantor.org/de/packs/',
+    });
+    expect(alternatesOf('https://chisper.qvantor.org/de/packs/8-bit-retro-game-sounds/')).toEqual({
+      en: 'https://chisper.qvantor.org/packs/8-bit-retro-game-sounds/',
+      es: 'https://chisper.qvantor.org/es/packs/8-bit-retro-game-sounds/',
+      de: 'https://chisper.qvantor.org/de/packs/8-bit-retro-game-sounds/',
+    });
+    // deeper, another site, no slug: none
+    expect(alternatesOf('https://chisper.qvantor.org/packs/retro/more/')).toBeUndefined();
+    expect(alternatesOf('https://chisper.qvantor.org/packs/Retro/')).toBeUndefined();
+    expect(alternatesOf('https://example.com/packs/')).toBeUndefined();
   });
 });

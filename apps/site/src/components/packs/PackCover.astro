@@ -1,0 +1,131 @@
+---
+import { drawnCover } from '@chisper/preset-schema';
+import { counted, type Messages } from '../../i18n';
+import type { SitePack } from '../../packs/api';
+import { bpmLabel, coverSources } from '../../packs/view';
+
+interface Props {
+  pack: Pick<SitePack, 'slug' | 'name' | 'kind' | 'cover' | 'bpm'>;
+  // its sounds or its loops
+  count: number;
+  m: Messages;
+  // the text of its picture (none: decorative, its name beside it)
+  alt?: string;
+  // the cover at the top of a page loads at once
+  eager?: boolean;
+}
+
+// the cover of a pack as the synth shows it: its picture from the bucket of the covers (through the site where the
+// domain fails), drawn under it (its color, its notes, its title) where it has none or it loads from neither (the
+// picture hides). The handler is on the picture: a load that fails before any script runs is taken too
+const FAILED =
+  'if (this.dataset.fallback) { this.src = this.dataset.fallback; delete this.dataset.fallback } else this.hidden = true';
+const { pack, count, m, alt = '', eager = false } = Astro.props;
+const [source, fallback] = coverSources(pack);
+const drawn = drawnCover(pack);
+const contents = counted(pack.kind === 'sfx' ? m.packs.sounds : m.packs.loops, count);
+---
+
+<span class='cover'>
+  <span class='drawn' style={`background: ${drawn.background}`} aria-hidden='true'>
+    <span class='kicker' style={`color: ${drawn.ink}`}>
+      {contents}
+      {pack.bpm && ` · ${bpmLabel(pack.bpm)}`}
+    </span>
+    <span class='roll'>
+      {drawn.notes.map((note) => (
+        <span
+          class='bar'
+          style={`left: ${note.x}%; top: ${note.y}%; width: ${note.width}%; background: ${drawn.ink}; opacity: ${note.dim ? 0.55 : 1}`}
+        />
+      ))}
+    </span>
+    <span class='title' style={`font-size: ${drawn.size.toFixed(1)}cqw`}>
+      {drawn.lines.filter(Boolean).join('\n')}
+    </span>
+    <span class='made'>
+      Made in <span style={`color: ${drawn.ink}`}>CHISPER</span>
+    </span>
+  </span>
+  {source && (
+    <img
+      src={source}
+      data-fallback={fallback}
+      alt={alt}
+      width='600'
+      height='600'
+      loading={eager ? 'eager' : 'lazy'}
+      decoding='async'
+      onerror={FAILED}
+    />
+  )}
+</span>
+
+<style>
+  .cover {
+    position: relative;
+    display: block;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--radius-m);
+    background: var(--dark);
+  }
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  img[hidden] {
+    display: none;
+  }
+
+  /* drawn, sized by its own width */
+  .drawn {
+    position: absolute;
+    inset: 0;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 8cqw;
+    color: var(--primary);
+    text-align: left;
+  }
+
+  .kicker {
+    font-size: 5.6cqw;
+    font-weight: 700;
+    letter-spacing: 0.4cqw;
+    text-transform: uppercase;
+  }
+
+  .roll {
+    position: relative;
+    height: 30cqw;
+  }
+
+  .bar {
+    position: absolute;
+    height: 2.2cqw;
+    border-radius: 0.6cqw;
+  }
+
+  .title {
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -0.4cqw;
+    text-transform: uppercase;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .made {
+    font-size: 4.8cqw;
+    font-weight: 600;
+    color: rgb(236 240 241 / 70%);
+  }
+</style>

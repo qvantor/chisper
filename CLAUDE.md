@@ -55,7 +55,9 @@ Dev and build:
   `--sizes`, `--check-sizes`.
 - `npm run worklets` — esbuild bundles of the worklet module (`engine`, wasm inlined) and the classic workers into
   `tmp/worklets/` (served as `assets/worklets/`).
-- `npx nx dev site` (:4321), `npx nx run site:verify` (build + HTML checks).
+- `npx nx dev site` (:4321: `/files/*` as on Netlify, the pages of the packs with the previews of the last dry run of
+  `scripts/packs/pack.mjs` where the API has none yet: `dev-files.mjs`), `npx nx run site:verify` (build + HTML
+  checks).
 
 Checks:
 
@@ -108,8 +110,16 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
 - `node scripts/presets/retable.mjs --map=<file> [--apply]` — the presets of the database moved onto renamed tables
   (a map of old keys to new ones, never a file of the repository), then rehashed; a dry run unless `--apply`.
 - `node scripts/packs/pack.mjs <slug>… | --all [--apply]` — the packs of `tmp/packs/<slug>.json` (not in git, beside
-  their covers; `packFileSchema`) into the database of `DATABASE_URL`, then `netlify api purgeCache`; a dry run
-  unless `--apply`. `cover.mjs <picture> <slug>` makes a cover there; `upload.mjs` puts the covers into the bucket of
+  their covers; `packFileSchema`: a row of sound effects may cut its sound out of its clip, `from`, `fade`, `fadeIn`)
+  into the database of `DATABASE_URL`; a dry run unless `--apply`. Every row gets its preview (`previews.mjs`): the
+  core of the tree built first, the clip rendered offline as Export WAV renders it (seed 1, the limiter), one gain up
+  to −16 LUFS but never over −1 dBTP (`loudness.mjs`, BS.1770), mp3 48 kHz by ffmpeg (`FFMPEG`; to a file: the delay
+  of the encoder in its header), decoded and checked (the rate, the loudness, the peak, the seam of a loop, a tail
+  not cut); a row that fails stops the run. Kept in `tmp/packs/previews` by a hash of what made them (`listing.json`
+  names them); the key `<preset id>-<16 hex of the sha of the mp3>.mp3` is never written twice. `--apply` in this
+  order (`applyPacks`): the mp3 the bucket hasn't (`R2_PREVIEWS_BUCKET`), the database (the `preview_*` columns),
+  the tags of the CDN (`packs`, `pack-<id>`, `preset-<id>`: `NETLIFY_SITE_ID`), the build of the site
+  (`NETLIFY_BUILD_HOOK`); a database of this machine neither of the last two. `cover.mjs <picture> <slug>` makes a cover there; `upload.mjs` puts the covers into the bucket of
   `R2_PACKS_BUCKET`: dry run unless `--apply`, only when the user asks.
 
 Env vars: `.env.example` (R2 buckets of tables and noises, `DATABASE_URL`, Turnstile, score thresholds, the
@@ -994,6 +1004,19 @@ it says live (title, description, structured data, the text and links of its `<m
 navigation) keeps the `<lastmod>` of the live sitemap, a new or changed one takes the time of the build (a live
 answer it can't read fails the build). Demo clips in `src/data/demos.ts` (mp3 not in git), images and video from
 production by `scripts/site/*.mjs`. The only JS: players, the video, the canvas art (`src/art/`, pure math).
+
+The packs (`src/packs/`, `components/packs/`): their list (`/packs/`, `/es/packs/`, `/de/packs/`, by genre) and a page
+of each at its slug, of the API of production as the site builds (`PACKS_API` another site; an answer it can't read
+fails the build: the build of the site is never cached, `cache: false` of `project.json`); the scripts of the packs
+build it by its hook once they have written them, no commit. A sound plays its preview (`<audio preload="none">`, the
+bucket of the previews and `/files/previews/*` of the site; its wave on a canvas of its peaks, `player.ts`); the page
+of a pack has a dock at the bottom from the first sound played (`PackDock.astro`, `dock.ts`: ‹ › and ↑ ↓ the sound
+before or after it, Space plays or pauses, the volume of every sound kept in localStorage; what it tells of a sound is
+the `<template data-info>` of its row; one that ends stops); a cover
+is the picture of the bucket of the covers, drawn as the synth draws it under it (`drawnCover` of the schema). The
+names of packs, sounds, genres, subgenres and roles stay English; a description is of the language (`descriptions`
+of the API), so is the title of the page of a pack, its h1, its `<title>`, its card and its links (`title` of its file,
+the columns of `010_pack_titles.sql`, `titles` of the API, `titleOf`; none: its name).
 
 The manual (how to use the synth) and Learn (what a synth does, for a reader who may not know Chisper: no internals,
 no test numbers): pages and their path per language in `src/manual/pages.ts` (two sections; the sitemap and hreflang

@@ -3,7 +3,7 @@
 // src/content/<section>/<lang>/<id>.mdx), a path of its own in each language (written for the searches of that
 // language, as the landing), and its place in the nav of its section (also the order of prev/next). The landing and
 // the pages are the groups of versions the head and the sitemap link to each other.
-import { DEFAULT_LANG, LANGS, LOCALES, absolute, type Lang } from '../i18n/locales.ts';
+import { DEFAULT_LANG, LANGS, LOCALES, SITE, absolute, type Lang } from '../i18n/locales.ts';
 
 export const MANUAL_PAGES = ['getting-started', 'modulation', 'wavetables', 'effects', 'midi'] as const;
 export const LEARN_PAGES = ['wavetable-synthesis'] as const;
@@ -84,9 +84,32 @@ export const PAGE_GROUPS: Record<Lang, string>[] = [
   ...SECTIONS.flatMap((section) => SECTION_PAGES[section].map(pagePaths)),
 ];
 
+// the pages of the packs (src/packs/): their list and a page each, under the folder of the packs of each language
+// (the pack and das Pack of GLOSSARY.md), a pack at its slug in every language (its link into the synth too, ?pack=).
+// The packs are those of the API as the site builds: their versions are found by their paths
+export const PACKS_BASE: Record<Lang, string> = { en: '/packs/', es: '/es/packs/', de: '/de/packs/' };
+
+export const packsPaths = () => byLang((lang) => PACKS_BASE[lang]);
+export const packPath = (slug: string, lang: Lang) => `${PACKS_BASE[lang]}${slug}/`;
+export const packPaths = (slug: string) => byLang((lang) => packPath(slug, lang));
+
+// the versions of a path of the packs, if it is one
+const packGroupOf = (pathname: string) => {
+  for (const lang of LANGS) {
+    if (!pathname.startsWith(PACKS_BASE[lang])) continue;
+    const rest = pathname.slice(PACKS_BASE[lang].length);
+    if (rest === '') return packsPaths();
+    const slug = rest.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)\/$/)?.[1];
+    return slug ? packPaths(slug) : undefined;
+  }
+  return undefined;
+};
+
 // the group of an absolute URL of the site (its versions as absolute URLs), if it is a page of one
 export const alternatesOf = (url: string): Record<Lang, string> | undefined => {
-  const group = PAGE_GROUPS.find((paths) => LANGS.some((lang) => absolute(paths[lang]) === url));
+  const group =
+    PAGE_GROUPS.find((paths) => LANGS.some((lang) => absolute(paths[lang]) === url)) ??
+    (url.startsWith(`${SITE}/`) ? packGroupOf(new URL(url).pathname) : undefined);
   return group && byLang((lang) => absolute(group[lang]));
 };
 

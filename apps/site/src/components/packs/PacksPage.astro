@@ -1,0 +1,165 @@
+---
+import { getImage } from 'astro:assets';
+import PackCover from './PackCover.astro';
+import PacksFrame from './PacksFrame.astro';
+import synth from '../../assets/synth.png';
+import { MESSAGES, counted, fill } from '../../i18n';
+import { LOCALES, type Lang } from '../../i18n/locales';
+import { packPath, packsPaths } from '../../manual/pages';
+import { titleOf, type SitePack } from '../../packs/api';
+import { bpmLabel, genreGroups } from '../../packs/view';
+import { packsJsonLd } from '../../seo/packs-json-ld';
+
+interface Props {
+  lang: Lang;
+  packs: SitePack[];
+}
+
+// the list of the packs: by genre (its heading in the language of the page: the sound effects, the loops of a genre),
+// then subgenre, a card of each (its cover, its subgenre, its title in the language of the page, what it has) that
+// leads to its page
+const { lang, packs } = Astro.props;
+const m = MESSAGES[lang];
+const paths = packsPaths();
+const groups = genreGroups(packs);
+const crumbs = [
+  { name: 'Chisper', path: LOCALES[lang].path },
+  { name: m.packs.name, path: paths[lang] },
+];
+const screenshot = await getImage({ src: synth, format: 'webp', width: 1440 });
+const structured = packsJsonLd(
+  {
+    lang,
+    path: paths[lang],
+    name: m.packs.h1,
+    description: m.packs.meta.description,
+    screenshot: screenshot.src,
+    crumbs,
+  },
+  groups.flatMap(({ subgenres }) =>
+    subgenres.flatMap((subgenre) =>
+      subgenre.packs.map((pack) => ({ name: titleOf(pack, lang), path: packPath(pack.slug, lang) }))
+    )
+  )
+);
+---
+
+<PacksFrame
+  lang={lang}
+  m={m}
+  title={m.packs.meta.title}
+  description={m.packs.meta.description}
+  paths={paths}
+  structured={structured}
+  crumbs={crumbs}
+>
+  <header class='intro'>
+    <h1>{m.packs.h1}</h1>
+    <p class='lead'>{m.packs.lead}</p>
+  </header>
+  {groups.map((genre) => (
+    <section class='genre' aria-labelledby={`genre-${genre.slug}`}>
+      <h2 id={`genre-${genre.slug}`}>
+        {genre.slug === 'fx' ? m.packs.fxHeading : fill(m.packs.loopsHeading, { genre: genre.label })}
+      </h2>
+      <ul class='grid'>
+        {genre.subgenres.flatMap((subgenre) =>
+          subgenre.packs.map((pack) => (
+            <li>
+              <a class='card' href={packPath(pack.slug, lang)}>
+                <PackCover pack={pack} count={pack.presets.length} m={m} />
+                <span class='subgenre'>{subgenre.label}</span>
+                <span class='name'>{titleOf(pack, lang)}</span>
+                <span class='facts'>
+                  {counted(pack.kind === 'sfx' ? m.packs.sounds : m.packs.loops, pack.presets.length)}
+                  {pack.bpm && ` · ${bpmLabel(pack.bpm)}`}
+                </span>
+              </a>
+            </li>
+          ))
+        )}
+      </ul>
+    </section>
+  ))}
+</PacksFrame>
+
+<style>
+  .intro {
+    display: grid;
+    gap: 14px;
+    max-width: 760px;
+    margin-bottom: 40px;
+  }
+
+  h1 {
+    font-size: clamp(30px, 4.4vw, 44px);
+    line-height: 1.1;
+  }
+
+  .lead {
+    font-size: 18px;
+    color: var(--text-muted);
+  }
+
+  .genre + .genre {
+    margin-top: 48px;
+  }
+
+  h2 {
+    font-size: 26px;
+    margin-bottom: 16px;
+  }
+
+  .subgenre {
+    margin-top: 4px;
+    font: 600 11px/1.2 var(--font);
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .card {
+    display: grid;
+    gap: 6px;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .card :global(.cover) {
+    box-shadow: var(--raised);
+    transition:
+      box-shadow 200ms,
+      transform 200ms;
+  }
+
+  .card:hover :global(.cover) {
+    transform: translateY(-2px);
+    box-shadow:
+      0 0 0 1px rgb(46 204 113 / 35%),
+      0 18px 50px -16px rgb(46 204 113 / 25%);
+  }
+
+  .name {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .card:hover .name {
+    color: var(--accent);
+  }
+
+  .facts {
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+</style>

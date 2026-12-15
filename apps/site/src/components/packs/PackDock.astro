@@ -1,0 +1,422 @@
+---
+import PackCover from './PackCover.astro';
+import type { Messages } from '../../i18n';
+import type { SitePack } from '../../packs/api';
+import { packInSynth } from '../../packs/view';
+
+interface Props {
+  pack: SitePack;
+  m: Messages;
+}
+
+// the dock of the page of a pack (the script of dock.ts): at the bottom of the window from the first sound played,
+// ‹ Play › of the sounds of the pack, its cover, what the row of the sound heard tells of it (its template), its wave
+// and time, the volume and the link that opens it in the synth. Hidden until a sound plays: the page reads without it
+const { pack, m } = Astro.props;
+---
+
+<section class='dock' data-dock hidden aria-label={m.packs.player}>
+  <div class='column bar'>
+    <div class='transport'>
+      <button class='step' type='button' data-step='-1' aria-label={m.packs.previous}>
+        <svg viewBox='0 0 24 24' aria-hidden='true'>
+          <path d='M15 5.5 8.5 12l6.5 6.5' />
+        </svg>
+      </button>
+      <button class='play' type='button' data-dock-play aria-pressed='false' aria-label={m.packs.play}>
+        <svg viewBox='0 0 24 24' aria-hidden='true'>
+          <path class='icon-play' d='M8 5.5v13l10.5-6.5z' />
+          <path class='icon-pause' d='M7 5.5h3.5v13H7zM13.5 5.5H17v13h-3.5z' />
+        </svg>
+      </button>
+      <button class='step' type='button' data-step='1' aria-label={m.packs.next}>
+        <svg viewBox='0 0 24 24' aria-hidden='true'>
+          <path d='M9 5.5 15.5 12 9 18.5' />
+        </svg>
+      </button>
+    </div>
+    <span class='art'>
+      <PackCover pack={pack} count={pack.presets.length} m={m} />
+    </span>
+    <div class='info' data-dock-info aria-live='polite'></div>
+    <div
+      class='wave'
+      data-dock-wave
+      role='slider'
+      tabindex='0'
+      aria-label={m.packs.position}
+      aria-valuemin='0'
+      aria-valuemax='0'
+      aria-valuenow='0'
+    >
+      <canvas aria-hidden='true'></canvas>
+    </div>
+    <span class='time' data-dock-time>
+      0:00 / 0:00
+    </span>
+    <div class='volume'>
+      <button class='mute' type='button' data-mute aria-pressed='false' aria-label={m.packs.mute}>
+        <svg viewBox='0 0 24 24' aria-hidden='true'>
+          <path class='speaker' d='M4 9.5h3.5L12 5.5v13l-4.5-4H4z' />
+          <path class='waves' d='M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.5 7.5 0 0 1 0 10.4' />
+          <path class='cross' d='m15.5 9.5 5 5m0-5-5 5' />
+        </svg>
+      </button>
+      <input
+        class='level'
+        type='range'
+        min='0'
+        max='1'
+        step='0.01'
+        value='1'
+        data-volume
+        aria-label={m.packs.volume}
+      />
+    </div>
+    <a class='open' data-dock-open href={packInSynth(pack.slug)}>
+      <span class='words'>{m.card.open}</span>
+      <span aria-hidden='true'> →</span>
+    </a>
+  </div>
+</section>
+
+<style>
+  /* at the bottom of the window, the page under it blurred (as the header) */
+  .dock {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: rgb(14 21 27 / 86%);
+    backdrop-filter: saturate(160%) blur(14px);
+    -webkit-backdrop-filter: saturate(160%) blur(14px);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -18px 40px -24px rgb(0 0 0 / 70%);
+  }
+
+  .dock[hidden] {
+    display: none;
+  }
+
+  /* the page keeps its end over the dock, a row scrolled to clear of it */
+  :global(html.docked) {
+    scroll-padding-bottom: 96px;
+  }
+
+  :global(html.docked body) {
+    padding-bottom: 76px;
+  }
+
+  .bar {
+    display: grid;
+    grid-template-columns: auto 52px minmax(0, 1fr) minmax(0, 1fr) auto auto auto;
+    grid-template-areas: 'transport art info wave time volume open';
+    align-items: center;
+    gap: 16px;
+    min-height: 76px;
+  }
+
+  .transport {
+    grid-area: transport;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  /* no ring of the focus: ‹ › keep it after a press, and ↑ ↓ Space would light it */
+  button:focus-visible {
+    outline: none;
+  }
+
+  .step,
+  .mute {
+    width: 36px;
+    height: 36px;
+    background: transparent;
+    color: var(--text);
+    transition: background 120ms;
+  }
+
+  .step:hover:not(:disabled),
+  .mute:hover {
+    background: var(--surface-high);
+  }
+
+  .step:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .step svg,
+  .mute svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* the key of the rows (PackRow.astro), larger */
+  .play {
+    width: 44px;
+    height: 44px;
+    background: var(--key-glow);
+    color: var(--dark);
+    transition:
+      box-shadow 200ms,
+      transform 120ms;
+  }
+
+  .play:hover {
+    transform: scale(1.06);
+  }
+
+  .play[aria-pressed='true'] {
+    box-shadow:
+      0 0 0 4px rgb(46 204 113 / 22%),
+      0 0 18px 2px rgb(46 204 113 / 45%);
+  }
+
+  .play svg {
+    width: 22px;
+    height: 22px;
+    fill: currentColor;
+  }
+
+  .icon-pause,
+  .play[aria-pressed='true'] .icon-play {
+    display: none;
+  }
+
+  .play[aria-pressed='true'] .icon-pause {
+    display: inline;
+  }
+
+  .art {
+    grid-area: art;
+  }
+
+  .art :global(.cover) {
+    box-shadow: var(--raised);
+  }
+
+  /* what the row of the sound tells of it (the template of PackRow.astro) */
+  .info {
+    grid-area: info;
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .info :global(.info-name) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .info :global(.info-title) {
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .info :global(.info-badge) {
+    flex: none;
+    padding: 3px 6px;
+    border-radius: var(--radius-s);
+    font: 600 10px/1 var(--font);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--dark);
+    background: var(--third-accent);
+  }
+
+  .info :global(.info-meta) {
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-muted);
+  }
+
+  .info :global(.info-meta > span + span::before) {
+    content: ' · ';
+  }
+
+  .info :global(.info-macros) {
+    display: flex;
+    gap: 4px;
+    overflow: hidden;
+  }
+
+  .info :global(.info-macro) {
+    flex: none;
+    padding: 2px 6px;
+    border-radius: var(--radius-s);
+    font: 600 10px/1.3 var(--font);
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    background: var(--surface-high);
+  }
+
+  .wave {
+    grid-area: wave;
+    height: 40px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .wave canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .time {
+    grid-area: time;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--primary-medium);
+  }
+
+  .volume {
+    grid-area: volume;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .mute .cross,
+  .mute[aria-pressed='true'] .waves {
+    display: none;
+  }
+
+  .mute[aria-pressed='true'] .cross {
+    display: inline;
+  }
+
+  /* the level filled in green up to its value (--level of dock.ts) */
+  .level {
+    width: 84px;
+    height: 4px;
+    margin: 0;
+    border-radius: 2px;
+    background: linear-gradient(
+      to right,
+      var(--accent) var(--level, 100%),
+      var(--dark-medium) var(--level, 100%)
+    );
+    appearance: none;
+    cursor: pointer;
+  }
+
+  .level[hidden] {
+    display: none;
+  }
+
+  .level::-webkit-slider-thumb {
+    width: 12px;
+    height: 12px;
+    border: none;
+    border-radius: 50%;
+    background: var(--text);
+    appearance: none;
+  }
+
+  .level::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: none;
+    border-radius: 50%;
+    background: var(--text);
+  }
+
+  .open {
+    grid-area: open;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .open:hover .words {
+    text-decoration: underline;
+  }
+
+  /* a narrower window: no macros, the volume a key */
+  @media (max-width: 900px) {
+    .bar {
+      gap: 12px;
+    }
+
+    .info :global(.info-macros),
+    .level {
+      display: none;
+    }
+  }
+
+  /* a phone: the cover, the sound, ‹ Play › and the link in a row, the wave under them */
+  @media (max-width: 640px) {
+    .bar {
+      grid-template-columns: 44px minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        'art info transport open'
+        'wave wave wave wave';
+      gap: 6px 10px;
+      min-height: 0;
+      padding-top: 8px;
+      padding-bottom: 8px;
+    }
+
+    :global(html.docked body) {
+      padding-bottom: 104px;
+    }
+
+    :global(html.docked) {
+      scroll-padding-bottom: 116px;
+    }
+
+    .transport {
+      gap: 2px;
+    }
+
+    .play {
+      width: 40px;
+      height: 40px;
+    }
+
+    .wave {
+      height: 28px;
+    }
+
+    .time,
+    .volume,
+    .open .words {
+      display: none;
+    }
+
+    .open {
+      font-size: 18px;
+    }
+  }
+</style>

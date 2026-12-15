@@ -6,7 +6,7 @@ import {
   editTokenSchema,
   ENVELOPE_CURVE_MAX,
   envelopeCurve,
-  MacroId,
+  type MacroId,
   MACROS,
   normalizeName,
   turnstileTokenSchema,

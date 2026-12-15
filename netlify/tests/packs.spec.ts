@@ -31,6 +31,11 @@ const packRow = (row: Record<string, unknown> = {}) => ({
   genre: 'house',
   subgenre: 'deep-house',
   description: 'Chords and bass.',
+  descriptionEs: 'Acordes y bajo.',
+  descriptionDe: 'Akkorde und Bass.',
+  title: null,
+  titleEs: null,
+  titleDe: null,
   coverColor: '#1abc9c',
   coverLines: ['DEEP', 'HOUSE'],
   coverImage: null,
@@ -153,6 +158,8 @@ describe('GET /api/packs', () => {
       },
     ]);
     expect(headers.get('Cache-Control')).toBe('public, s-maxage=300');
+    // (purged by the script of the packs before the build of the site reads it)
+    expect(headers.get('Netlify-Cache-Tag')).toBe('packs');
 
     const [query] = mockSql.find(Q.list);
     expect(query.text).toContain(
@@ -198,6 +205,7 @@ describe('GET /api/packs/:slug', () => {
     expect(status).toBe(200);
     expect(body).toEqual({
       ...answered,
+      descriptions: { es: 'Acordes y bajo.', de: 'Akkorde und Bass.' },
       bpm: [122, 124],
       roles: ['bass', 'chords'],
       presets: [
@@ -238,6 +246,26 @@ describe('GET /api/packs/:slug', () => {
     expect(presets.values).toEqual([PACK_ID]);
     expect(presets.text).toMatch(/FROM pack_items i .* WHERE i\.pack_id = \$1 ORDER BY i\.position$/);
     expect(presets.text).toContain(`FROM ${ROWS} WHERE`);
+  });
+
+  it('gives the titles of the pages of a pack where it has all three, else none', async () => {
+    const titles = {
+      title: 'Free Deep House Loops',
+      titleEs: 'Loops de deep house gratis',
+      titleDe: 'Kostenlose Loops',
+    };
+    mockSql.respond(Q.pack, [packRow(titles)]);
+    mockSql.respond(Q.presets, [presetRow()]);
+    const { body } = await call('GET', '/api/packs/deep-house-vol-1');
+    expect(body.titles).toEqual({
+      en: 'Free Deep House Loops',
+      es: 'Loops de deep house gratis',
+      de: 'Kostenlose Loops',
+    });
+
+    mockSql.respond(Q.pack, [packRow({ ...titles, titleDe: null })]);
+    const { body: partial } = await call('GET', '/api/packs/deep-house-vol-1');
+    expect(partial).not.toHaveProperty('titles');
   });
 
   it('gives a preset of several sounds a row each, with its title and its clip', async () => {
