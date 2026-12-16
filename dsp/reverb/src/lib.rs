@@ -16,6 +16,7 @@ use dsp_core::blocks::{louder, loudest, peak, Rows, Smoothed, StereoDelayLine, S
 use dsp_core::simd::{transpose, F32x4, F64x2};
 use dsp_core::stereo::{QuadBiquad, StereoBiquad};
 use dsp_core::tanh::tanh4;
+use dsp_core::SILENCE;
 use jsmath::{cos, exp, floor, log, max, min, sin, sqrt, tanh, LN_10, PI, SQRT2};
 
 // the params, in the order of REVERB_KEYS of reverb-wasm.ts
@@ -216,7 +217,6 @@ const MOD_RATES: [f64; 16] = [
 const TAIL_LEVEL: f64 = 0.48;
 const SIZE_GLIDE: f64 = 0.1;
 const GLIDE: f64 = 0.01;
-const SILENCE: f64 = 1e-10;
 const BUTTERWORTH_Q: f64 = -3.01;
 // the shortest delay a pass over groups of four samples reads: the four it has not written, the taps of a read
 // after its place, a share of a sample that leaves it
@@ -1136,6 +1136,68 @@ mod tests {
                 }
             }
         }
+    }
+
+    // A reverb of 10 s rests once its tail is under -140 dBFS (SILENCE): idle within 50 ms of the last block of its
+    // tail over it (the lines drained too), never before it; that block about 18 s after the burst (at -200 dBFS 10 s
+    // later: the decay of 60 dB more)
+    #[test]
+    fn a_long_tail_rests_once_it_is_under_the_silence() {
+        let mut seed = 5u32;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            ((seed >> 8) as f64 / (1 << 24) as f64 - 0.5) as f32
+        };
+        let rate = 48000.0;
+        let params = [
+            20.0,
+            0.02,
+            0.5,
+            10.0,
+            6000.0,
+            1.0,
+            0.2,
+            1.0,
+            0.5,
+            0.0,
+            rate / 2.0,
+            0.0,
+        ];
+        let mut reverb = Reverb::new(rate, &params);
+        let burst = (0.05 * rate) as usize;
+        let (mut out_l, mut out_r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+        let (mut last_over, mut idle_at) = (0, None);
+        let mut frame = 0;
+        while frame < (40.0 * rate) as usize && idle_at.is_none() {
+            let input: Vec<f32> = (frame..frame + BLOCK)
+                .map(|n| if n < burst { noise() } else { 0.0 })
+                .collect();
+            reverb.process(&input, &input, &mut out_l, &mut out_r);
+            let peak = out_l
+                .iter()
+                .chain(&out_r)
+                .fold(0.0f32, |peak, x| peak.max(x.abs()));
+            frame += BLOCK;
+            if peak as f64 >= SILENCE {
+                last_over = frame;
+            }
+            if reverb.idle() {
+                idle_at = Some(frame);
+            }
+        }
+        let idle_at = idle_at.expect("idle");
+        let seconds = |frames: usize| frames as f64 / rate;
+        assert!(
+            idle_at > last_over && seconds(idle_at - last_over) < 0.05,
+            "idle at {} s, its tail under the silence from {} s",
+            seconds(idle_at),
+            seconds(last_over)
+        );
+        assert!(
+            (16.0..20.0).contains(&seconds(last_over)),
+            "under the silence at {} s",
+            seconds(last_over)
+        );
     }
 
     // The hall at the ends of its knobs drains as any other: after a burst its tail is never louder than it was

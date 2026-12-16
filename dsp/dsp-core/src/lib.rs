@@ -25,6 +25,10 @@ pub mod stereo;
 pub mod tanh;
 pub mod true_peak;
 
+/// the level under which an effect takes a signal for silence (-140 dBFS): its tail ends there, it rests once its input
+/// and its output are under it (an effect after it lifts that step 36 dB at most, the compressor up: -104 dBFS)
+pub const SILENCE: f64 = 1e-7;
+
 /// 2 ** Math.ceil(Math.log2(x)): the ring buffers of the TS are powers of two of at least x
 pub fn power_of_two_above(x: f64) -> usize {
     jsmath::pow(2.0, jsmath::ceil(jsmath::log2(x))) as usize

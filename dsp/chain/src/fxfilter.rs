@@ -33,6 +33,7 @@ use dsp_core::model_spans::{
     before, crossfade, gated, lanes_of_coefs, model_span, piece_end, run_span, span_end, spans, Designs,
     ModelSlot, RESONANT,
 };
+use dsp_core::SILENCE;
 use dsp_core::{finite, squared_mix};
 use jsmath::{log2, max, min, pow, round};
 
@@ -101,7 +102,6 @@ const SMOOTHING: f64 = 0.0033;
 const GLIDE: f64 = 0.01;
 // seconds: the crossfade of a change of type
 const FADE: f64 = 0.01;
-const SILENCE: f64 = 1e-10;
 
 /// the type of a value of its param: an index of TYPES, MG Low 6 of one no type has
 pub fn type_of(value: f64) -> ModelType {

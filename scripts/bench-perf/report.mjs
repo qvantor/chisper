@@ -661,7 +661,8 @@ export const writeReport = (results, checks) => {
         ['case', 'value', 'normalized', ...(ab ? [`${results.dsp.reference.sha}`, 'shift', 'p'] : [])],
         Object.entries(results.dsp.cases).map(([name, { value, unit, normalized, samples, reference }]) => [
           name,
-          `${fixed(value, 1)} ${unit}`,
+          // (a value under 1, as a worst block in ms: its microseconds)
+          `${fixed(value, value < 1 ? 3 : 1)} ${unit}`,
           fixed(normalized, 2),
           ...(ab ? versus(samples, reference) : []),
         ])

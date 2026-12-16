@@ -3726,3 +3726,437 @@ mod panned {
         );
     }
 }
+
+// a version of table 1 of `n` frames on two levels (512 and 256 samples, 255 and 127 harmonics) and the silent one:
+// frame j two sines of its own, their phases the version's (a sound under every warp, another one a version)
+fn waves(store: &mut Store, version: f64, n: usize) {
+    let lengths = [512usize, 256];
+    let sizes = lengths.map(|length| n * (length + FRAME_GUARD));
+    let offsets = vec![0, sizes[0] as i32, (sizes[0] + sizes[1]) as i32];
+    let layout = [
+        vec![255, 127, 0],
+        vec![lengths[0] as i32, lengths[1] as i32, 1],
+        offsets.clone(),
+    ];
+    let length = sizes[0] + sizes[1] + n * (1 + FRAME_GUARD);
+    let slot = store
+        .begin(1, version, n as i32, layout, length, 0.0)
+        .expect("a slot");
+    let data = store.chunk(slot, 0, length).expect("its room");
+    data.fill(0.0);
+    for (l, len) in lengths.into_iter().enumerate() {
+        for j in 0..n {
+            let start = offsets[l] as usize + j * (len + FRAME_GUARD);
+            for i in 0..len + FRAME_GUARD {
+                let x = core::f64::consts::TAU * (i % len) as f64 / len as f64;
+                let value = 0.5 * jsmath::sin(x * (1 + j) as f64) + 0.3 * jsmath::sin(x * 5.0 + version);
+                data[start + i] = value as f32;
+            }
+        }
+    }
+    assert!(store.commit(slot));
+}
+
+// A voice held at a sustain of 0 of ENV 1 (a pluck) is silent once it decayed: its blocks render nothing (its
+// sources at a gain of 0, its filter resting) and leave it as one that renders them; a note that takes it over (a
+// retrigger) plays the bits of that one, whose filter rested at the end of the silence. Two oscillators of a unison of
+// 4, their pitch, position and knob of the warp moved by ENV 2 (then still: their mixes built in the silence), every
+// mode of the warp, new versions of the table in the silence (a crossfade, one across the retrigger), the sub;
+// without a filter, with a type of a BiquadFilterNode, with a model type
+#[test]
+fn a_silent_voice_steps_on_as_one_that_renders_its_silence() {
+    use crate::filter::{FilterOptions, Kind as FilterKind};
+    use crate::modulation::VoiceRoute;
+    use crate::sub::SubOptions;
+    use crate::targets::{target, OSC, PITCH, POSITION, WARP, WARP_KNOB};
+    use dsp_core::biquad::FilterType;
+    use dsp_core::filter_model::ModelType;
+    let pluck = EnvelopeParams {
+        decay: 0.005,
+        sustain: 0.0,
+        release: 0.1,
+        ..EnvelopeParams::default()
+    };
+    let falls = EnvelopeParams {
+        decay: 0.05,
+        sustain: 0.3,
+        ..EnvelopeParams::default()
+    };
+    let route = |param: usize, amount: f64, min: f64, max: f64| VoiceRoute {
+        source: 1.0,
+        param,
+        amount,
+        min,
+        max,
+        scale: 0,
+        bipolar: false,
+    };
+    let routes = vec![
+        route(target(OSC, 0, PITCH), 700.0, -2400.0, 2400.0),
+        route(target(OSC, 0, POSITION), 0.5, 0.0, 1.0),
+        route(target(OSC, 1, POSITION), -0.4, 0.0, 1.0),
+        route(target(WARP, 0, WARP_KNOB), 0.6, 0.0, 1.0),
+        route(target(WARP, 1, WARP_KNOB), -0.3, 0.0, 1.0),
+    ];
+    let filters = [
+        None,
+        Some(FilterOptions {
+            kind: FilterKind::Web(Some(FilterType::Lowpass)),
+            cutoff: 800.0,
+            resonance: 3.0,
+            gain: 0.0,
+            drive: 0.0,
+            variation: 0.0,
+        }),
+        Some(FilterOptions {
+            kind: FilterKind::Model(ModelType::Low12),
+            cutoff: 800.0,
+            resonance: 40.0,
+            gain: 0.0,
+            drive: 0.0,
+            variation: 0.0,
+        }),
+    ];
+    let (blocks, retrigger) = (60, 30);
+    for mode in 0..7u32 {
+        for filter in filters {
+            let osc = |index: u32| OscOptions {
+                table: 1,
+                unison: 4.0,
+                phase: 0.1,
+                phase_rand: 1.0,
+                random: [0.11, 0.53, 0.27, 0.91, 0.0, 0.0, 0.0, 0.0],
+                shape: UnisonShape::default(),
+                warp_mode: (mode + 3 * index) % 7,
+                warp: 0.2,
+                pan: 0.0,
+            };
+            let options = || VoiceOptions {
+                osc: [Some(osc(0)), Some(osc(1))],
+                sub: Some(SubOptions {
+                    table: None,
+                    cents: -1200.0,
+                    phase: 0.0,
+                    contiguous: false,
+                    level: 0.8,
+                    pan: 0.3,
+                }),
+                envelopes: vec![pluck, falls, pluck],
+                routes: routes.clone(),
+                filter,
+                ..note()
+            };
+            // each voice on a store and a shared of its own (the budget of the builds of a block is the shared's)
+            let render = |loud: bool| {
+                let (mut store, mut shared) = (Store::default(), Shared::default());
+                waves(&mut store, 1.0, 4);
+                let mut voice = Voice::new(RATE, options(), &mut shared);
+                voice.loud = loud;
+                voice.attach(&mut store, &mut shared);
+                let mut out = Vec::new();
+                let (mut left, mut right) = (vec![0.0f32; 128], vec![0.0f32; 128]);
+                for block in 0..blocks {
+                    if block == 10 || block == 28 {
+                        waves(&mut store, (block / 10) as f64, 4);
+                    }
+                    if loud && block == retrigger {
+                        voice.rest_filter();
+                    }
+                    let gate: Vec<f32> = match block {
+                        _ if block < retrigger => vec![1.0],
+                        _ if block == retrigger => (0..128).map(|i| if i < 70 { 1.0 } else { 1.5 }).collect(),
+                        _ => vec![1.5],
+                    };
+                    let params: [&[f32]; PARAMS] = [
+                        &[90.0],
+                        &gate,
+                        &[0.3],
+                        &[15.0],
+                        &[20.0],
+                        &[1.0],
+                        &[0.5],
+                        &[0.6],
+                        &[-1200.0],
+                        &[30.0],
+                        &[0.7],
+                        &[0.5],
+                    ];
+                    voice.process(
+                        (block * 128) as f64,
+                        &params,
+                        &[0.0],
+                        &mut left,
+                        &mut right,
+                        &mut store,
+                        &mut shared,
+                    );
+                    out.extend(
+                        left.iter()
+                            .chain(right.iter())
+                            .map(|x| if *x == 0.0 { 0 } else { x.to_bits() }),
+                    );
+                }
+                let silences = voice.silences;
+                voice.end(&mut store, &mut shared);
+                (out, silences)
+            };
+            let ((quiet, silences), (loud, _)) = (render(false), render(true));
+            assert!(silences > 20, "mode {mode}: {silences} silent blocks");
+            let first = quiet.iter().zip(&loud).position(|(a, b)| a != b);
+            assert_eq!(
+                first, None,
+                "mode {mode}, filter {filter:?}: the first sample apart"
+            );
+            assert!(
+                quiet[(retrigger + 2) * 256..].iter().any(|x| *x != 0),
+                "mode {mode}: no sound after"
+            );
+        }
+    }
+}
+
+// The first blocks of a chord allocate nothing: the mix tables its voices build under the budget, the buffers of
+// their first block (the node grown by a block before them, their notes on with memory); then more notes of a larger
+// unison, the same. Every block under no memory is the bits of the same block with memory
+#[test]
+fn nothing_allocates_in_the_first_blocks_of_a_chord() {
+    let flat = EnvelopeParams {
+        sustain: 1.0,
+        ..EnvelopeParams::default()
+    };
+    let options = |unison: f64| VoiceOptions {
+        osc: [0, 1].map(|index| {
+            Some(OscOptions {
+                table: 1,
+                unison,
+                phase: 0.0,
+                phase_rand: 1.0,
+                random: [0.11, 0.53, 0.27, 0.91, 0.35, 0.72, 0.05, 0.64],
+                shape: UnisonShape::default(),
+                warp_mode: 0,
+                warp: 0.0,
+                pan: 0.0,
+            })
+            .filter(|_| index == 0 || unison > 4.0)
+        }),
+        envelopes: vec![flat; 3],
+        ..note()
+    };
+    // (pitches in the crossfade of the two levels, 89.5 to 93.8 Hz: the mixes of a steady block are built, a few a
+    // block)
+    let values = |frequency: f64| {
+        let mut values = [0.0; PARAMS];
+        values[..12].copy_from_slice(&[frequency, 1.0, 0.3, 5.0, 8.0, 1.0, 0.5, 0.6, -3.0, 6.0, 0.7, 0.5]);
+        values
+    };
+    let render = |memory: bool| {
+        let (mut store, mut shared) = (Store::default(), Shared::default());
+        waves(&mut store, 1.0, 4);
+        let mut scope = Scope::new(RATE, [(-BIG, BIG); PARAMS]);
+        let mut out = Vec::new();
+        let mut block = |scope: &mut Scope, store: &mut Store, shared: &mut Shared, k: usize| {
+            let run = |scope: &mut Scope, store: &mut Store, shared: &mut Shared| {
+                scope.process((k * 128) as f64, 128, store, shared)
+            };
+            if memory || k == 0 {
+                run(scope, store, shared);
+            } else {
+                without_memory(|| run(scope, store, shared));
+            }
+            out.extend(scope.sum[..256].iter().map(|x| x.to_bits()));
+            // (the reports read, as osc_scope_reports does)
+            scope.started.clear();
+            scope.ended.clear();
+        };
+        block(&mut scope, &mut store, &mut shared, 0);
+        for (id, frequency) in [(1.0, 90.3), (2.0, 91.2), (3.0, 92.1)] {
+            scope.on(
+                id,
+                options(4.0),
+                values(frequency),
+                false,
+                false,
+                &mut store,
+                &mut shared,
+            );
+        }
+        for k in 1..30 {
+            block(&mut scope, &mut store, &mut shared, k);
+        }
+        for (id, frequency) in [(4.0, 90.8), (5.0, 92.7)] {
+            scope.on(
+                id,
+                options(16.0),
+                values(frequency),
+                false,
+                false,
+                &mut store,
+                &mut shared,
+            );
+        }
+        for k in 30..60 {
+            block(&mut scope, &mut store, &mut shared, k);
+        }
+        let held = shared.held_mixes();
+        scope.end(&mut store, &mut shared);
+        assert_eq!(shared.held_mixes(), 0, "every mix back");
+        (out, held)
+    };
+    let (with, mixes) = render(true);
+    assert!(mixes > 20, "{mixes} mixes");
+    // (an allocation without memory aborts the test)
+    let without = render(false).0;
+    let first = with.iter().zip(&without).position(|(a, b)| a != b);
+    assert_eq!(first, None, "the first value apart");
+}
+
+// Voices that end in one block (the first, one in the middle, two filtered side by side, the last) leave the others
+// as they play: each voice the bits of it alone, the sum theirs in their order, the ended told in their order; those
+// gone are freed at the next note taken, not in the block
+#[test]
+fn voices_that_end_in_one_block_leave_the_others_as_they_play() {
+    use crate::filter::{FilterOptions, Kind as FilterKind};
+    use dsp_core::biquad::FilterType;
+    use dsp_core::filter_model::ModelType;
+    let osc = OscOptions {
+        table: 1,
+        unison: 3.0,
+        phase: 0.0,
+        phase_rand: 0.0,
+        random: [0.0; 8],
+        shape: UnisonShape::default(),
+        warp_mode: 0,
+        warp: 0.0,
+        pan: 0.3,
+    };
+    // (every third without a filter, the others Low 12 or a lowpass of the Web: pairs of a layout, others alone)
+    let options = |k: usize| VoiceOptions {
+        osc: [Some(osc), None],
+        filter: (!k.is_multiple_of(3)).then_some(FilterOptions {
+            kind: if k % 4 == 1 {
+                FilterKind::Web(Some(FilterType::Lowpass))
+            } else {
+                FilterKind::Model(ModelType::Low12)
+            },
+            cutoff: 500.0 + 150.0 * k as f64,
+            resonance: 30.0,
+            gain: 0.0,
+            drive: 0.0,
+            variation: 0.0,
+        }),
+        ..note()
+    };
+    let values = |k: usize| {
+        let mut values = [0.0; PARAMS];
+        values[..12].copy_from_slice(&[
+            90.0 + 23.0 * k as f64,
+            1.0,
+            0.3,
+            5.0,
+            8.0,
+            1.0,
+            0.5,
+            0.6,
+            0.0,
+            0.0,
+            0.7,
+            0.5,
+        ]);
+        values
+    };
+    let ids: Vec<usize> = (1..=12).collect();
+    // stolen at frame 1000 (the block from 896) over a frame: they end there
+    let ending = [1, 5, 7, 8, 12];
+    let steal = |scope: &mut Scope, store: &mut Store, shared: &mut Shared, id: usize| {
+        scope.event(SET, id as f64, 1, -1e-6, 1000.0 / RATE, 0.0, store, shared);
+    };
+    let new = || {
+        let (mut store, mut shared) = (Store::default(), Shared::default());
+        waves(&mut store, 1.0, 4);
+        shared.refuse_builds = true;
+        (Scope::new(RATE, [(-BIG, BIG); PARAMS]), store, shared)
+    };
+    // each voice alone: its blocks
+    let alone: Vec<Vec<u32>> = ids
+        .iter()
+        .map(|&k| {
+            let (mut scope, mut store, mut shared) = new();
+            scope.on(
+                k as f64,
+                options(k),
+                values(k),
+                false,
+                false,
+                &mut store,
+                &mut shared,
+            );
+            if ending.contains(&k) {
+                steal(&mut scope, &mut store, &mut shared, k);
+            }
+            let mut out = Vec::new();
+            for block in 0..12 {
+                scope.process((block * 128) as f64, 128, &mut store, &mut shared);
+                out.extend(scope.sum[..256].iter().map(|x| x.to_bits()));
+            }
+            scope.end(&mut store, &mut shared);
+            out
+        })
+        .collect();
+    let (mut scope, mut store, mut shared) = new();
+    scope.set_tap(true);
+    for &k in &ids {
+        scope.on(
+            k as f64,
+            options(k),
+            values(k),
+            false,
+            false,
+            &mut store,
+            &mut shared,
+        );
+    }
+    for &k in &ending {
+        steal(&mut scope, &mut store, &mut shared, k);
+    }
+    let mut ends = Vec::new();
+    for block in 0..12 {
+        scope.process((block * 128) as f64, 128, &mut store, &mut shared);
+        ends.extend(scope.ended.drain(..).map(|id| (id, block)));
+        scope.started.clear();
+        // the taps: each voice its blocks alone, the sum theirs in their order
+        let mut sum = [0.0f32; 256];
+        for (i, &id) in scope.tapped.iter().enumerate() {
+            let tap = &scope.taps[256 * i..256 * (i + 1)];
+            let own = &alone[id as usize - 1][256 * block..256 * (block + 1)];
+            let same = tap.iter().zip(own).all(|(a, b)| a.to_bits() == *b);
+            assert!(same, "voice {id} in block {block}");
+            for (s, x) in sum.iter_mut().zip(tap) {
+                *s += *x;
+            }
+        }
+        let same = sum
+            .iter()
+            .zip(&scope.sum[..256])
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+        assert!(same, "the sum of block {block}");
+        // (those that end play the block of their end)
+        assert_eq!(
+            scope.tapped.len(),
+            if block <= 7 { 12 } else { 7 },
+            "block {block}"
+        );
+        assert_eq!(scope.retired(), if block < 7 { 0 } else { 5 }, "block {block}");
+    }
+    assert_eq!(ends, ending.map(|id| (id as f64, 7)));
+    scope.on(
+        13.0,
+        options(13),
+        values(13),
+        false,
+        false,
+        &mut store,
+        &mut shared,
+    );
+    assert_eq!(scope.retired(), 0);
+    scope.end(&mut store, &mut shared);
+}

@@ -47,6 +47,9 @@ pub(crate) struct RenderCx<'a> {
     pub modulation: &'a Modulation,
     pub a: usize,
     pub b: usize,
+    // ENV 1 at 0 over the whole block: nothing it renders is heard (a source steps on as at a gain of 0, the same
+    // state after the block as when it renders)
+    pub silent: bool,
 }
 
 pub(crate) trait Source {

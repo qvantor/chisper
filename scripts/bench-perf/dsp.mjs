@@ -165,18 +165,22 @@ export const loadDsp = async (source = root, name) => {
     .join('')}`;
   const dsp = await loadApp({ source, resolveDir: app, contents, name });
   // (one instance per file, as one AudioWorkletGlobalScope)
+  const modules = new Map();
+  const moduleOf = (file) => {
+    if (!modules.has(file))
+      modules.set(file, new WebAssembly.Module(fs.readFileSync(path.join(source, `tmp/wasm/${file}.wasm`))));
+    return modules.get(file);
+  };
+  const instanceOf = (file) =>
+    instantiate ? dsp.instantiateCore(moduleOf(file)) : new WebAssembly.Instance(moduleOf(file)).exports;
   const instances = new Map();
   const instance = (file) => {
-    if (!instances.has(file)) {
-      const module = new WebAssembly.Module(fs.readFileSync(path.join(source, `tmp/wasm/${file}.wasm`)));
-      instances.set(
-        file,
-        instantiate ? dsp.instantiateCore(module) : new WebAssembly.Instance(module).exports
-      );
-    }
+    if (!instances.has(file)) instances.set(file, instanceOf(file));
     return instances.get(file);
   };
   const wasm = Object.fromEntries(cores.map(({ core, file }) => [core, instance(file)]));
+  // a new instance of the file of `core`, its memory not grown yet (as at the first notes of a page)
+  const freshWasm = (core) => instanceOf(cores.find((entry) => entry.core === core).file);
   // (the warp of the oscillators: a tree whose options of an oscillator have it)
   const warp = hasOscWarp(source);
   // (the pan of the oscillators: a tree whose options of an oscillator have it)
@@ -186,6 +190,7 @@ export const loadDsp = async (source = root, name) => {
   return {
     ...dsp,
     wasm,
+    freshWasm,
     modelFilters: dsp.VOICE_FILTER_TYPES?.includes('ladder24') ?? false,
     warp,
     pan,
@@ -453,9 +458,9 @@ const createCases = (dsp) => {
     routes: [],
     filter: null,
   };
-  const scopeNotes = (voices, options = scopeOptions) =>
+  const scopeNotes = (voices, options = scopeOptions, notes = chord) =>
     voices.apply(
-      chord.map((params, voice) => ({
+      notes.map((params, voice) => ({
         kind: 'on',
         voice,
         options,
@@ -481,6 +486,95 @@ const createCases = (dsp) => {
       block++;
     };
   };
+  // 8 notes of the chord × 2 × u16 held after ENV 1 came down to a sustain of 0 (a pluck held): every voice silent
+  // for good, its phases, its LFOs and its routes going on; `filter` none or one of its own, `noise` a noise in
+  // every voice too (the stereo sample `n`, looped). Struck once, past the decay before the samples
+  const silentOptions = (filter, noise = false) => ({
+    ...scopeOptions,
+    osc: scopeOptions.osc.map((osc) => ({ ...osc, unison: 16 })),
+    ...(noise && {
+      noise: { sample: 'n', loop: true, keytrack: false, start: 0, rand: 0, level: 0.5, pan: 0.2, cents: 0 },
+    }),
+    envelopes: [
+      { attack: 0, hold: 0, decay: 0.01, sustain: 0, release: 0.3 },
+      ...scopeOptions.envelopes.slice(1),
+    ],
+    filter,
+  });
+  const scopeChordSilentOf =
+    (filter, noise = false) =>
+    () => {
+      const voices = dsp.createVoiceScopeWasm(oscScope, RATE, wasmStore, createShared.wasm());
+      scopeNotes(voices, silentOptions(filter, noise), chord.slice(0, 8));
+      let block = 0;
+      const render = () => {
+        voices.process(block * BLOCK, outL, outR);
+        voices.reports();
+        block++;
+      };
+      for (let i = 0; i < 20; i++) render();
+      return render;
+    };
+  // the worst block (ms) of `blocks` of a node of its own on a shared of its own (its pool of mix tables empty):
+  // `events` before each block (the first one has none: the buffers of the node). `fresh`: on a new instance of the
+  // core, as at the first notes of a page (the memory its blocks take grows the memory of the instance)
+  const worstBlockOf = (blocks, events, fresh = false) => ({
+    build: () => {
+      const core = fresh && dsp.freshWasm('wavetable-osc');
+      const osc = core ? dsp.createOscScope(core) : oscScope;
+      const tables = core ? dsp.createTableStoreWasm(osc) : wasmStore;
+      if (core) {
+        tables.set('a', 1, levels);
+        tables.listen?.(() => undefined);
+      }
+      const shared = dsp.createVoiceSharedWasm(osc);
+      const voices = dsp.createVoiceScopeWasm(osc, RATE, tables, shared);
+      let worst = 0;
+      for (let block = 0; block < blocks; block++) {
+        events(voices, block);
+        const start = process.hrtime.bigint();
+        voices.process(block * BLOCK, outL, outR);
+        const ms = Number(process.hrtime.bigint() - start) / 1e6;
+        voices.reports();
+        worst = Math.max(worst, ms);
+      }
+      voices.free();
+      shared.free();
+      return worst;
+    },
+  });
+  // the first chord of a page: 8 notes × 2 × u16 struck in the second block of a new instance of the core, its
+  // first 20 blocks (the mix tables its voices build under the budget, from a pool that has none yet)
+  const scopeFirstChord = worstBlockOf(
+    21,
+    (voices, block) => {
+      if (block === 1)
+        scopeNotes(voices, { ...scopeOptions, osc: silentOptions(null).osc }, chord.slice(0, 8));
+    },
+    true
+  );
+  // 32 notes × 2 × u1 released at one frame with a release of 0: they end in one block (the voices after each one
+  // that ends move down in the scope), the worst of the blocks around it
+  const RELEASED = Array.from({ length: 32 }, (_, k) =>
+    constant({ ...BASE, frequency: 110 * 2 ** (k / 12), spread1: 0, spread2: 0 })
+  );
+  const RELEASE_BLOCK = 9;
+  const scopeReleased = worstBlockOf(RELEASE_BLOCK + 3, (voices, block) => {
+    if (block === 1) {
+      const options = {
+        ...scopeOptions,
+        osc: scopeOptions.osc.map((osc) => ({ ...osc, unison: 1 })),
+        envelopes: [0, 1, 2].map(() => ({ attack: 0.005, hold: 0, decay: 0, sustain: 1, release: 0 })),
+      };
+      scopeNotes(voices, options, RELEASED);
+    }
+    if (block === RELEASE_BLOCK) {
+      // (the gate of a release: RELEASE_GATE of the voices, 2, and the seconds held since the note on, block 1)
+      const time = (RELEASE_BLOCK * BLOCK + 64) / RATE;
+      const value = 2 + time - BLOCK / RATE;
+      voices.apply(RELEASED.map((_, voice) => ({ kind: 'set', voice, param: 'gate', value, time })));
+    }
+  });
   // the chord struck once and the pitch bend of the node: up a semitone and back over BENDING blocks (an event
   // every 2: what the throttle of the app lets through from a wheel, 5 ms), then at rest until the next BEND. Every
   // voice plays directly while it moves, then builds its mixes again under the budget
@@ -1058,6 +1152,37 @@ const createCases = (dsp) => {
   };
   const input = noise(RATE, 0.5);
   const hits = input.map((value, i) => (i % (RATE / 5) < RATE / 20 ? value : 0));
+  // the tail of an effect alone in the chain, through its limiter, after a burst (50 ms of the noise, then silence)
+  // for `seconds`, well past where it rests: the work of the whole tail (ms), or with `rest` where its output is +0
+  // for good (ms of sound: the same in every sample)
+  const tailOf = (kind, params, seconds, rest = false) => ({
+    build: () => {
+      const state = chainStateOf([kind]);
+      state.slots[kind].params = { ...state.slots[kind].params, ...params };
+      const chain = dsp.createChainWasm(dsp.wasm.chain, RATE, state);
+      const [inL, inR] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+      const burst = Math.round((0.05 * RATE) / BLOCK);
+      const blocks = Math.round((seconds * RATE) / BLOCK);
+      let last = 0;
+      const start = process.hrtime.bigint();
+      for (let block = 0; block < blocks; block++) {
+        if (block < burst) {
+          inL.set(input.subarray(block * BLOCK, (block + 1) * BLOCK));
+          inR.set(inL);
+        } else if (block === burst) {
+          inL.fill(0);
+          inR.fill(0);
+        }
+        chain.process(inL, inR, outL, outR, block * BLOCK);
+        if (rest && (outL.some((x) => x !== 0) || outR.some((x) => x !== 0))) last = block + 1;
+      }
+      const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      chain.free();
+      return rest ? (last * BLOCK * 1000) / RATE : ms;
+    },
+  });
+  const LONG_REVERB = { decay: 10 };
+  const LONG_DELAY = { time: 0.3, fb: 0.9 };
   // (a threshold the noise is over)
   const COMPRESSOR = {
     multi: 0,
@@ -1132,6 +1257,15 @@ const createCases = (dsp) => {
     ),
     ...(dsp.createVoiceScopeWasm && { 'scope chord attack': scopeChordOf() }),
     ...(dsp.createVoiceScopeWasm && { 'scope chord note': scopeChordNote }),
+    // a held chord silent for good (ENV 1 at a sustain of 0), without a filter, with Low 12 and with a noise; the
+    // worst block of the first chord of a node and of 32 voices ending in one block (ms)
+    ...(dsp.createVoiceScopeWasm && {
+      'scope chord silent': scopeChordSilentOf(null),
+      ...(modelFilters && { 'scope chord silent low12': scopeChordSilentOf(LOW12) }),
+      ...(noisy && { 'scope chord silent noise': scopeChordSilentOf(null, true) }),
+      'scope first chord, worst block': scopeFirstChord,
+      'scope 32 released at once, worst block': scopeReleased,
+    }),
     // the warp of the oscillators (warp.rs: a pass of the phases of a span through its map, the loops read them; a
     // tree before it: none): Bend + at 0.6 (no levels up), PWM at 0.5 (its slope 2: three levels up), Bend - at 0.8
     // and Bend +/- at 0.9 (their levels by the slope of each sample; still: a warped mix of each voice), Bend + and PWM
@@ -1487,6 +1621,12 @@ const createCases = (dsp) => {
       'chain every effect, lfos': chainOf(CHAIN_KINDS, input, true),
       'chain no effect': chainOf([], input),
       'chain at rest': chainOf(CHAIN_KINDS, new Float32Array(RATE)),
+      // the tail of a reverb of 10 s and of a delay fed back 0.9 (0.3 s) after a burst, through the limiter: its work
+      // until well after it rests (ms), where it rests (ms of sound)
+      'chain tail reverb 10 s': tailOf('reverb', LONG_REVERB, 40),
+      'chain tail reverb 10 s, to rest': tailOf('reverb', LONG_REVERB, 40, true),
+      'chain tail delay fb 0.9': tailOf('delay', LONG_DELAY, 75),
+      'chain tail delay fb 0.9, to rest': tailOf('delay', LONG_DELAY, 75, true),
       // (the soft clip in place of the limiter: Settings)
       ...(dsp.wasm.clipper && {
         'chain no effect, clipper': chainOf([], input, false, 'clipper'),

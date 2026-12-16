@@ -464,7 +464,8 @@ impl Noise {
         ratio * pow(2.0, cents / 1200.0) * (read(frequency, i) as f64 / TRACK_HZ)
     }
 
-    /// the samples a..b of a block added to `left` and `right` (the channels of the voice)
+    /// the samples a..b of a block added to `left` and `right` (the channels of the voice); `silent` (its voice is:
+    /// ENV 1 at 0 over the block): nothing read nor added, its position, fade, source and end stepped as it renders
     #[allow(clippy::too_many_arguments)]
     pub fn render_into(
         &mut self,
@@ -477,6 +478,7 @@ impl Noise {
         right: &mut [f32],
         a: usize,
         b: usize,
+        silent: bool,
     ) {
         let Some(entry) = self.entry else { return };
         if self.done || b <= a {
@@ -522,7 +524,7 @@ impl Noise {
             let previous = self.source.replace(source);
             let from = previous.filter(|previous| *previous != source);
             self.segment(
-                kernels, levels, routes, source, from, inc0, inc1, left, right, s0, s1,
+                kernels, levels, routes, source, from, inc0, inc1, left, right, s0, s1, silent,
             );
             if self.done {
                 return;
@@ -585,6 +587,7 @@ impl Noise {
         right: &mut [f32],
         s0: usize,
         s1: usize,
+        silent: bool,
     ) {
         let length = (s1 - s0) as f64;
         let d_inc = (inc1 - inc0) / length;
@@ -632,25 +635,52 @@ impl Noise {
                 let mut acc = round(position * scale) as i64;
                 let mut step = round(inc * scale) as i64;
                 let d_step = round(d_inc * scale) as i64;
-                for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                    // (a step within a length: one length past the end at most)
-                    if looped && acc >= length {
-                        acc -= length;
+                if silent {
+                    for _ in s0..s1 {
+                        if looped && acc >= length {
+                            acc -= length;
+                        }
+                        if reader.past(at, acc >> 32, OVER_TAPS) {
+                            done = true;
+                            break;
+                        }
+                        acc += step;
+                        step += d_step;
                     }
-                    let p = ((acc >> 24) & 0xff) as usize;
-                    let t = (acc & 0xff_ffff) as f32 * (1.0 / 16777216.0);
-                    let Some(value) = reader.pair_at(at, gather, acc >> 32, p, t) else {
-                        done = true;
-                        break;
-                    };
-                    *l = (*l as f64 + value.lo() * gl) as f32;
-                    *r = (*r as f64 + value.hi() * gr) as f32;
-                    acc += step;
-                    step += d_step;
+                } else {
+                    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                        // (a step within a length: one length past the end at most)
+                        if looped && acc >= length {
+                            acc -= length;
+                        }
+                        let p = ((acc >> 24) & 0xff) as usize;
+                        let t = (acc & 0xff_ffff) as f32 * (1.0 / 16777216.0);
+                        let Some(value) = reader.pair_at(at, gather, acc >> 32, p, t) else {
+                            done = true;
+                            break;
+                        };
+                        *l = (*l as f64 + value.lo() * gl) as f32;
+                        *r = (*r as f64 + value.hi() * gr) as f32;
+                        acc += step;
+                        step += d_step;
+                    }
                 }
                 position = acc as f64 / scale;
             }
             // steady: no crossfade, no fade, the gains still (× a fade of 1 left out: x · 1 is x to the bit)
+            (Some(at), Some(_)) if silent && from.is_none() && self.fade <= 0 => {
+                for _ in s0..s1 {
+                    if looped && position >= frames {
+                        position -= frames * floor(position / frames);
+                    }
+                    if reader.past_at(at, position) {
+                        done = true;
+                        break;
+                    }
+                    position += inc;
+                    inc += d_inc;
+                }
+            }
             (Some(at), Some((gl, gr))) if from.is_none() && self.fade <= 0 => {
                 for (l, r) in left.iter_mut().zip(right.iter_mut()) {
                     if looped && position >= frames {
@@ -666,6 +696,24 @@ impl Noise {
                     position += inc;
                     inc += d_inc;
                 }
+            }
+            _ if silent => {
+                let mut fade = self.fade;
+                for _ in s0..s1 {
+                    if looped && position >= frames {
+                        position -= frames * floor(position / frames);
+                    }
+                    if at.is_some_and(|at| reader.past_at(at, position)) {
+                        done = true;
+                        break;
+                    }
+                    if fade > 0 {
+                        fade -= 1;
+                    }
+                    position += inc;
+                    inc += d_inc;
+                }
+                self.fade = fade;
             }
             _ => {
                 let mut fade = self.fade;
@@ -749,6 +797,24 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    // whether a one-shot's window from frame i of a level (`taps` of a kernel) is past its end, as `window_of` tells
+    // it: silent from there on (a loop never is)
+    #[inline(always)]
+    fn past(self, at: LevelAt, i: i64, taps: usize) -> bool {
+        !at.wrap && !self.looped && i - (taps / 2) as i64 + 1 >= at.frames as i64
+    }
+
+    // the same at `position` (frames of level 0), through the kernel of the level as `read` takes it
+    #[inline(always)]
+    fn past_at(self, at: LevelAt, position: f64) -> bool {
+        let taps = if at.kernel == OVER.1 {
+            OVER_TAPS
+        } else {
+            self.kernels.taps[at.kernel]
+        };
+        self.past(at, floor(position * at.scale) as i64, taps)
+    }
+
     // the frame at `position` from a level through its kernel (the pair's, or one of the bank)
     #[inline(always)]
     fn read(self, at: LevelAt, gather: &mut [f32], position: f64) -> Option<F64x2> {
@@ -934,6 +1000,7 @@ impl Source for Noise {
             &mut bus.right,
             cx.a,
             cx.b,
+            cx.silent,
         );
     }
 
@@ -1026,7 +1093,7 @@ mod tests {
                 &mut right[128 * k..128 * (k + 1)],
             );
             noise.glide(0, 128);
-            noise.render_into(store, RATE, &NO_ROUTES, &[440.0], &[0.0], l, r, 0, 128);
+            noise.render_into(store, RATE, &NO_ROUTES, &[440.0], &[0.0], l, r, 0, 128, false);
         }
         noise.release(store);
         (left, right)
@@ -1163,10 +1230,32 @@ mod tests {
         noise.begin(&store, 0, 1);
         let (mut l, mut r) = (vec![0.0f32; 128], vec![0.0f32; 128]);
         noise.glide(0, 128);
-        noise.render_into(&store, RATE, &NO_ROUTES, &[440.0], &[0.0], &mut l, &mut r, 0, 128);
+        noise.render_into(
+            &store,
+            RATE,
+            &NO_ROUTES,
+            &[440.0],
+            &[0.0],
+            &mut l,
+            &mut r,
+            0,
+            128,
+            false,
+        );
         assert!(l[..100].iter().all(|v| *v == 0.5) && l[100..].iter().all(|v| *v == 0.0));
         noise.glide(0, 128);
-        noise.render_into(&store, RATE, &NO_ROUTES, &[440.0], &[0.0], &mut l, &mut r, 0, 128);
+        noise.render_into(
+            &store,
+            RATE,
+            &NO_ROUTES,
+            &[440.0],
+            &[0.0],
+            &mut l,
+            &mut r,
+            0,
+            128,
+            false,
+        );
         assert!(noise.done);
         noise.release(&mut store);
     }
@@ -1381,7 +1470,18 @@ mod tests {
                 for k in 0..8 {
                     let (a, b) = (128 * k, 128 * (k + 1));
                     noise.glide(a, b);
-                    noise.render_into(&store, RATE, &NO_ROUTES, &[440.0], &[0.0], &mut l, &mut r, a, b);
+                    noise.render_into(
+                        &store,
+                        RATE,
+                        &NO_ROUTES,
+                        &[440.0],
+                        &[0.0],
+                        &mut l,
+                        &mut r,
+                        a,
+                        b,
+                        false,
+                    );
                 }
                 assert_eq!(noise.source == Some(OVER), pair, "{cents} cents");
                 if pair {
@@ -1402,6 +1502,92 @@ mod tests {
                 }
                 noise.release(&mut store);
             }
+        }
+    }
+
+    // A noise in the silent blocks of its voice reads nothing and steps on as one that renders them: its position,
+    // fade, source and end the same, every block it renders after them the same bits. Each loop of `segment`: the
+    // pair steady, the bank steady under a pitch that moves slowly, every case (sources crossed by a pitch that moves
+    // fast, a fade-in, a level that moves); a one-shot that ends while it is silent in each
+    #[test]
+    fn a_silent_noise_steps_on_as_one_that_renders() {
+        let mut store = sine_with_pair(3000.0, 4410, 44100.0, 2);
+        let fast: Vec<f32> = (0..128).map(|i| -200.0 + 9.0 * i as f32).collect();
+        let slow: Vec<f32> = (0..128).map(|i| 0.5 * i as f32).collect();
+        let level: Vec<f32> = (0..128).map(|i| 0.5 + 0.003 * i as f32).collect();
+        let (fast, slow, level) = (Some(&fast[..]), Some(&slow[..]), Some(&level[..]));
+        // (looped, cents, a route of the pitch, one of the level, the fade-in, the start)
+        let cases = [
+            (true, 0.0, None, None, 0, 0.2),
+            (true, 700.0, slow, None, 0, 0.2),
+            (true, 0.0, fast, None, 0, 0.2),
+            (true, 300.0, None, None, 2000, 0.2),
+            (false, 0.0, None, None, 0, 0.2),
+            (false, 700.0, slow, None, 500, 0.0),
+            (false, 700.0, None, None, 0, 0.0),
+            (false, 0.0, None, level, 0, 0.2),
+        ];
+        for (k, (looped, cents, pitch, level, fade, start)) in cases.into_iter().enumerate() {
+            let routes = NoiseRoutes {
+                level,
+                pan: None,
+                pitch,
+                fine: None,
+            };
+            let new = |store: &mut Store| {
+                let mut noise = Noise::new(
+                    RATE,
+                    NoiseOptions {
+                        looped,
+                        cents,
+                        start,
+                        ..options()
+                    },
+                );
+                noise.attach(store);
+                noise.grow(128, 0);
+                noise.begin(store, fade, 2400);
+                noise
+            };
+            let (mut silent, mut loud) = (new(&mut store), new(&mut store));
+            let (mut silences, mut ended) = (0, None);
+            for block in 0..60 {
+                // (silent: blocks 3–11 and 20–51, where a one-shot ends)
+                let quiet = (3..12).contains(&block) || (20..52).contains(&block);
+                let mut outs = [[[0.0f32; 128]; 2]; 2];
+                let [first, second] = &mut outs;
+                for (noise, [l, r], quiet) in [(&mut silent, first, quiet), (&mut loud, second, false)] {
+                    noise.glide(0, 128);
+                    noise.render_into(&store, RATE, &routes, &[440.0], &[0.0], l, r, 0, 128, quiet);
+                }
+                let state = |noise: &Noise| (noise.position.to_bits(), noise.fade, noise.done, noise.source);
+                assert_eq!(state(&silent), state(&loud), "case {k}, block {block}");
+                if loud.done && ended.is_none() {
+                    ended = Some(quiet);
+                }
+                if quiet {
+                    silences += 1;
+                    assert!(
+                        outs[0].iter().flatten().all(|x| *x == 0.0),
+                        "case {k}, block {block}"
+                    );
+                } else {
+                    let same = outs[0]
+                        .iter()
+                        .flatten()
+                        .zip(outs[1].iter().flatten())
+                        .all(|(a, b)| a.to_bits() == b.to_bits());
+                    assert!(same, "case {k}, block {block}");
+                }
+            }
+            assert_eq!(silences, 41);
+            assert_eq!(
+                ended,
+                (!looped).then_some(true),
+                "case {k}: a one-shot ends while it is silent"
+            );
+            silent.release(&mut store);
+            loud.release(&mut store);
         }
     }
 
@@ -1437,7 +1623,7 @@ mod tests {
                     let block = 128 * k..128 * (k + 1);
                     let (l, r) = (&mut l[block.clone()], &mut r[block]);
                     noise.glide(0, 128);
-                    noise.render_into(store, RATE, &routes, &[440.0], &[0.0], l, r, 0, 128);
+                    noise.render_into(store, RATE, &routes, &[440.0], &[0.0], l, r, 0, 128, false);
                 }
                 assert_eq!(noise.source, Some(OVER));
                 noise.release(store);
@@ -1463,7 +1649,18 @@ mod tests {
         noise.begin(&store, 0, 1);
         let (mut l, mut r) = (vec![0.0f32; 128], vec![0.0f32; 128]);
         noise.glide(0, 128);
-        noise.render_into(&store, RATE, &NO_ROUTES, &[440.0], &[0.0], &mut l, &mut r, 0, 128);
+        noise.render_into(
+            &store,
+            RATE,
+            &NO_ROUTES,
+            &[440.0],
+            &[0.0],
+            &mut l,
+            &mut r,
+            0,
+            128,
+            false,
+        );
         assert_eq!(noise.source, Some((0, 0)));
         noise.release(&mut store);
     }
