@@ -4,7 +4,7 @@ import hexToRgba from 'hex-to-rgba';
 import { css, styled } from 'styled-components';
 import { Tooltip } from 'antd';
 import { theme } from '../common/constants';
-import { text10, textBold12 } from '../common/styles';
+import { textBold12 } from '../common/styles';
 import { keepFocus } from '../common/utils';
 import { MenuPanel } from '../control-menu';
 import { knobGeometry } from '../handle';
@@ -16,8 +16,6 @@ export interface ModeOption<T> {
   label: string;
   // its glyph in currentColor (28 × 20)
   icon: React.ReactNode;
-  // what it does, under its name in the menu
-  hint?: string;
   // the mode that does nothing (Off): the plate unlit
   off?: boolean;
 }
@@ -191,26 +189,13 @@ const Item = styled.button`
   }
 `;
 
-const ItemText = styled.span`
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-`;
-
 const ItemLabel = styled.span`
   ${textBold12};
   line-height: 14px;
 `;
 
-const ItemHint = styled.span`
-  ${text10};
-  line-height: 12px;
-  color: ${theme.colors.primaryHighContrast};
-`;
-
 // the mode of a knob on a plate beside it: its glyph and its name, a press opens the menu of the modes under it
-// (each its glyph, its name and what it does, the current one lit), a mode chosen closes it
+// (each its glyph and its name, the current one lit), a mode chosen closes it
 export const ModePlate = <T,>({
   name,
   options,
@@ -288,10 +273,7 @@ export const ModePlate = <T,>({
                   }}
                 >
                   <Glyph>{option.icon}</Glyph>
-                  <ItemText>
-                    <ItemLabel>{option.label}</ItemLabel>
-                    {option.hint && <ItemHint>{option.hint}</ItemHint>}
-                  </ItemText>
+                  <ItemLabel>{option.label}</ItemLabel>
                 </Item>
               );
             })}

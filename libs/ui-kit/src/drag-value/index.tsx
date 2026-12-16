@@ -8,7 +8,7 @@ import { text12 } from '../common/styles';
 import { theme } from '../common/constants';
 import { useElementSize } from '../common/hooks';
 import { useModulations, usePickupMark } from '../common/utils/use-mod-mark';
-import { OFF_OPACITY } from '../common/utils/mod-routes';
+import { OFF_OPACITY, routeRange } from '../common/utils/mod-routes';
 import { ScaleMode, valueScale } from '../common/utils';
 import type { HandleModulation } from '../handle';
 import { AMOUNT_DOT_SIZE, RoutesDot } from '../amount-dot';
@@ -194,6 +194,12 @@ export const DragValue = ({
     onActiveChange?.(held);
   };
 
+  // the values a route moves it between, as it shows its value
+  const range = routeRange(position, (at) => {
+    const shown = toValue(scale.invert(at));
+    return formatValue?.(shown) ?? `${shown}`;
+  });
+
   // a right click or a long press: the routes, Default, Clear modulation
   const menu = useControlMenu({
     name,
@@ -204,6 +210,7 @@ export const DragValue = ({
     max,
     onChange,
     modulations: routes,
+    routeRange: range,
     onClearModulations,
     midiTarget,
   });
@@ -271,7 +278,7 @@ export const DragValue = ({
       {routes && (
         <DotSlot data-testid='mod-dot-slot'>
           {routes.length > 0 && (
-            <RoutesDot modulations={routes} onLongPress={menu.open} style={DOT_IN_SLOT} />
+            <RoutesDot modulations={routes} onLongPress={menu.open} routeRange={range} style={DOT_IN_SLOT} />
           )}
         </DotSlot>
       )}

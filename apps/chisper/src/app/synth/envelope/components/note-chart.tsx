@@ -11,10 +11,10 @@ import {
   onFrame,
   POINT_HIT_RADIUS,
   POINT_RADIUS,
-  singlePointerTracker,
   theme,
   useLineChartContext,
   useLiveCanvas,
+  useLongPress,
   XAxis,
   YAxis,
 } from '@chisper/ui-kit';
@@ -57,6 +57,7 @@ const Dot = styled.g`
   cursor: move;
   touch-action: none;
   outline: none;
+  -webkit-touch-callout: none;
   user-select: none;
 
   .dot {
@@ -117,11 +118,14 @@ interface Props {
 }
 
 // the points of the curve: each dragged (the first and the last up and down only, the others within their
-// neighbours: onto one a step), a double click takes one out (not the ends); between two the point of the curve of
-// their segment (Alt/Option: every segment by as much); a double click on the plot adds a point there
+// neighbours: onto one a step), a right click (Ctrl+click, a long press of Android), a long press on a touch screen
+// (useLongPress: a finger moves it only once past a few px) or a double click takes one out (not the ends): the press
+// moves it no more (an end moves at once and is held on); between two the point of the curve of their segment
+// (Alt/Option: every segment by as much); a double click on the plot adds a point there
 const NotePoints = ({ points, onChange }: Props) => {
   const { scaleX, scaleY } = useLineChartContext();
-  const [trackPointer] = React.useState(singlePointerTracker);
+  // the press of a point while it is held: taken once it took the point out
+  const { track, take } = useLongPress();
   const [active, setActive] = React.useState<number | null>(null);
   const emit = (next: NotePoint[] | null) => {
     if (next) onChange(next);
@@ -130,10 +134,12 @@ const NotePoints = ({ points, onChange }: Props) => {
   const startDrag = (e: React.PointerEvent, i: number) => {
     const [x0, y0] = points[i];
     const [startX, startY] = [e.clientX, e.clientY];
-    let last: readonly NotePoint[] = points;
-    const tracked = trackPointer(
-      e,
-      (move) => {
+    const base = points;
+    let last: readonly NotePoint[] = base;
+    const tracked = track(e, {
+      waits: (e.pointerType === 'touch' || e.pointerType === 'pen') && removePoint(base, i) !== null,
+      onLongPress: () => emit(removePoint(base, i)),
+      onMove: (move) => {
         const next = movePoint(
           last,
           i,
@@ -144,9 +150,18 @@ const NotePoints = ({ points, onChange }: Props) => {
         last = next;
         onChange(next);
       },
-      () => setActive(null)
-    );
+      onEnd: () => setActive(null),
+    });
     if (tracked) setActive(i);
+  };
+
+  const onRightClick = (e: React.MouseEvent, i: number) => {
+    // (no menu of the page or of MIDI Learn)
+    e.preventDefault();
+    // (the press it comes with, Ctrl+click or a long press of Android, moves the point no more, but of an end; a long
+    // press took it out: the menu of Android after it takes nothing out again)
+    const next = removePoint(points, i);
+    if (next && take()) emit(next);
   };
 
   const onAreaDoubleClick = (e: React.MouseEvent<SVGRectElement>) => {
@@ -188,6 +203,7 @@ const NotePoints = ({ points, onChange }: Props) => {
           aria-label={`Point ${i + 1}`}
           onPointerDown={(e) => startDrag(e, i)}
           onDoubleClick={() => emit(removePoint(points, i))}
+          onContextMenu={(e) => onRightClick(e, i)}
         >
           <circle r={POINT_HIT_RADIUS} fill='transparent' />
           <circle className='dot' r={POINT_RADIUS} />

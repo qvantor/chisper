@@ -63,7 +63,9 @@ Dropping a source onto a knob that already has it changes nothing; drag its dot 
 
 The amount is how far a source moves a knob, from −100% to +100% of the knob's range. Drag the dot of the knob up
 or down to set it, in steps of 1%. A negative amount moves the knob down. On knobs that work in octaves, such as
-**Cutoff**, the amount reads in octaves: +50% on Cutoff is about 5.5 octaves.
+**Cutoff**, the amount reads in octaves: +50% on Cutoff is about 5.5 octaves. While you drag, the tooltip shows the
+amount and under it the values the knob moves between, from where the source at 0 puts it to where the source at 1
+takes it, within the knob's range: +2 octaves on Cutoff at 440Hz reads 440Hz → 1.76kHz.
 
 A route is either:
 
@@ -93,7 +95,8 @@ Right-click a knob (on a touch screen, hold it, or hold its dot) and every route
 
 </Figure>
 
-Each route has its source, its amount (drag it right or up to raise it), **Uni | Bi**, a lamp and **×**. The lamp
+Each route has its source, its amount (drag it right or up to raise it), **Uni | Bi**, a lamp and **×**, and under
+them the values it moves the knob between. The lamp
 switches the route off without losing its amount: compare the sound with and without it. **×** removes it.
 **Default** puts the knob back to its default value, **Clear modulation** removes all its routes. A knob without
 routes says *Drag a source tab here to add a modulation*. **Automate in clip** gives the knob a line in the clip of
@@ -196,11 +199,12 @@ Every shape is a line through points, and you can edit any of them; the select t
 
 - **Add a point:** press on the line (a pale point shows where it goes) and drag it straight away.
 - **Move a point:** drag it. It stays between its neighbours; drop it onto a neighbour for a hard step.
-- **Remove a point:** double-click it. The first point can't be removed, and a shape keeps at least two.
+- **Remove a point:** right-click it (on a touch screen, hold it); outside **Env** a double-click removes it too. The
+  first point can't be removed, and a shape keeps at least two.
 - **Bend a segment:** drag the point in its middle up or down; double-click it to make it straight again.
-- **Set the loop point** (in **Env** only): right-click a point (on a touch screen, hold it); a ring marks it. After
-  the first pass the LFO repeats the part from that point to the end of the cycle, shaded on the chart, for as long as
-  the note sounds. Right-click it again to remove it. The point at the very end of the cycle can't be one: dragged
+- **Set the loop point** (in **Env** only): double-click a point (on a touch screen, double-tap it); a ring marks it.
+  After the first pass the LFO repeats the part from that point to the end of the cycle, shaded on the chart, for as
+  long as the note sounds. Double-click it again to remove it. The point at the very end of the cycle can't be one: dragged
   there, it stops being the loop point.
 - Up to 64 points.
 
@@ -267,7 +271,8 @@ counts: the pitch wheel, **Oct** and **Semi** don't change NOTE. A note keeps it
 - **Add a point:** double-click the chart where it should go.
 - **Move a point:** drag it. It stays between its neighbours; drop it onto a neighbour for a jump. The first and the
   last point stay at the ends: they move only up and down.
-- **Remove a point:** double-click it. The first and the last point can't be removed.
+- **Remove a point:** right-click or double-click it (on a touch screen, hold it). The first and the last point
+  can't be removed.
 - **Bend a segment:** drag the point in its middle up or down; double-click it to make it straight again. Hold
   <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac) while you drag and every segment bends by as much.
 - Up to 64 points.

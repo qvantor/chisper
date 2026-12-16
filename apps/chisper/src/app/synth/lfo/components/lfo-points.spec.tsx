@@ -213,118 +213,137 @@ describe('LfoPoints', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('a double click takes a point out, not the first one, none of two', () => {
+  it('a right click takes a point out, not the first one, none of two; no menu', () => {
     const { point, onChange, rerender } = setup(three);
-    fireEvent.doubleClick(point(2));
+    expect(contextMenu(point(2))).toBe(true);
     expect(onChange).toHaveBeenLastCalledWith([three[0], three[2]], undefined);
-    fireEvent.doubleClick(point(1));
+    expect(contextMenu(point(1))).toBe(true);
     expect(onChange).toHaveBeenCalledTimes(1);
     rerender(triangle);
-    fireEvent.doubleClick(point(2));
+    contextMenu(point(2));
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it('in env a right click on a point makes it the loopback point, again none; no menu', () => {
+  it('out of env a double click takes a point out too; a ring none', () => {
+    const { point, onChange } = setup(three, { loop: 1 });
+    expect(names('button')).toEqual(['Point 1', 'Point 2', 'Point 3']);
+    fireEvent.doubleClick(point(3));
+    expect(onChange).toHaveBeenLastCalledWith([three[0], three[1]], 1);
+    fireEvent.doubleClick(point(1));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('in env a double click on a point makes it the loopback point, again none', () => {
     const { point, onChange } = setup(three, { env: true });
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
-    act(() => {
-      point(2).dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(true);
+    fireEvent.doubleClick(point(2));
     expect(onChange).toHaveBeenLastCalledWith(three, 1);
-    fireEvent.contextMenu(point(3));
+    fireEvent.doubleClick(point(3));
     expect(onChange).toHaveBeenLastCalledWith(three, 2);
   });
 
-  it('rings the loopback point of env; a right click on it takes it off', () => {
+  it('rings the loopback point of env; a double click on it takes it off', () => {
     const { onChange } = setup(three, { env: true, loop: 1 });
     expect(names('button')).toEqual(['Point 1', 'Point 2, loopback', 'Point 3']);
     const point = screen.getByRole('button', { name: 'Point 2, loopback' });
     expect(point.querySelector('.ring')).not.toBeNull();
-    fireEvent.contextMenu(point);
+    fireEvent.doubleClick(point);
     expect(onChange).toHaveBeenLastCalledWith(three, undefined);
   });
 
-  it('keeps the loopback point on its point as one before it is added or taken out', () => {
+  it('keeps the loopback point on its point as one before it is added or taken out (a right click in env too)', () => {
     const { area, point, drag, onChange } = setup(three, { env: true, loop: 2 });
     // on the line a sixth into the cycle, before the loop
     drag(area(), [45, 26]);
     expect(onChange.mock.calls[0][1]).toBe(3);
-    fireEvent.doubleClick(point(2));
+    contextMenu(point(2));
     expect(onChange).toHaveBeenLastCalledWith([three[0], three[2]], 1);
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Point 3, loopback' }));
+    contextMenu(screen.getByRole('button', { name: 'Point 3, loopback' }));
     expect(onChange).toHaveBeenLastCalledWith([three[0], three[1]], undefined);
   });
 
-  it('out of env has no loopback point: a right click is the menu of the page, a ring none', () => {
-    const { point, onChange } = setup(three, { loop: 1 });
-    expect(names('button')).toEqual(['Point 1', 'Point 2', 'Point 3']);
-    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
-    act(() => {
-      point(2).dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(false);
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('a right click a press comes with (Ctrl+click) sets the loopback point: the press moves the point no more', () => {
+  it('a right click a press comes with (Ctrl+click) takes the point out: the press moves it no more', () => {
     const { point, onChange } = setup(three, { env: true });
     pointer('pointerdown', point(2), [90, 0]);
     expect(contextMenu(point(2))).toBe(true);
     pointer('pointermove', document, [91, 1]);
     pointer('pointermove', document, [120, 13]);
     pointer('pointerup', document, [120, 13]);
-    expect(onChange.mock.calls).toEqual([[three, 1]]);
+    expect(onChange.mock.calls).toEqual([[[three[0], three[2]], undefined]]);
   });
 
   describe('on a touch screen', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
-    it('a point held still in env becomes the loopback point; the press moves it no more, the menu after it sets nothing', () => {
-      const { point, onChange } = setup(three, { env: true });
-      pointer('pointerdown', point(2), [90, 0], 'touch');
-      // (within 3 px: still)
-      pointer('pointermove', document, [92, 1], 'touch');
-      act(() => jest.advanceTimersByTime(LONG_PRESS - 1));
-      expect(onChange).not.toHaveBeenCalled();
-      act(() => jest.advanceTimersByTime(1));
-      expect(onChange.mock.calls).toEqual([[three, 1]]);
-      // (Android: its menu of the long press)
-      expect(contextMenu(point(2))).toBe(true);
-      pointer('pointermove', document, [120, 13], 'touch');
-      pointer('pointerup', document, [120, 13], 'touch');
-      expect(onChange).toHaveBeenCalledTimes(1);
-      expect(point(2).classList.contains('active')).toBe(false);
-    });
+    it.each([
+      ['out of env', false],
+      ['in env', true],
+    ])(
+      'a point held still %s is taken out; the press moves it no more, the menu after it takes nothing out',
+      (_, env) => {
+        const { point, onChange } = setup(three, { env });
+        pointer('pointerdown', point(2), [90, 0], 'touch');
+        // (within 3 px: still)
+        pointer('pointermove', document, [92, 1], 'touch');
+        act(() => jest.advanceTimersByTime(LONG_PRESS - 1));
+        expect(onChange).not.toHaveBeenCalled();
+        act(() => jest.advanceTimersByTime(1));
+        expect(onChange.mock.calls).toEqual([[[three[0], three[2]], undefined]]);
+        // (Android: its menu of the long press)
+        expect(contextMenu(point(2))).toBe(true);
+        pointer('pointermove', document, [120, 13], 'touch');
+        pointer('pointerup', document, [120, 13], 'touch');
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(point(2).classList.contains('active')).toBe(false);
+      }
+    );
 
-    it('the menu of Android before the long press sets it alone', () => {
-      const { point, onChange } = setup(three, { env: true, loop: 1 });
-      const looped = screen.getByRole('button', { name: 'Point 2, loopback' });
-      pointer('pointerdown', looped, [90, 0], 'touch');
-      expect(contextMenu(looped)).toBe(true);
+    it.each<[string, LfoPoint[], number, [number, number], [number, number], LfoPoint[]]>([
+      ['the first one', three, 1, [0, 52], [0, 26], [[0, 0.5, 0], three[1], three[2]]],
+      [
+        'one of two',
+        triangle,
+        2,
+        [150, 0],
+        [150, 26],
+        [
+          [0, 0, 0],
+          [0.5, 0.5, 0],
+        ],
+      ],
+    ])(
+      'a point that stays (%s) is dragged on after a finger held still; the menu of Android stops it not',
+      (_, points, n, from, to, moved) => {
+        const { point, onChange } = setup(points, { env: true });
+        pointer('pointerdown', point(n), from, 'touch');
+        act(() => jest.advanceTimersByTime(LONG_PRESS));
+        expect(contextMenu(point(n))).toBe(true);
+        expect(onChange).not.toHaveBeenCalled();
+        pointer('pointermove', document, to, 'touch');
+        pointer('pointerup', document, to, 'touch');
+        expect(onChange.mock.calls).toEqual([[moved, undefined]]);
+      }
+    );
+
+    it('the menu of Android before the long press takes it out alone', () => {
+      const { point, onChange } = setup(three, { env: true, loop: 2 });
+      pointer('pointerdown', point(2), [90, 0], 'touch');
+      expect(contextMenu(point(2))).toBe(true);
       act(() => jest.advanceTimersByTime(LONG_PRESS));
       pointer('pointerup', document, [90, 0], 'touch');
-      expect(onChange.mock.calls).toEqual([[three, undefined]]);
+      expect(onChange.mock.calls).toEqual([[[three[0], three[2]], 1]]);
       expect(point(1).classList.contains('active')).toBe(false);
     });
 
-    it('a finger moves a point once past 3 px; then held still it sets nothing', () => {
-      const { point, onChange } = setup(three, { env: true });
+    it('a finger moves a point once past 3 px; then held still it takes nothing out', () => {
+      const { point, onChange } = setup(three);
       pointer('pointerdown', point(2), [90, 0], 'touch');
+      pointer('pointermove', document, [92, 1], 'touch');
+      expect(onChange).not.toHaveBeenCalled();
       pointer('pointermove', document, [120, 13], 'touch');
       act(() => jest.advanceTimersByTime(LONG_PRESS));
       pointer('pointerup', document, [120, 13], 'touch');
       expect(onChange.mock.calls).toEqual([[[three[0], [0.4, 0.75, 0], three[2]], undefined]]);
-    });
-
-    it('out of env a finger moves a point at once, held still it sets nothing', () => {
-      const { point, onChange } = setup(three);
-      pointer('pointerdown', point(2), [90, 0], 'touch');
-      pointer('pointermove', document, [93, 0], 'touch');
-      act(() => jest.advanceTimersByTime(LONG_PRESS));
-      pointer('pointerup', document, [93, 0], 'touch');
-      expect(onChange.mock.calls).toEqual([[[three[0], [0.31, 1, 0], three[2]], undefined]]);
     });
   });
 

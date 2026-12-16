@@ -1,8 +1,8 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { drawn } from '../common/test-utils/canvas';
 import { valueScale } from '../common/utils';
-import { Handle } from './index';
+import { Handle, HandleProps } from './index';
 
 // size m: the knob's radius is 17, the ring of its travel and the arc of a modulation on it are 6 px wide; a
 // knob that takes no modulations has an arc of its travel from 19 to 21 px instead
@@ -579,6 +579,84 @@ describe('Handle modulation', () => {
     expect(modArcs(container)[0].getAttribute('d')?.split('M')).toHaveLength(2);
   });
 
+  describe('the range of the selected route under its amount in the tooltip of its dot', () => {
+    // the tooltip while the dot is held: its amount, then its range
+    const held = () => {
+      pointer('pointerdown', screen.getByTestId('amount-dot'));
+      const shown = [tooltip(), screen.queryByTestId('amount-range')?.textContent];
+      pointer('pointerup', document);
+      return shown;
+    };
+
+    it('the values of the knob as it shows them: from the source at 0 to it at 1, clamped to the travel', () => {
+      const hz = (value: number) => `${value} Hz`;
+      const { rerender } = render(
+        <Handle min={0} max={100} value={30} formatValue={hz} modulations={[modulation(0.5)]} />
+      );
+      expect(held()).toEqual(['50%30 Hz → 80 Hz', '30 Hz → 80 Hz']);
+      rerender(
+        <Handle
+          min={0}
+          max={100}
+          value={30}
+          formatValue={hz}
+          modulations={[{ ...modulation(-0.4), bipolar: true }]}
+        />
+      );
+      expect(held()[1]).toBe('50 Hz → 10 Hz');
+      rerender(<Handle min={0} max={100} value={80} formatValue={hz} modulations={[modulation(0.5)]} />);
+      expect(held()[1]).toBe('80 Hz → 100 Hz');
+      // at the top a route up moves nothing: the value alone
+      rerender(<Handle min={0} max={100} value={100} formatValue={hz} modulations={[modulation(0.5)]} />);
+      expect(held()[1]).toBe('100 Hz');
+    });
+
+    it('along the scale of the knob: log by octaves, a knob of steps its nearest step', () => {
+      const { rerender } = render(
+        <Handle min={20} max={20480} mode='log' precision={1} value={320} modulations={[modulation(0.2)]} />
+      );
+      // 10 octaves: +20% two of them
+      expect(held()[1]).toBe('320 → 1280');
+      rerender(
+        <Handle
+          step={[1, 2, 4, 8, 16]}
+          precision={1}
+          value={2}
+          formatValue={(value) => `1/${value}`}
+          modulations={[modulation(0.3)]}
+        />
+      );
+      // from step 1 by 0.3 × 4 steps: step 2.2, the nearest 2
+      expect(held()[1]).toBe('1/2 → 1/4');
+      // where its routes move it in the scale of modTravel: from 0.25 by 0.125, twice on its steps
+      rerender(
+        <Handle
+          step={[1, 2, 4, 8, 16]}
+          precision={1}
+          value={4}
+          formatValue={(value) => `1/${value}`}
+          modTravel={{ position: 0.25, travel: (share) => 2 * share }}
+          modulations={[modulation(0.125)]}
+        />
+      );
+      expect(held()[1]).toBe('1/4 → 1/8');
+    });
+
+    it('around a cycle (wrap): past the end from the start on', () => {
+      render(
+        <Handle
+          min={0}
+          max={360}
+          value={300}
+          wrap
+          formatValue={(value) => `${value}°`}
+          modulations={[modulation(1 / 3)]}
+        />
+      );
+      expect(held()[1]).toBe('300° → 60°');
+    });
+  });
+
   it('a disabled knob takes no source and hides its routes', () => {
     const { container } = render(
       <Handle min={0} max={1} value={0.5} disabled modTarget='filter.gain' modulations={[modulation(0.25)]} />
@@ -586,5 +664,123 @@ describe('Handle modulation', () => {
     expect(container.querySelector('[data-mod-target]')).toBeNull();
     expect(modArcs(container)).toHaveLength(0);
     expect(screen.queryByTestId('amount-dot')).toBeNull();
+  });
+});
+
+describe('Handle typing', () => {
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+  const setup = (props: Partial<HandleProps> = {}) => {
+    const onChange = jest.fn();
+    const { container } = render(
+      <Handle min={0} max={1} value={0.2} formatValue={percent} label='Mix' onChange={onChange} {...props} />
+    );
+    const knob = container.firstElementChild as Element;
+    const field = () => screen.queryByRole<HTMLInputElement>('textbox', { name: 'Mix value' });
+    // a double click on the knob, the text typed into its field
+    const type = (text: string) => {
+      fireEvent.doubleClick(knob);
+      fireEvent.change(field() as HTMLInputElement, { target: { value: text } });
+      return field() as HTMLInputElement;
+    };
+    return { onChange, knob, field, type };
+  };
+
+  it('a double click opens a field with the value as it shows, focused and selected; Enter sets what it says', () => {
+    const { onChange, knob, field, type } = setup();
+    expect(field()).toBeNull();
+    fireEvent.doubleClick(knob);
+    const input = field() as HTMLInputElement;
+    expect(input.value).toBe('20%');
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 3]);
+    fireEvent.keyDown(type('35'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(0.35);
+    expect(field()).toBeNull();
+  });
+
+  it('a blur sets the value, Escape leaves it as it is; what says no value, or the value it has, sets nothing', () => {
+    const { onChange, field, type } = setup();
+    fireEvent.keyDown(type('50'), { key: 'Escape' });
+    expect(field()).toBeNull();
+    fireEvent.blur(type('50'));
+    expect(onChange.mock.calls).toEqual([[0.5]]);
+    expect(field()).toBeNull();
+    fireEvent.keyDown(type('abc'), { key: 'Enter' });
+    fireEvent.keyDown(type('20'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('a field let go with the text it opened with leaves a value its text rounds as it is', () => {
+    const { onChange, knob, field, type } = setup({ value: 0.354 });
+    fireEvent.doubleClick(knob);
+    expect(field()?.value).toBe('35%');
+    fireEvent.blur(field() as HTMLInputElement);
+    fireEvent.doubleClick(knob);
+    fireEvent.keyDown(field() as HTMLInputElement, { key: 'Enter' });
+    expect(field()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(type('36%'), { key: 'Enter' });
+    expect(onChange.mock.calls).toEqual([[0.36]]);
+  });
+
+  it('a number under the lowest one a knob shows over its -∞: the value of the -∞, never NaN', () => {
+    // (an output level: -∞dB at 0, -108 dB at its lowest step)
+    const formatValue = (value: number) =>
+      value <= 0 ? '-∞dB' : `${(20 * Math.log10(4 * value * value)).toFixed(1)}dB`;
+    const { onChange, type } = setup({ value: 0.5, precision: 1000, formatValue });
+    fireEvent.keyDown(type('-120'), { key: 'Enter' });
+    fireEvent.keyDown(type('-200dB'), { key: 'Enter' });
+    expect(onChange.mock.calls).toEqual([[0], [0]]);
+  });
+
+  it('the events of the field stay in it: its keys are no notes, a press turns nothing, a right click is no menu of the knob', () => {
+    const { onChange, field, type } = setup({ defaultValue: 0.5 });
+    const keys = jest.fn();
+    document.addEventListener('keydown', keys);
+    fireEvent.keyDown(type('3'), { key: 'a' });
+    expect(keys).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', keys);
+    pointer('pointerdown', field() as HTMLInputElement);
+    pointer('pointerup', document);
+    fireEvent.doubleClick(field() as HTMLInputElement);
+    expect(field()?.value).toBe('3');
+    expect(fireEvent.contextMenu(field() as HTMLInputElement)).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('no field on a knob nothing changes, a disabled one, nor from the dot of its routes', () => {
+    const { knob, field } = setup({ onChange: undefined });
+    fireEvent.doubleClick(knob);
+    expect(field()).toBeNull();
+    cleanup();
+    const disabled = setup({ disabled: true });
+    fireEvent.doubleClick(disabled.knob);
+    expect(disabled.field()).toBeNull();
+    cleanup();
+    const route = {
+      id: 'env2',
+      color: '#f1c40f',
+      amount: 0.25,
+      label: 'env2',
+      selected: true,
+      onChange: jest.fn(),
+    };
+    const routed = setup({ modulations: [route] });
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'env2' }));
+    expect(routed.field()).toBeNull();
+  });
+
+  it('a knob of steps takes the step typed', () => {
+    const { onChange, type } = setup({
+      min: 1,
+      max: 4,
+      value: 1,
+      step: [1, 2, 4],
+      formatValue: (value) => `×${value}`,
+    });
+    fireEvent.keyDown(type('4'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith(4);
   });
 });

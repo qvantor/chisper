@@ -133,9 +133,9 @@ describe('LfoChart', () => {
     ).toEqual(['Point 1', 'Point 2']);
   });
 
-  it('a right click on a point of a shape in env makes the shape points of its own and the point their loopback', () => {
+  it('a double click on a point of a shape in env makes the shape points of its own and the point their loopback', () => {
     const { onPointsChange } = setup({ mode: 'env' });
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 2' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Point 2' }));
     expect(onPointsChange).toHaveBeenCalledWith(shapePoints('sine'), 1);
   });
 

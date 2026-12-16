@@ -4,17 +4,18 @@ import { arc } from 'd3-shape';
 import cls from 'classnames';
 import { number, vector2d } from '@chisper/math';
 import { theme } from '../common/constants';
-import { absoluteCenterX, absoluteCenterXY } from '../common/styles';
+import { absoluteCenterX, absoluteCenterXY, text12 } from '../common/styles';
 import { ScaleMode, valueScale } from '../common/utils';
 import { Tooltip } from '../tooltip';
 import { ValueTooltip } from '../tooltip/value-tooltip';
 import { Label } from '../label';
 import { MarkCanvas, useLiveMark, useModulations, usePickupMark } from '../common/utils/use-mod-mark';
-import { ModTravel, OFF_OPACITY } from '../common/utils/mod-routes';
+import { ModTravel, OFF_OPACITY, routeRange } from '../common/utils/mod-routes';
 import { AMOUNT_DOT_SIZE, RoutesDot } from '../amount-dot';
 import { MOD_TARGET_ATTR } from '../mod-drag';
 import { modDragHighlight } from '../mod-drag/highlight';
 import { useControlMenu } from '../control-menu';
+import { shownText, typedValue } from './typed-value';
 
 // a modulation of the knob: a source (an envelope) moves it by amount, a share of its range in its scale
 // (-1..1); a dot at the top left has a section of the color of each route, the route of the selected source
@@ -115,6 +116,7 @@ const sizes: Record<
 };
 
 const Root = styled.div`
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -205,6 +207,33 @@ const ModMark = styled.canvas<StyledProps>`
 const Dot = styled(RoutesDot)`
   z-index: 4;
 `;
+
+// the value typed (a double click on the knob): a small dark screen over its label, over everything of the knob
+const ValueField = styled.input`
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 5;
+  box-sizing: border-box;
+  width: 64px;
+  height: 18px;
+  padding: 0 4px;
+  border: none;
+  border-radius: ${theme.borderRadius.s};
+  background: ${theme.colors.primaryDark};
+  box-shadow: 0 0 0 1px ${theme.colors.accent};
+  color: ${theme.colors.white};
+  ${text12};
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  touch-action: manipulation;
+`;
+
+// the events of the field stay in it: a press doesn't turn the knob, a double click (a word selected) types nothing
+// again, a right click is the menu of the field (not of the knob), the keys aren't notes
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 // the ring of the travel on the edge of the knob, the arc of the selected route covers it
 const TRACK_WIDTH = 6;
@@ -365,6 +394,24 @@ export const Handle = ({
     [spans, ring]
   );
 
+  // the values a route moves the knob between, as it shows its value: a share of its travel the value there (of a
+  // knob of steps the nearest step), from where it is in the scale of its routes
+  const valueAt = React.useMemo(() => {
+    const scale = valueScale(mode)
+      .domain(step ? [0, step.length - 1] : [min, max])
+      .range([0, 1]);
+    return (at: number) => {
+      const shown = step
+        ? step[Math.round(scale.invert(at))]
+        : number.thresholds(number.round(scale.invert(at), precision), min, max);
+      return formatValue?.(shown) ?? shown;
+    };
+  }, [mode, step, min, max, precision, formatValue]);
+  const range = React.useMemo(
+    () => routeRange(modTravel?.position ?? share, valueAt, wrap, modTravel?.travel),
+    [modTravel, share, valueAt, wrap]
+  );
+
   // a right click or a long press: the routes, Default, Clear modulation
   const menu = useControlMenu({
     name,
@@ -375,12 +422,35 @@ export const Handle = ({
     max,
     onChange,
     modulations: disabled ? undefined : routes,
+    routeRange: range,
     onClearModulations,
     midiTarget,
   });
   const { pickupMark, pickupShown } = usePickupMark(markCanvases[size], menu.midi?.pickup ?? null);
   const liveShare = React.useCallback((live: number) => toShare(toAngle(live)), [toAngle]);
   const { liveMark, liveShown } = useLiveMark(markCanvases[size], liveValue, liveShare);
+
+  // the text typed into the field of the value (a double click: the value as it shows), null while there is none;
+  // Enter or a blur sets the value it says, Escape leaves the knob as it is, and so does the text it opened with (the
+  // value it shows may be rounded: 35% of 0.354)
+  const [typing, setTyping] = React.useState<string | null>(null);
+  // (a field let go once: its blur as it goes sets nothing again)
+  const editing = React.useRef(false);
+  const opened = React.useRef('');
+  const startTyping = () => {
+    if (!onChange || disabled) return;
+    editing.current = true;
+    opened.current = shownText(formatValue, value);
+    setTyping(opened.current);
+  };
+  const endTyping = (text: string | null) => {
+    if (!editing.current) return;
+    editing.current = false;
+    setTyping(null);
+    if (text === null || text === opened.current) return;
+    const typed = typedValue(text, { min, max, step, mode, precision, formatValue });
+    if (typed !== null && Number.isFinite(typed) && typed !== value) onChange?.(typed);
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     const initialPosition = vector2d.fromMouseEvent(e);
@@ -416,6 +486,7 @@ export const Handle = ({
       <Root
         onPointerDown={onPointerDown}
         onContextMenu={menu.onContextMenu}
+        onDoubleClick={startTyping}
         className={cls({ disabled: disabled })}
         {...(modTarget && !disabled && { [MOD_TARGET_ATTR]: modTarget })}
         {...menu.midiAttrs}
@@ -456,9 +527,32 @@ export const Handle = ({
               )}
             </g>
           </Svg>
-          {modulations.length > 0 && <Dot modulations={modulations} onLongPress={menu.open} style={dot} />}
+          {modulations.length > 0 && (
+            <Dot modulations={modulations} onLongPress={menu.open} routeRange={range} style={dot} />
+          )}
         </HandleContainer>
         {label && <Label>{label}</Label>}
+        {typing !== null && (
+          <ValueField
+            aria-label={name ? `${name} value` : 'Value'}
+            autoFocus
+            value={typing}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setTyping(e.currentTarget.value)}
+            onBlur={(e) => endTyping(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') endTyping(e.currentTarget.value);
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                endTyping(null);
+              }
+            }}
+            onPointerDown={stop}
+            onDoubleClick={stop}
+            onContextMenu={stop}
+          />
+        )}
         {menu.menu}
       </Root>
     </Tooltip>

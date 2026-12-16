@@ -1,3 +1,4 @@
+import React from 'react';
 import { number } from '@chisper/math';
 
 export interface Route {
@@ -55,6 +56,53 @@ export const routeSpans = (
   if (start < 1) spans.push([start, 1]);
   if (end > 0) spans.push([0, end]);
   return spans;
+};
+
+// the shares of the travel a route puts a control at with its source at 0 and at 1: from `position` to position +
+// amount, a bipolar one from position - amount / 2 to position + amount / 2 (the ends of its spans, in the order of
+// the levels), each clamped to the travel or around it (`wrap`). With `travel` the shares are of the scale of the
+// routes (ModTravel), its ends mapped to the travel before they are clamped
+export const routeEnds = (
+  position: number,
+  { amount, bipolar }: Route,
+  wrap = false,
+  travel?: ModTravel['travel']
+): [number, number] => {
+  const end = (share: number) => (travel ? number.thresholds(travel(share), 0, 1) : toTravel(share, wrap));
+  return bipolar
+    ? [end(position - amount / 2), end(position + amount / 2)]
+    : [end(position), end(position + amount)];
+};
+
+// the values a route moves a control between, as the control shows them (`valueAt` a share of its travel): the value
+// with its source at 0, then at 1 (routeEnds)
+export type RouteValues = [React.ReactNode, React.ReactNode];
+export type RouteRange = (route: Route) => RouteValues;
+
+export const routeRange =
+  (
+    position: number,
+    valueAt: (share: number) => React.ReactNode,
+    wrap = false,
+    travel?: ModTravel['travel']
+  ): RouteRange =>
+  (route) => {
+    const [from, to] = routeEnds(position, route, wrap, travel);
+    return [valueAt(from), valueAt(to)];
+  };
+
+const plain = (text: React.ReactNode): text is string | number =>
+  typeof text === 'string' || typeof text === 'number';
+
+// both ends read alike: the route doesn't move the control (an amount of 0, the control at an end)
+export const sameValues = ([from, to]: RouteValues) => plain(from) && plain(to) && `${from}` === `${to}`;
+
+// the range as a line: `440 Hz → 1.2 kHz`, one value where both read alike
+export const rangeText = (values: RouteValues): React.ReactNode => {
+  const [from, to] = values;
+  if (sameValues(values)) return `${from}`;
+  if (plain(from) && plain(to)) return `${from} → ${to}`;
+  return React.createElement(React.Fragment, null, from, ' → ', to);
 };
 
 // the routes of a control that sound now (while voices play), not those switched off

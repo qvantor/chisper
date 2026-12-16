@@ -3,8 +3,13 @@ import { isTextInput } from '../../synth/common/modules/keyboard-controller';
 
 // the arrows: a step back or on through the list
 const STEPS: Record<string, 1 | -1> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
-// those that step from a field of a line too (the search: they move no caret in it)
+// those that step from the search too (a line: they move no caret in it), never from another field (the value typed
+// into a knob of the card)
 const LINE_STEPS = new Set(['ArrowUp', 'ArrowDown']);
+// the attribute of the field of the search of a list
+export const BROWSER_SEARCH_ATTR = 'data-browser-search';
+const isSearch = (target: EventTarget | null) =>
+  target instanceof Element && target.hasAttribute(BROWSER_SEARCH_ATTR);
 
 // the keys of what is over the browser are its own: the Report confirm of the card (a popover), a dialog (Save, Edit
 // info)
@@ -42,7 +47,7 @@ export const useBrowserKeys = (on: boolean, { onToggle, onStep, onClose }: Keys)
     }
     const direction = STEPS[e.key];
     if (!direction) return;
-    if (field && !(LINE_STEPS.has(e.key) && e.target instanceof HTMLInputElement)) return;
+    if (field && !(LINE_STEPS.has(e.key) && isSearch(e.target))) return;
     e.preventDefault();
     if (!e.repeat) onStep(direction);
   });

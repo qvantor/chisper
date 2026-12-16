@@ -5,7 +5,7 @@ import { ModeOption, ModePlate } from './index';
 
 const options: ModeOption<number>[] = [
   { id: 0, label: 'Off', icon: <svg data-testid='icon-off' />, off: true },
-  { id: 1, label: 'Bend +', icon: <svg data-testid='icon-up' />, hint: 'Squeezes the middle' },
+  { id: 1, label: 'Bend +', icon: <svg data-testid='icon-up' /> },
   { id: 2, label: 'PWM', icon: <svg data-testid='icon-pwm' /> },
 ];
 
@@ -67,7 +67,7 @@ describe('ModePlate', () => {
     expect(plate.classList.contains('compact')).toBe(true);
   });
 
-  it('opens the menu of every mode, the current one checked, with their glyphs and hints', async () => {
+  it('opens the menu of every mode, the current one checked, with their glyphs and names alone', async () => {
     const { user, plate } = setup(1);
     expect(menu()).toBeNull();
     await user.click(plate);
@@ -78,7 +78,7 @@ describe('ModePlate', () => {
     expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Off', 'Bend +', 'PWM']);
     expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
     expect(within(items[1]).queryByTestId('icon-up')).not.toBeNull();
-    expect(items[1].textContent).toContain('Squeezes the middle');
+    expect(items.map((item) => item.textContent)).toEqual(['Off', 'Bend +', 'PWM']);
     expect(within(list as HTMLElement).getByText('Warp mode')).toBeDefined();
   });
 

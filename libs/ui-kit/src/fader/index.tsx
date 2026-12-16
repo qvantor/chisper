@@ -7,7 +7,7 @@ import { theme } from '../common/constants';
 import { scaleTicks, TickKind } from '../common/constants/scale-ticks';
 import { valueScale } from '../common/utils';
 import { MarkCanvas, useModulations, usePickupMark } from '../common/utils/use-mod-mark';
-import { OFF_OPACITY } from '../common/utils/mod-routes';
+import { OFF_OPACITY, routeRange } from '../common/utils/mod-routes';
 import { Tooltip } from '../tooltip';
 import { ValueTooltip } from '../tooltip/value-tooltip';
 import { Label } from '../label';
@@ -257,6 +257,15 @@ export const Fader = ({
     spans,
   } = useModulations(routes, disabled, position, MARK_CANVAS);
   const [span] = spans;
+  // the values a route moves the fader between, as it shows its value
+  const range = React.useMemo(
+    () =>
+      routeRange(position, (at) => {
+        const shown = toValue(at);
+        return formatValue?.(shown) ?? shown;
+      }),
+    [position, toValue, formatValue]
+  );
 
   // a right click or a long press: the routes, Default, Clear modulation; under the body
   const menu = useControlMenu({
@@ -268,6 +277,7 @@ export const Fader = ({
     max,
     onChange,
     modulations: disabled ? undefined : routes,
+    routeRange: range,
     onClearModulations,
     midiTarget,
   });
@@ -385,7 +395,7 @@ export const Fader = ({
           {pickupShown && <ModMark {...pickupMark} data-testid='fader-pickup-mark' />}
           {modulations.length > 0 && (
             <DotBox ref={dotRef}>
-              <Dot modulations={modulations} onLongPress={menu.open} />
+              <Dot modulations={modulations} onLongPress={menu.open} routeRange={range} />
             </DotBox>
           )}
           <ModHighlight />
