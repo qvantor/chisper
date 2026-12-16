@@ -180,11 +180,12 @@ export const usePackBrowser = ({
     openItem(row, presetsOf(of));
     choose(row);
   };
-  // a row clicked: its preset opens and its clip plays (Stop of the one heard)
+  // a row clicked (its Play, or the row): its preset opens and its clip plays, a use of the pack (Stop of the one heard)
   const playRow = (row: PackPreset) => {
     if (!pack) return;
     if (auditionBlock) return openRow(pack, row);
     if (pack.presets.indexOf(row) === heardNow(pack)) return stopListening();
+    featureUsed('pack', 'play');
     listen(pack, row);
   };
   // Play of the card: the selected row of the pack (none: its first), Stop while one of it plays (`all`: PLAY ALL

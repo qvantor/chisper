@@ -87,7 +87,12 @@ describe('the menu of a control', () => {
     const dialog = screen.getByRole('dialog', { name: 'Filter cutoff' });
     expect(dialog.textContent).toContain('Filter cutoff30 Hz');
     const rows = within(dialog).getAllByTestId('menu-route');
-    expect(rows.map((row) => row.textContent)).toEqual(['ENV250%UniBi', 'LFO1±40%UniBi']);
+    // under each the values it moves the knob between, from its source at 0 to its source at 1: a bipolar one of a
+    // negative amount from above the value down
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'ENV250%UniBi30 Hz→80 Hz',
+      'LFO1±40%UniBi50 Hz→10 Hz',
+    ]);
     // a route switched off: its lamp off, its row faded
     expect(within(rows[0]).getByRole('button', { name: 'ENV2 on' }).getAttribute('aria-pressed')).toBe(
       'true'
@@ -163,10 +168,32 @@ describe('the menu of a control', () => {
     );
     const lfo = screen.getByRole('slider', { name: 'LFO1 amount' });
     expect(lfo.getAttribute('aria-valuetext')).toBe('±20%');
+    // its range follows the amount (the values as they are without formatValue): the arrow between the two ends, a
+    // column each side of it
+    const ranges = screen.getAllByTestId('menu-route-range');
+    expect(ranges.map((line) => Array.from(line.children, (part) => part.textContent))).toEqual([
+      ['30', '→', '80'],
+      ['40', '→', '20'],
+    ]);
     pointer('pointerdown', lfo, [100, 100]);
     pointer('pointermove', document, [100, 150]);
     expect(lfo1.onChange).toHaveBeenLastCalledWith(-0.7);
     pointer('pointerup', document, [100, 150]);
+    // one value alone where the route moves nothing (at the top)
+    rerender(
+      <Handle
+        min={0}
+        max={100}
+        value={100}
+        label='Cutoff'
+        defaultValue={50}
+        onChange={onChange}
+        modulations={[env2]}
+      />
+    );
+    expect(Array.from(screen.getByTestId('menu-route-range').children, (part) => part.textContent)).toEqual([
+      '100',
+    ]);
   });
 
   it('Default sets the default within the range and closes, it is disabled at the default', () => {
@@ -377,6 +404,8 @@ describe('the menu of the other controls', () => {
     );
     fireEvent.contextMenu(screen.getByRole('slider', { name: 'Semi' }));
     expect(screen.getByRole('dialog', { name: 'Semi' })).toBeTruthy();
+    // +50% of 24 from 7: clamped to the top of its range
+    expect(screen.getByTestId('menu-route-range').textContent).toBe('7→12');
     fireEvent.click(screen.getByRole('button', { name: 'Remove ENV2' }));
     expect(env2.onRemove).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Default/ }));

@@ -12,6 +12,7 @@ import {
   snapshotScope,
 } from './plugins/snapshot';
 import { createQueryClient } from './query-client';
+import { useNoBrowserMenu } from './no-browser-menu';
 
 export {
   AppProvider,
@@ -43,6 +44,7 @@ const Root = styled.div`
 
 export const App = ({ children }: React.PropsWithChildren) => {
   const isMobile = useIsMobile();
+  useNoBrowserMenu();
   return (
     <QueryClientProvider client={queryClient}>
       <AppProvider initial={{}}>

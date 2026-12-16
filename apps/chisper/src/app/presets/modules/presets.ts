@@ -251,8 +251,10 @@ const isInit = () => currentHash() === INIT_HASH;
 const isDirty = (loadedHash: string | null, hash = currentHash()) =>
   loadedHash !== null && hash !== loadedHash;
 
-// the state of the tab (sessionStorage): what a reload would lose, the url keeps only the id of a chosen preset
-const TAB_STATE_KEY = 'presetState';
+// the state of the tab (sessionStorage): what a reload would lose, the url keeps only the id of a chosen preset.
+// Not `presetState`: the tabs of before 2026-12-16 kept there the paths of the old library of tables (`ESW Core
+// Tables/…`, gone since 13.12), each reload loaded them again into a 404; a new key forgets them once
+const TAB_STATE_KEY = 'presetTabState';
 
 interface TabState {
   current: CurrentPreset | null;

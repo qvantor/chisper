@@ -68,7 +68,9 @@ Ziehst du eine Quelle auf einen Regler, der sie schon hat, ändert sich nichts; 
 Die Stärke gibt an, wie weit eine Quelle einen Regler bewegt, von −100 % bis +100 % seines Bereichs. Zieh den Punkt
 des Reglers nach oben oder unten, um sie einzustellen, in Schritten von 1 %. Eine negative Stärke bewegt den Regler
 nach unten. Bei Reglern, die in Oktaven arbeiten, etwa **Cutoff**, wird die Stärke in Oktaven angezeigt: +50 % auf
-Cutoff sind etwa 5,5 Oktaven.
+Cutoff sind etwa 5,5 Oktaven. Während du ziehst, zeigt der Tooltip die Stärke und darunter die Werte, zwischen
+denen sich der Regler bewegt: von dort, wo ihn die Quelle bei 0 lässt, bis dorthin, wo sie ihn bei 1 hinbringt,
+innerhalb seines Bereichs. +2 Oktaven auf Cutoff bei 440Hz zeigen 440Hz → 1.76kHz.
 
 Eine Route ist entweder:
 
@@ -100,7 +102,7 @@ Reglers stehen in einer Liste.
 </Figure>
 
 Jede Route zeigt ihre Quelle, ihre Stärke (nach rechts oder oben ziehen, um sie zu erhöhen), **Uni | Bi**, eine
-Lampe und **×**. Die Lampe schaltet die Route aus, ohne ihre Stärke zu verlieren: So vergleichst du den Sound mit
+Lampe und **×**, darunter die Werte, zwischen denen sie den Regler bewegt. Die Lampe schaltet die Route aus, ohne ihre Stärke zu verlieren: So vergleichst du den Sound mit
 und ohne sie. **×** entfernt sie. **Default** setzt den Regler auf seinen Standardwert zurück, **Clear modulation**
 entfernt alle seine Routen. Ein Regler ohne Routen sagt *Drag a source tab here to add a modulation*. **Automate in
 clip** gibt dem Regler eine Linie im Clip der Piano Roll ([weiter unten](#automate-in-clip)). **MIDI Learn** weist den
@@ -208,13 +210,13 @@ Jede Form ist eine Linie durch Punkte, und du kannst jeden davon bearbeiten; die
 - **Punkt hinzufügen:** Drück auf die Linie (ein blasser Punkt zeigt, wo er hinkommt) und zieh ihn gleich weiter.
 - **Punkt verschieben:** Zieh ihn. Er bleibt zwischen seinen Nachbarn; lass ihn auf einen Nachbarn fallen, und du
   bekommst eine harte Stufe.
-- **Punkt entfernen:** Doppelklick darauf. Der erste Punkt lässt sich nicht entfernen, und eine Form behält
-  mindestens zwei.
+- **Punkt entfernen:** Rechtsklick darauf (auf dem Touchscreen: ihn gedrückt halten); außerhalb von **Env** entfernt
+  ihn auch ein Doppelklick. Der erste Punkt lässt sich nicht entfernen, und eine Form behält mindestens zwei.
 - **Segment biegen:** Zieh den Punkt in seiner Mitte nach oben oder unten; ein Doppelklick darauf macht es wieder
   gerade.
-- **Loop-Punkt setzen** (nur in **Env**): Rechtsklick auf einen Punkt (auf dem Touchscreen: ihn gedrückt halten);
+- **Loop-Punkt setzen** (nur in **Env**): Doppelklick auf einen Punkt (auf dem Touchscreen: ihn zweimal antippen);
   ein Ring markiert ihn. Nach dem ersten Durchlauf wiederholt der LFO den Teil von diesem Punkt bis zum Ende des
-  Zyklus, im Diagramm schattiert, solange die Note klingt. Ein weiterer Rechtsklick entfernt ihn. Der Punkt ganz am
+  Zyklus, im Diagramm schattiert, solange die Note klingt. Ein weiterer Doppelklick entfernt ihn. Der Punkt ganz am
   Ende des Zyklus kann keiner sein: Dorthin gezogen, ist er kein Loop-Punkt mehr.
 - Bis zu 64 Punkte.
 
@@ -285,7 +287,8 @@ klingt.
 - **Punkt hinzufügen:** Doppelklick ins Diagramm, wo er hin soll.
 - **Punkt verschieben:** Zieh ihn. Er bleibt zwischen seinen Nachbarn; lass ihn auf einen Nachbarn fallen, und es
   entsteht ein Sprung. Der erste und der letzte Punkt bleiben an den Enden: Sie bewegen sich nur nach oben und unten.
-- **Punkt entfernen:** Doppelklick darauf. Der erste und der letzte Punkt lassen sich nicht entfernen.
+- **Punkt entfernen:** Rechtsklick oder Doppelklick darauf (auf dem Touchscreen: ihn gedrückt halten). Der erste und
+  der letzte Punkt lassen sich nicht entfernen.
 - **Segment biegen:** Zieh den Punkt in seiner Mitte nach oben oder unten; ein Doppelklick darauf macht es wieder
   gerade. Halte beim Ziehen <kbd>Alt</kbd> (<kbd>Option</kbd> auf dem Mac), und jedes Segment biegt sich um gleich
   viel.

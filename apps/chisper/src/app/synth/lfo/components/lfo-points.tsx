@@ -82,16 +82,16 @@ interface Props {
 }
 
 // the points of the shape of an LFO on its chart: each dragged within its neighbours (onto one: a step; the first
-// stays at the start of the cycle), a double click takes it out (two stay, the first too); between two the point
-// of the curve of their segment, as the envelopes have it (the last segment to the start of the cycle too); a
-// press within ADD_RADIUS of the line adds a point there (shown before, translucent) and drags it on. In env a right
-// click on a point (Ctrl+click, a long press of Android) or a long press on a touch screen (useLongPress: a finger
-// moves it only once past a few px) makes it the loopback point (a ring around it), or none again:
-// the press moves it no more. Points added or taken out before it keep it on its point; dragged to the end of the
-// cycle it loops nothing, none (back within the drag: again). No keys: a point is a place, not a value
+// stays at the start of the cycle), a right click (Ctrl+click, a long press of Android) or a long press on a touch
+// screen (useLongPress: a finger moves it only once past a few px) takes it out (two stay, the first too): the press
+// moves it no more (one that stays moves at once and is held on); between two the point of the curve of their segment, as the envelopes have it (the last segment
+// to the start of the cycle too); a press within ADD_RADIUS of the line adds a point there (shown before,
+// translucent) and drags it on. A double click takes a point out too, but in env, where it makes it the loopback
+// point (a ring around it), or none again. Points added or taken out before it keep it on its point; dragged to the
+// end of the cycle it loops nothing, none (back within the drag: again). No keys: a point is a place, not a value
 export const LfoPoints = ({ points, loop, env = false, line, onChange }: Props) => {
   const { scaleX, scaleY } = useLineChartContext();
-  // the press of a point while it is held: taken once it set the loopback point
+  // the press of a point while it is held: taken once it took the point out
   const { track, take } = useLongPress();
   const [active, setActive] = React.useState<number | null>(null);
   const [ghost, setGhost] = React.useState<[number, number] | null>(null);
@@ -105,14 +105,18 @@ export const LfoPoints = ({ points, loop, env = false, line, onChange }: Props) 
     if (next) onChange(next, nextLoop);
   };
 
-  // point i of `base` as the loopback point (`baseLoop` the one it has), or none again
-  const setLoop = (base: readonly LfoPoint[], baseLoop: number | undefined, i: number) => {
-    const next = toggleLoop(base, baseLoop, i);
-    if (next) onChange([...base], next.loop);
+  // point i of `base` taken out (`baseLoop` its loopback point, kept on its point)
+  const remove = (base: readonly LfoPoint[], baseLoop: number | undefined, i: number) =>
+    emit(removePoint(base, i), loopAfterRemove(baseLoop, i));
+
+  // point i as the loopback point, or none again
+  const setLoop = (i: number) => {
+    const next = toggleLoop(points, loop, i);
+    if (next) onChange([...points], next.loop);
   };
 
   // point i of `base` (its loopback point `baseLoop`) follows the pointer from where it was pressed; `waits`: a
-  // finger in env, held still it makes the point the loopback point instead
+  // finger on a point that can go, held still it takes the point out instead
   const startDrag = (
     e: React.PointerEvent,
     base: readonly LfoPoint[],
@@ -125,7 +129,7 @@ export const LfoPoints = ({ points, loop, env = false, line, onChange }: Props) 
     let last = base;
     const tracked = track(e, {
       waits,
-      onLongPress: () => setLoop(base, baseLoop, i),
+      onLongPress: () => remove(base, baseLoop, i),
       onMove: (move) => {
         const next = movePoint(
           last,
@@ -175,13 +179,12 @@ export const LfoPoints = ({ points, loop, env = false, line, onChange }: Props) 
     startDrag(e, next.points, next.index, nextLoop);
   };
 
-  const onLoop = (e: React.MouseEvent, i: number) => {
-    if (!env) return;
+  const onRightClick = (e: React.MouseEvent, i: number) => {
     // (no menu of the page or of MIDI Learn)
     e.preventDefault();
-    // (the press it comes with, Ctrl+click or a long press of Android, moves the point no more; a long press set it:
-    // the menu of Android after it sets nothing again)
-    if (take()) setLoop(points, loop, i);
+    // (the press it comes with, Ctrl+click or a long press of Android, moves the point no more, but one that stays; a
+    // long press took it out: the menu of Android after it takes nothing out again)
+    if (removePoint(points, i) !== null && take()) remove(points, loop, i);
   };
 
   return (
@@ -221,10 +224,16 @@ export const LfoPoints = ({ points, loop, env = false, line, onChange }: Props) 
             role='button'
             aria-label={looped ? `Point ${i + 1}, loopback` : `Point ${i + 1}`}
             onPointerDown={(e) =>
-              startDrag(e, points, i, loop, env && (e.pointerType === 'touch' || e.pointerType === 'pen'))
+              startDrag(
+                e,
+                points,
+                i,
+                loop,
+                (e.pointerType === 'touch' || e.pointerType === 'pen') && removePoint(points, i) !== null
+              )
             }
-            onDoubleClick={() => emit(removePoint(points, i), loopAfterRemove(loop, i))}
-            onContextMenu={(e) => onLoop(e, i)}
+            onDoubleClick={() => (env ? setLoop(i) : remove(points, loop, i))}
+            onContextMenu={(e) => onRightClick(e, i)}
           >
             <circle r={POINT_HIT_RADIUS} fill='transparent' />
             {looped && <circle className='ring' r={POINT_RADIUS + 2.5} />}

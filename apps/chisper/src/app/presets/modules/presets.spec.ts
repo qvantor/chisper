@@ -76,14 +76,14 @@ const fullItem = (id: string) => presetListItem(id, id);
 // the state of the tab before a reload: its preset (the hash it was loaded with) and the attack of its sound
 const storeTabState = (current: CurrentPreset | null, attack: number, loadedAttack?: number) =>
   sessionStorage.setItem(
-    'presetState',
+    'presetTabState',
     JSON.stringify({
       current,
       loadedHash: loadedAttack === undefined ? null : presetHash(preset('', loadedAttack).data),
       data: preset('', attack).data,
     })
   );
-const tabState = () => JSON.parse(sessionStorage.getItem('presetState') ?? 'null');
+const tabState = () => JSON.parse(sessionStorage.getItem('presetTabState') ?? 'null');
 
 // resolves pending getPreset promises
 const flush = () => new Promise((resolve) => jest.requireActual('timers').setImmediate(resolve));
@@ -1097,7 +1097,7 @@ describe('presets model', () => {
     ])('%s in the storage is ignored', async (_, raw) => {
       getUrlPresetIdMock.mockReturnValue('p1');
       getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.5)));
-      sessionStorage.setItem('presetState', raw);
+      sessionStorage.setItem('presetTabState', raw);
       const {
         model: [{ $current }],
       } = setup();
@@ -1105,6 +1105,50 @@ describe('presets model', () => {
 
       expect(getPresetMock).toHaveBeenCalledWith('p1');
       expect($current.value).toEqual({ id: 'p1', name: 'Preset p1' });
+    });
+
+    // the key of before 2026-12-16: its tables were of the old library, gone, a 404 at every reload
+    describe('a state under the old key is forgotten', () => {
+      const storeOld = (current: CurrentPreset) =>
+        sessionStorage.setItem(
+          'presetState',
+          JSON.stringify({
+            current,
+            loadedHash: null,
+            data: {
+              env: { e1: { attack: 0.3 } },
+              osc1: { p: ['ESW Core Tables', 'ESW Core Tables/Basics/Basic Shapes.wav'] },
+            },
+          })
+        );
+
+      it('the preset opened on start: a popular one opens again', async () => {
+        getTopPresetsMock.mockResolvedValue(['b'].map(listItem));
+        getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.5)));
+        storeOld({ id: 'a', name: 'Preset a', auto: true });
+        const {
+          env: [{ $envelopes }],
+          model: [{ $current }],
+        } = setup();
+        await flush();
+
+        expect(getPresetMock).toHaveBeenCalledWith('b');
+        expect($current.value).toEqual({ id: 'b', name: 'Preset b', auto: true });
+        expect($envelopes.value.env1.attack).toBe(0.5);
+      });
+
+      it('the preset of the link: loaded again', async () => {
+        getUrlPresetIdMock.mockReturnValue('p1');
+        getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.5)));
+        storeOld({ id: 'p1', name: 'Preset p1' });
+        const {
+          model: [{ $current }],
+        } = setup();
+        await flush();
+
+        expect(getPresetMock).toHaveBeenCalledWith('p1');
+        expect($current.value).toEqual({ id: 'p1', name: 'Preset p1' });
+      });
     });
 
     it('keeps the edits of a preset, not a clean one: its link opens it', () => {
@@ -1210,7 +1254,7 @@ describe('presets model', () => {
       jest.useFakeTimers();
       getUrlPresetIdMock.mockReturnValue('p1');
       sessionStorage.setItem(
-        'presetState',
+        'presetTabState',
         JSON.stringify({
           current: { id: 'p1', name: 'Preset p1' },
           loadedHash: presetHash(withMacros('p1', 0.25, 0.75).data),
@@ -1230,7 +1274,7 @@ describe('presets model', () => {
       stopModels();
 
       const { macros: _, ...before } = tabState();
-      sessionStorage.setItem('presetState', JSON.stringify(before));
+      sessionStorage.setItem('presetTabState', JSON.stringify(before));
       const {
         model: [{ $current, $presetMacros: $restored }],
       } = setupMacros();
@@ -1242,7 +1286,7 @@ describe('presets model', () => {
       getUrlPresetIdMock.mockReturnValue('p1');
       getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.5)));
       sessionStorage.setItem(
-        'presetState',
+        'presetTabState',
         JSON.stringify({
           current: { id: 'p1', name: 'Preset p1' },
           loadedHash: null,
@@ -1596,7 +1640,7 @@ describe('presets model', () => {
       expect($recent.value).toEqual(['y', 'z']);
       // (a key of another kind changes neither)
       localStorage.setItem('presetFavorites', JSON.stringify(['w']));
-      stored('presetState');
+      stored('presetTabState');
       expect($favorites.value).toEqual(['x']);
 
       localStorage.clear();

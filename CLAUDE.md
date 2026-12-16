@@ -755,7 +755,7 @@ destination`.
   a Rise longer than the pass frozen (the Rise at the time the pass ended, between the shares of the pass at two
   points, however late a point tells it) and nothing of it worked out, its blocks flat: the Audio Unit freezes them too; the end level is the last level of the table of Env, of the points at x 1 or
   the first one, a mode into or out of Env sends a table. A loopback point, `loop` of the snapshot an index of the
-  points (a right click in Env, a ring, the part shaded), loops the part from its x to the end; it goes as `loopback`
+  points (a double click in Env, a ring, the part shaded), loops the part from its x to the end; it goes as `loopback`
   in the state (its 10th value, 1 none). One set in the hold loops as if from the end of the pass (its cycles from the
   last point that counted them, `at` of `EnvPass`; a route of Rate goes on in the hold), one taken away on the loop
   holds the end at once (`looping`): whenever a runner began, the same level. Its Phase is a place on the pass: a new one glides there in a line (by the

@@ -133,6 +133,14 @@ describe('AmountDot', () => {
     expect(document.getElementById('tooltip')?.textContent ?? '±35%').toContain('±35%');
   });
 
+  it('shows its range under the amount while held', () => {
+    setup({ amount: -0.35, bipolar: true, range: '60 Hz → 25 Hz' });
+    pointer('pointerdown', screen.getByRole('slider', { name: 'ENV 2' }), [0, 0]);
+    expect(screen.getByTestId('amount-range').textContent).toBe('60 Hz → 25 Hz');
+    expect(document.getElementById('tooltip')?.textContent).toBe('±35%60 Hz → 25 Hz');
+    pointer('pointerup', document, [0, 0]);
+  });
+
   it('a press does not reach the knob under it', () => {
     const onKnob = jest.fn();
     render(

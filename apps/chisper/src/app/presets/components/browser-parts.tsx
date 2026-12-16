@@ -18,6 +18,7 @@ import { categoryPath, PresetInfo, PresetListItem, PresetSort, tagLabel } from '
 import { PrimitiveBS, useBehaviorSubject } from '@chisper/rxjs-react';
 import { Choice, Key, RetryKey, ScreenKey, ScreenTheme, TipWrap } from '../../common/components';
 import { ListTab, PresetBrowserState, RowActions } from '../hooks/use-preset-browser';
+import { BROWSER_SEARCH_ATTR } from '../hooks/use-browser-keys';
 import { PlayIcon, StopIcon } from './feature-icons';
 
 const { colors } = theme;
@@ -87,7 +88,7 @@ const Search = styled(Input)`
 `;
 
 // the field of the search: what is typed stays in it (a key renders the field alone), the browser takes it trimmed
-// once the typing pauses
+// once the typing pauses; the up and down arrows step the list from it (BROWSER_SEARCH_ATTR)
 export const SearchField = ({
   $search,
   placeholder,
@@ -101,6 +102,7 @@ export const SearchField = ({
       prefix={<AiOutlineSearch />}
       placeholder={placeholder}
       allowClear
+      {...{ [BROWSER_SEARCH_ATTR]: true }}
       value={useBehaviorSubject($search)}
       onChange={(e) => $search.next(e.target.value)}
     />

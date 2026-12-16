@@ -368,7 +368,8 @@ describe('the packs of the browser', () => {
     await user.click(cover(/^8-Bit Retro/));
     await waitFor(() => expect(presets[0].$auditioning.value).toBe('r2'));
     expect(presets[0].$playAll.value).toEqual(RETRO.presets);
-    expect(features()).toEqual(['pack:open', 'pack:play_all']);
+    // (the row clicked: a Play of a row)
+    expect(features()).toEqual(['pack:open', 'pack:play_all', 'pack:play']);
   });
 
   it.each([
@@ -467,6 +468,21 @@ describe('the packs of the browser', () => {
     await user.click(within(await row('Engine Loop')).getByRole('button', { name: 'Stop its clip' }));
     expect(presets[0].$auditioning.value).toBeNull();
     expect(track[1].endAudition).toHaveBeenCalledTimes(2);
+  });
+
+  it('a Play of a row is a use of the pack, its Stop none', async () => {
+    const { user, presets } = await openPacks();
+    await user.click(cover(/^8-Bit Retro/));
+    await waitFor(() => expect(presets[0].$auditioning.value).toBe('r1'));
+    const { features } = recordAnalytics();
+
+    await user.click(within(await row('8-Bit Coin')).getByRole('button', { name: 'Stop its clip' }));
+    expect(presets[0].$auditioning.value).toBeNull();
+    expect(features()).toEqual([]);
+
+    await user.click(within(await row('8-Bit Jump')).getByRole('button', { name: 'Play 8-Bit Jump' }));
+    await waitFor(() => expect(presets[0].$auditioning.value).toBe('r2'));
+    expect(features()).toEqual(['pack:play']);
   });
 
   it('a sound effect heard to its end: Space plays it again, an arrow opens the next without a sound', async () => {

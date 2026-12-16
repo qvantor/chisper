@@ -324,7 +324,7 @@ describe('LfoSection', () => {
   it('gives back on LFO the shape S&H took the place of: its points and their loopback point', () => {
     const { lfos } = setup();
     act(() => lfos[1].setMode('lfo1', 'env'));
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 3' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Point 3' }));
     const before = lfos[0].$lfos.value.lfo1;
     fireEvent.click(screen.getByRole('button', { name: 'S&H' }));
     expect(lfos[0].$lfos.value.lfo1).not.toHaveProperty('loop');
@@ -334,14 +334,14 @@ describe('LfoSection', () => {
     expect(screen.getByTestId('lfo-loop')).toBeInTheDocument();
   });
 
-  it('in env a right click on a point of the chart makes it the loopback point, the shape points of its own', () => {
+  it('in env a double click on a point of the chart makes it the loopback point, the shape points of its own', () => {
     const { lfos } = setup();
     act(() => lfos[1].setMode('lfo1', 'env'));
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 3' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Point 3' }));
     expect(lfos[0].$lfos.value.lfo1).toMatchObject({ mode: 'env', points: shapePoints('sine'), loop: 2 });
     expect(screen.getByTestId('lfo-loop')).toBeInTheDocument();
     expect(screen.getAllByRole('combobox')[0]).toHaveValue('custom');
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Point 3, loopback' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Point 3, loopback' }));
     expect(lfos[0].$lfos.value.lfo1).not.toHaveProperty('loop');
     expect(screen.queryByTestId('lfo-loop')).toBeNull();
   });

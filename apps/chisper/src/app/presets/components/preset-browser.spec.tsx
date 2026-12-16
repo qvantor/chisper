@@ -1158,6 +1158,16 @@ describe('PresetBrowser', () => {
       await waitFor(() => expect(presets[0].$current.value?.id).toBe('t2'));
     });
 
+    it('another field (the value typed into a knob of the card) keeps its up and down arrows', async () => {
+      const { user, presets } = await ready();
+      const knobField = document.body.appendChild(document.createElement('input'));
+      await user.click(knobField);
+      await user.keyboard('{ArrowDown}{ArrowUp}');
+      knobField.remove();
+      expect(getPresetMock).not.toHaveBeenCalled();
+      expect(presets[0].$current.value?.id).toBe('t1');
+    });
+
     // a track with notes in its loop
     const looping = () => {
       const track = fakeTrack();

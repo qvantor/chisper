@@ -228,6 +228,22 @@ describe('Fader modulation', () => {
     expect(screen.getAllByTestId('amount-dot-section')).toHaveLength(1);
   });
 
+  it('the tooltip of its dot has the range of the selected route under its amount, in the values of the fader', () => {
+    render(
+      <Fader
+        min={0}
+        max={1}
+        precision={100}
+        value={0.5}
+        formatValue={(value) => `${Math.round(value * 100)}%`}
+        modulations={[modulation(-0.75)]}
+      />
+    );
+    pointer('pointerdown', screen.getByRole('slider', { name: 'env2' }), 0);
+    expect(screen.getByTestId('amount-range').textContent).toBe('50% → 0%');
+    pointer('pointerup', document, 0);
+  });
+
   // over the track above the slot: as a press there it would jump to the max
   it("pressing the dot of the routes doesn't jump, dragging from it moves relative", () => {
     const onChange = jest.fn();

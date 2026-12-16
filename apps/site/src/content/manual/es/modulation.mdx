@@ -69,7 +69,9 @@ Soltar una fuente sobre una perilla que ya la tiene no cambia nada; en su lugar,
 La cantidad es cuánto mueve una fuente a una perilla, de −100 % a +100 % del rango de la perilla. Arrastra el punto
 de la perilla hacia arriba o hacia abajo para fijarla, en pasos de 1 %. Una cantidad negativa mueve la perilla
 hacia abajo. En las perillas que trabajan en octavas, como **Cutoff**, la cantidad se lee en octavas: +50 % en
-Cutoff son unas 5,5 octavas.
+Cutoff son unas 5,5 octavas. Mientras arrastras, el texto emergente muestra la cantidad y debajo los valores entre
+los que se mueve la perilla, desde donde la deja la fuente en 0 hasta donde la lleva la fuente en 1, dentro del
+rango de la perilla: +2 octavas en Cutoff a 440Hz se leen 440Hz → 1.76kHz.
 
 Una ruta puede ser:
 
@@ -101,7 +103,7 @@ sus rutas en una sola lista.
 </Figure>
 
 Cada ruta tiene su fuente, su cantidad (arrástrala a la derecha o hacia arriba para subirla), **Uni | Bi**, una luz
-y **×**. La luz apaga la ruta sin perder su cantidad: así comparas el sonido con y sin ella. **×** la quita.
+y **×**, y debajo los valores entre los que mueve la perilla. La luz apaga la ruta sin perder su cantidad: así comparas el sonido con y sin ella. **×** la quita.
 **Default** devuelve la perilla a su valor por defecto y **Clear modulation** quita todas sus rutas. Una perilla
 sin rutas dice *Drag a source tab here to add a modulation* (arrastra aquí la pestaña de una fuente para añadir una
 modulación). **Automate in clip** le da a la perilla una línea en el clip del piano roll
@@ -210,12 +212,13 @@ pasa entonces a decir *Custom*.
 - **Añadir un punto:** pulsa sobre la línea (un punto pálido muestra dónde irá) y arrástralo sin soltar.
 - **Mover un punto:** arrástralo. Se queda entre sus vecinos; suéltalo encima de un vecino para crear un escalón
   brusco.
-- **Quitar un punto:** haz doble clic en él. El primer punto no se puede quitar, y una forma conserva al menos dos.
+- **Quitar un punto:** haz clic derecho en él (en una pantalla táctil, mantenlo pulsado); fuera de **Env**, un doble
+  clic también lo quita. El primer punto no se puede quitar, y una forma conserva al menos dos.
 - **Curvar un tramo:** arrastra hacia arriba o hacia abajo el punto de su centro; con un doble clic vuelve a quedar
   recto.
-- **Poner el punto de loop** (solo en **Env**): haz clic derecho en un punto (en una pantalla táctil, mantenlo
-  pulsado); un anillo lo marca. Después de la primera pasada, el LFO repite la parte que va de ese punto al final del
-  ciclo, sombreada en el gráfico, mientras suena la nota. Haz clic derecho otra vez para quitarlo. El punto del final
+- **Poner el punto de loop** (solo en **Env**): haz doble clic en un punto (en una pantalla táctil, tócalo dos
+  veces); un anillo lo marca. Después de la primera pasada, el LFO repite la parte que va de ese punto al final del
+  ciclo, sombreada en el gráfico, mientras suena la nota. Haz doble clic otra vez para quitarlo. El punto del final
   mismo del ciclo no puede serlo: si lo arrastras hasta ahí, deja de ser el punto de loop.
 - Hasta 64 puntos.
 
@@ -286,7 +289,8 @@ conserva su nivel mientras suena.
 - **Añadir un punto:** haz doble clic en el gráfico donde deba ir.
 - **Mover un punto:** arrástralo. Se queda entre sus vecinos; suéltalo sobre un vecino para hacer un salto. El
   primer y el último punto se quedan en los extremos: solo se mueven hacia arriba y hacia abajo.
-- **Quitar un punto:** haz doble clic en él. El primer y el último punto no se pueden quitar.
+- **Quitar un punto:** haz clic derecho o doble clic en él (en una pantalla táctil, mantenlo pulsado). El primer y el
+  último punto no se pueden quitar.
 - **Curvar un segmento:** arrastra hacia arriba o hacia abajo el punto de su centro; con un doble clic vuelve a
   quedar recto. Mantén pulsada <kbd>Alt</kbd> (<kbd>Option</kbd> en un Mac) mientras arrastras y todos los segmentos
   se curvan lo mismo.

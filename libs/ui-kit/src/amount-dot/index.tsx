@@ -5,7 +5,7 @@ import cls from 'classnames';
 import { number } from '@chisper/math';
 import { theme } from '../common/constants';
 import { singlePointerTracker } from '../common/utils';
-import { OFF_OPACITY } from '../common/utils/mod-routes';
+import { OFF_OPACITY, rangeText, RouteRange } from '../common/utils/mod-routes';
 import { Tooltip } from '../tooltip';
 import { ValueTooltipContent } from '../tooltip/value-tooltip';
 import type { HandleModulation } from '../handle';
@@ -24,6 +24,8 @@ export interface AmountDotProps {
   onLongPress?: () => void;
   // the tooltip while it is held: the amount in the units of the knob (+2.4 oct, +35%; ±35% of a bipolar one)
   formatAmount?: (amount: number) => React.ReactNode;
+  // under the amount in the tooltip: the values the route moves the control between (routeRange)
+  range?: React.ReactNode;
   // the route moves the control around its value; Shift+click switches it (onPolarity)
   bipolar?: boolean;
   onPolarity?: (bipolar: boolean) => void;
@@ -59,6 +61,16 @@ const Root = styled.div`
   &.passive {
     cursor: inherit;
   }
+`;
+
+// the amount, the range under it: both centered
+const AmountTooltip = styled(ValueTooltipContent)`
+  text-align: center;
+`;
+
+const Range = styled.span`
+  display: block;
+  color: ${theme.colors.primaryLowContrast};
 `;
 
 const Fill = styled.div`
@@ -135,6 +147,7 @@ const AmountSlider = ({
   onChange,
   onLongPress,
   formatAmount,
+  range,
   bipolar = false,
   onPolarity,
   label,
@@ -176,7 +189,14 @@ const AmountSlider = ({
   };
 
   return (
-    <Tooltip content={<ValueTooltipContent>{amountText(amount, bipolar, formatAmount)}</ValueTooltipContent>}>
+    <Tooltip
+      content={
+        <AmountTooltip>
+          {amountText(amount, bipolar, formatAmount)}
+          {range !== undefined && <Range data-testid='amount-range'>{range}</Range>}
+        </AmountTooltip>
+      }
+    >
       <Root
         className={className}
         style={style}
@@ -189,6 +209,8 @@ const AmountSlider = ({
         onPointerDown={onPointerDown}
         // it takes no focus, nor gives it to the control it is in: the keys stay those of the notes
         onMouseDown={(e) => e.preventDefault()}
+        // (nor a double click: the value of the knob isn't typed)
+        onDoubleClick={(e) => e.stopPropagation()}
       >
         {children}
       </Root>
@@ -198,7 +220,8 @@ const AmountSlider = ({
 
 // the routes on a control, next to it: a dot with a section of the color of each source and the sign of a
 // modulation; with the amount of a route (of the selected source: the arc or the bar on the control shows it)
-// dragged up or down it changes, a long press opens the menu of the control (a route is removed there)
+// dragged up or down it changes (its tooltip the amount and under it the range), a long press opens the menu of the
+// control (a route is removed there)
 export const AmountDot = ({ colors, off, amount, label, className, style, ...route }: AmountDotProps) => {
   const sections = (
     <Fill>
@@ -224,15 +247,18 @@ export const AmountDot = ({ colors, off, amount, label, className, style, ...rou
 
 // the dot of the routes on a control (a knob or a fader with routes): a section of each, in their order (one
 // switched off faded); with a route of the selected source it changes that one, a long press on it opens the menu of
-// the control (onLongPress; without a selected route the press goes to the control)
+// the control (onLongPress; without a selected route the press goes to the control); `routeRange` the values a route
+// moves the control between, under its amount in the tooltip
 export const RoutesDot = ({
   modulations,
   onLongPress,
+  routeRange,
   className,
   style,
 }: {
   modulations: HandleModulation[];
   onLongPress?: () => void;
+  routeRange?: RouteRange;
   className?: string;
   style?: React.CSSProperties;
 }) => {
@@ -247,6 +273,7 @@ export const RoutesDot = ({
       label={shown ? shown.label : modulations.map(({ id, label }) => label ?? id).join(', ')}
       onChange={shown?.onChange}
       formatAmount={shown?.formatAmount}
+      range={shown && routeRange && rangeText(routeRange(shown))}
       bipolar={shown?.bipolar}
       onPolarity={shown?.onPolarity}
       className={className}

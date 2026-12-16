@@ -9,7 +9,7 @@ import { number } from '@chisper/math';
 import { theme } from '../common/constants';
 import { text10, text12, textBold12 } from '../common/styles';
 import { singlePointerTracker } from '../common/utils';
-import { OFF_OPACITY } from '../common/utils/mod-routes';
+import { OFF_OPACITY, RouteRange, RouteValues, sameValues } from '../common/utils/mod-routes';
 import { Lamp } from '../lamp';
 import { AMOUNT_TRAVEL, amountText, stepAmount } from '../amount-dot';
 import type { HandleModulation } from '../handle';
@@ -30,6 +30,8 @@ export interface ControlMenuProps {
   // the routes on it, an array (maybe empty) if it takes them: the amount of each dragged on its row, each
   // switched on or off, bipolar or not, removed; Clear modulation removes them all
   modulations?: HandleModulation[];
+  // the values a route moves the control between (routeRange): a line under its row
+  routeRange?: RouteRange;
   onClearModulations?: () => void;
   // its id of MIDI Learn: the menu has its items (MIDI Learn, Remove MIDI CC) under the routes
   midiTarget?: string;
@@ -108,11 +110,14 @@ const HeaderValue = styled.span`
   font-variant-numeric: tabular-nums;
 `;
 
+// a route: its source and amount (AmountDrag) and its keys (Keys) on a line, under the first its range (Range), as
+// wide as it
 const Row = styled.div`
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(28px, auto) auto;
   align-items: center;
-  gap: 5px;
-  min-height: 28px;
+  column-gap: 5px;
   padding-right: 2px;
 
   & + & {
@@ -120,15 +125,65 @@ const Row = styled.div`
   }
 
   @media (pointer: coarse) {
-    min-height: 36px;
+    grid-template-rows: minmax(36px, auto) auto;
   }
+`;
+
+// Uni | Bi, the lamp, ×
+const Keys = styled.div`
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+`;
+
+// the values the route moves the control between, under the line of its amount: the arrow over its middle (an amount
+// of 0, the knob's own value), the value at 0 of the source left of it, the one at 1 right of it; one value alone
+// over the middle
+const Range = styled.div`
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  padding: 0 5px 4px;
+  ${text10};
+  line-height: 13px;
+  color: ${theme.colors.primaryHighContrast};
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  .off > & {
+    opacity: 0.5;
+  }
+`;
+
+const RangeEnd = styled.span`
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  &:first-child {
+    text-align: right;
+  }
+`;
+
+const RangeArrow = styled.span`
+  padding: 0 4px;
+`;
+
+const RangeValue = styled.span`
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 `;
 
 // the source and the amount of a route, dragged as a value of a strip: right or up raises the amount, left or
 // down lowers it (AMOUNT_TRAVEL px from -100% to +100%, as its dot); the line under them shows it from its middle
 const AmountDrag = styled.div`
+  grid-column: 1;
+  grid-row: 1;
   position: relative;
-  flex: 1 1;
   min-width: 0;
   align-self: stretch;
   margin: 2px 0;
@@ -351,7 +406,7 @@ const POLARITIES = [
   ['Bi', true],
 ] as const;
 
-const RouteRow = ({ route }: { route: HandleModulation }) => {
+const RouteRow = ({ route, range }: { route: HandleModulation; range?: RouteValues }) => {
   const { label = route.id, color, amount, bipolar = false, off, formatAmount } = route;
   const { onChange, onPolarity, onOff, onRemove } = route;
   const [trackPointer] = React.useState(singlePointerTracker);
@@ -406,26 +461,41 @@ const RouteRow = ({ route }: { route: HandleModulation }) => {
           />
         </AmountLine>
       </AmountDrag>
-      {onPolarity && (
-        <Polarity role='group' aria-label={`${label} polarity`}>
-          {POLARITIES.map(([name, value]) => (
-            <PolarityOption
-              key={name}
-              type='button'
-              className={cls({ current: bipolar === value })}
-              aria-pressed={bipolar === value}
-              onClick={() => bipolar !== value && onPolarity(value)}
-            >
-              {name}
-            </PolarityOption>
-          ))}
-        </Polarity>
-      )}
-      {onOff && <Lamp on={!off} color={color} label={`${label} on`} onChange={(on) => onOff(!on)} />}
-      {onRemove && (
-        <Remove type='button' aria-label={`Remove ${label}`} onClick={onRemove}>
-          <CloseOutlined aria-hidden />
-        </Remove>
+      <Keys>
+        {onPolarity && (
+          <Polarity role='group' aria-label={`${label} polarity`}>
+            {POLARITIES.map(([name, value]) => (
+              <PolarityOption
+                key={name}
+                type='button'
+                className={cls({ current: bipolar === value })}
+                aria-pressed={bipolar === value}
+                onClick={() => bipolar !== value && onPolarity(value)}
+              >
+                {name}
+              </PolarityOption>
+            ))}
+          </Polarity>
+        )}
+        {onOff && <Lamp on={!off} color={color} label={`${label} on`} onChange={(on) => onOff(!on)} />}
+        {onRemove && (
+          <Remove type='button' aria-label={`Remove ${label}`} onClick={onRemove}>
+            <CloseOutlined aria-hidden />
+          </Remove>
+        )}
+      </Keys>
+      {range && (
+        <Range data-testid='menu-route-range'>
+          {sameValues(range) ? (
+            <RangeValue>{range[0]}</RangeValue>
+          ) : (
+            <>
+              <RangeEnd>{range[0]}</RangeEnd>
+              <RangeArrow>→</RangeArrow>
+              <RangeEnd>{range[1]}</RangeEnd>
+            </>
+          )}
+        </Range>
       )}
     </Row>
   );
@@ -580,6 +650,7 @@ const ControlMenu = ({
   max = Infinity,
   onChange,
   modulations,
+  routeRange,
   onClearModulations,
   midiTarget,
 }: ControlMenuProps & { anchor: DOMRect; onClose: () => void }) => {
@@ -607,7 +678,7 @@ const ControlMenu = ({
       {rows ? (
         <div>
           {modulations?.map((route) => (
-            <RouteRow key={route.id} route={route} />
+            <RouteRow key={route.id} route={route} range={routeRange?.(route)} />
           ))}
         </div>
       ) : null}
