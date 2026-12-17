@@ -21,11 +21,7 @@ pub(crate) const ZERO: &[f32] = &[0.0];
 
 /// what a source reads of its voice at its first sample
 pub(crate) struct StartCx<'a> {
-    pub params: &'a Params<'a>,
-    // the first sample in the block
-    pub i: usize,
     pub store: &'a Store,
-    pub modulation: &'a Modulation,
     // the share of the note: the lowest unison voice of every oscillator starts at it (the first random share of the
     // first oscillator on: dsp/measurements/phases.json)
     pub note_share: f64,

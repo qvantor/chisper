@@ -14,6 +14,8 @@ import { keyTip, TIP_DELAY, TIP_STYLES } from '../switch-key';
 export interface ModeOption<T> {
   id: T;
   label: string;
+  // its name on the plate where the label is wider than it (PD for PD (OSC 2)); the menu has the label
+  short?: string;
   // its glyph in currentColor (28 × 20)
   icon: React.ReactNode;
   // the mode that does nothing (Off): the plate unlit
@@ -241,7 +243,7 @@ export const ModePlate = <T,>({
         >
           <GlyphBox>{current.icon}</GlyphBox>
           <NameRow>
-            {!compact && <Label>{current.label}</Label>}
+            {!compact && <Label>{current.short ?? current.label}</Label>}
             <Caret />
           </NameRow>
         </Plate>

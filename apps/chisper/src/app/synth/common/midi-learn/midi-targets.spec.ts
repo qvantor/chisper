@@ -115,6 +115,24 @@ describe('midi targets', () => {
     });
   });
 
+  it('chooses the Warp mode of an oscillator among those of its menu, PD naming the other one', () => {
+    const { target, osc2 } = setup();
+    const [first, second] = ['osc1', 'osc2'].map((id) => target<ChoiceTarget>(`${id}.warpMode`));
+    expect(first.options.at(-1)).toBe('PD (OSC 2)');
+    expect(second.options).toEqual([
+      'Off',
+      'Bend +',
+      'Bend -',
+      'Bend +/-',
+      'PWM',
+      'Quantize',
+      'Sync',
+      'PD (OSC 1)',
+    ]);
+    second.set(7);
+    expect(osc2[0].$warpMode.value).toBe(7);
+  });
+
   it('chooses the mode of an LFO among Retrig, Free and Env', () => {
     const { target, lfos } = setup();
     const mode = target<ChoiceTarget>('lfo2.mode');

@@ -10,7 +10,8 @@ import type { VoiceParam } from './wavetable-osc-params';
 export interface VoiceOscOptions {
   // the table in the store, a voice plays its latest version
   table: string;
-  // voices 1..8, detune 0 (spread at the start of the note) plays one
+  // voices 1..8, detune 0 (spread at the start of the note) plays one, unless it carries PD of an oscillator of more
+  // than one voice (each of its voices reads one of those)
   unison: number;
   // shares of a period: the start phase of every unison voice and the most of its random shift (1: any phase)
   phase: number;

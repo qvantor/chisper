@@ -44,7 +44,8 @@ Cómo una tabla se convierte en sonido, y cómo recorrerla, se cuenta en
 ## Warp: doblar, comprimir o escalonar el frame
 
 **Warp** cambia la forma del frame mientras suena: el oscilador recorre algunas partes del ciclo más deprisa y
-otras más despacio, lo recorre a escalones o lo vuelve a empezar, así que la misma tabla da un timbre nuevo. Elige
+otras más despacio, lo recorre a escalones, lo vuelve a empezar o deja que el otro oscilador lo empuje, así que la
+misma tabla da un timbre nuevo. Elige
 el modo en el botón a la derecha de la perilla **Warp**, junto a **Wave** (un clic abre el menú de los modos, cada
 uno con su curva), y cuánto con la perilla. Funciona con cualquier tabla, y la onda del centro del oscilador
 muestra el frame tal como lo oyes.
@@ -69,6 +70,15 @@ muestra el frame tal como lo oyes.
   el corte da los armónicos duros y brillantes del sonido clásico de la sincronización; una envolvente o un LFO en
   la perilla da el barrido típico de la sincronización. Las notas muy agudas con la perilla muy subida se quedan en
   silencio: el frame sonaría por encima de lo que se oye.
+- **PD (OSC 2)** en Osc 1, **PD (OSC 1)** en Osc 2: distorsión de fase por el otro oscilador. Su onda empuja a este
+  oscilador hacia delante y hacia atrás por el frame, así que el frame suena como el otro lo mueve: al 0 % el frame
+  tal cual; con la perilla un poco subida, un timbre más brillante; más arriba, metálico, y cerca del 100 % un
+  estruendo denso, casi de ruido. El otro oscilador lo mueve tal como suena: su tabla y su frame, su propio **Warp**
+  y su altura (**Oct**, **Semi**, **Fine**: a la misma altura o a octavas justas el timbre sigue limpio, otros
+  intervalos dan tonos de campana), pero no su **Gain** ni su **Pan**: baja su **Gain** para oír solo este
+  oscilador. Con el otro oscilador apagado, PD suena como **Off**; si los dos están en PD, Osc 2 sigue a Osc 1 y
+  Osc 1 suena como **Off**. Con unísono, cada voz sigue a la voz del otro oscilador del mismo número (si el otro
+  tiene menos voces, vuelve a contarlas desde el principio).
 
 La perilla acepta envolventes y LFO como cualquier otra: un LFO en **Warp** da un barrido vivo, casi vocal. Si
 cambias el modo mientras suena una nota, esta pasa al nuevo con un fundido cruzado, sin saltos.

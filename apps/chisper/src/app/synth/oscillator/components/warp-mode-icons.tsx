@@ -24,8 +24,15 @@ const point = (phi: number, read: number): [number, number] => [
 
 // the points of the map of `mode` at `knob` across the glyph; where it wraps (PWM at the end of its ramp) it goes up
 // to the top and straight down (Sync where its ratio crosses a cycle, between two steps); the steps of Quantize
-// straight up (or down) where they change
+// straight up (or down) where they change; PD a sine of the other oscillator moving the diagonal
 export const warpGlyphPoints = (mode: number, knob: number) => {
+  // (PD: the phase moved by its depth under a sine of the other oscillator, the offset of its depth left out)
+  if (mode === warp.WARP_PD_OSC) {
+    const depth = warp.warpParam(mode, knob) * warp.PD_GAIN;
+    return Array.from({ length: STEPS + 1 }, (_, i) =>
+      point(i / STEPS, i / STEPS + depth * Math.sin((2 * Math.PI * i) / STEPS))
+    );
+  }
   const points: [number, number][] = [];
   const steps = mode === warp.WARP_QUANTIZE;
   const ratio = mode === warp.WARP_SYNC ? warp.warpParam(mode, knob) : 0;

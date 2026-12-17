@@ -526,6 +526,50 @@ const OSC_SCENES = [
       ),
     ],
   }),
+  // PD of the other oscillator (warp.rs pd_phases: the phases of each sample moved by the signal of the other, their
+  // levels by the step of each in f32 lanes, a log2 of their bits; the other into taps of its own first): still at a
+  // low note and at a high one, a unison of 2 by 3 as LFO 2 moves its frames, LFO 1 on the knob of OSC 2 reading OSC 1;
+  // in every browser the bits of Node
+  oscScene('wavetable, PD of the other oscillator, LFO 1 on it', {
+    frames: OSC_RATE / 2,
+    warps: ['pd-osc'],
+    tables: { a: [saw(2048, 200), saw(1024, 300, 0.7)], b: [saw(2048, 1)] },
+    lfos: [lfo('sine'), lfo('triangle'), lfo('saw-up'), lfo('square')],
+    voices: [
+      note(
+        [
+          { table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 7, warp: 0.4 },
+          { table: 'b', unison: 1, phase: 0, phaseRand: 0 },
+        ],
+        { frequency: 110, detune2: 700, gain2: 0.3 }
+      ),
+      note(
+        [
+          { table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 7, warp: 0.6 },
+          { table: 'b', unison: 1, phase: 0, phaseRand: 0 },
+        ],
+        { frequency: 3000, detune2: 1200, gain2: 0 }
+      ),
+      note(
+        [
+          { table: 'a', unison: 2, phase: 0.2, phaseRand: 0, warpMode: 7, warp: 0.5 },
+          { table: 'a', unison: 3, phase: 0, phaseRand: 0 },
+        ],
+        { frequency: 660, spread1: 10, spread2: 20, position1: 0.2, detune2: -1200 },
+        [],
+        { routes: [{ source: 5, param: 'position1', amount: 1, min: 0, max: 1 }] }
+      ),
+      note(
+        [
+          { table: 'b', unison: 1, phase: 0, phaseRand: 0 },
+          { table: 'a', unison: 1, phase: 0, phaseRand: 0, warpMode: 7, warp: 0.5 },
+        ],
+        { frequency: 220, detune1: 500 },
+        [],
+        { routes: [{ source: 4, param: 'warp2', amount: 0.4, min: 0, max: 1, bipolar: true }] }
+      ),
+    ],
+  }),
   // the pan of the oscillators (a balance of their channels: f32 lanes and their tails): still on a unison of 1, 3
   // and 8 (the centre voice into the sides, the gains of the side voices), with a width and a blend that moves (the
   // mixes of the channels), moved by LFO 1 (its gains a sample), by ENV 2 past the side (clamped); in every browser

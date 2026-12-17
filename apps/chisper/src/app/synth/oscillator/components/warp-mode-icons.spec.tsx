@@ -71,4 +71,14 @@ describe('the glyphs of the Warp modes', () => {
       expect(y === py || (x === px && y < py)).toBe(true);
     });
   });
+
+  it('draws PD as the diagonal moved up and back down by a sine of the other oscillator, from corner to corner', () => {
+    const points = warpGlyphPoints(warp.WARP_PD_OSC, 0.37);
+    expect(points[0]).toEqual([6, 18]);
+    expect(points.at(-1)).toEqual([22, 2]);
+    // a quarter of the cycle in (the diagonal at y 14) over it, three quarters under it; it rises all along
+    expect(ys(warp.WARP_PD_OSC, 0.37)[16]).toBeLessThan(14 - 1);
+    expect(ys(warp.WARP_PD_OSC, 0.37)[48]).toBeGreaterThan(6 + 1);
+    points.slice(1).forEach(([, y], i) => expect(y).toBeLessThan(points[i][1]));
+  });
 });

@@ -7,13 +7,15 @@ import { useOscillator1, useOscillator2 } from '../../common/modules';
 
 interface OscillatorComponentParams {
   useOscillator: typeof useOscillator1;
+  // the other one (what PD of its Warp reads)
+  useOtherOscillator: typeof useOscillator1;
   name: string;
   // the prefix of its modulation targets
   target: 'osc1' | 'osc2';
 }
 
 const OscillatorComponentFactory =
-  ({ useOscillator, name, target }: OscillatorComponentParams) =>
+  ({ useOscillator, useOtherOscillator, name, target }: OscillatorComponentParams) =>
   () => {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     const [model, actions] = useOscillator();
@@ -26,7 +28,13 @@ const OscillatorComponentFactory =
     };
     return (
       <Section name={name} active={active} onClick={toggle} midiTarget={`${target}.on`}>
-        <Oscillator {...model} {...actions} useOscillator={useOscillator} target={target} />
+        <Oscillator
+          {...model}
+          {...actions}
+          useOscillator={useOscillator}
+          useOtherOscillator={useOtherOscillator}
+          target={target}
+        />
       </Section>
     );
   };
@@ -34,10 +42,12 @@ const OscillatorComponentFactory =
 export const Oscillator1 = OscillatorComponentFactory({
   name: 'Osc 1',
   useOscillator: useOscillator1,
+  useOtherOscillator: useOscillator2,
   target: 'osc1',
 });
 export const Oscillator2 = OscillatorComponentFactory({
   name: 'Osc 2',
   useOscillator: useOscillator2,
+  useOtherOscillator: useOscillator1,
   target: 'osc2',
 });

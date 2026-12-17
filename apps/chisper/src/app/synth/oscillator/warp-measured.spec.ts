@@ -3,11 +3,12 @@ import { join } from 'path';
 import FFT from 'fft.js';
 import { warp } from '@chisper/math';
 import { WARP_MODES, type WarpMode } from '@chisper/preset-schema';
-import { turns } from '../../../test-utils/measures';
+import { dB, turns } from '../../../test-utils/measures';
 import { oscScope, seeded, storeWith, VOICE_DEFAULTS } from '../../../test-utils/voice-dsp';
 import { createVoiceSharedWasm, createVoiceWasm } from '../common/wavetable/wavetable-osc-wasm';
 import type { VoiceParam } from '../common/wavetable/wavetable-osc-params';
 import type { EnvelopeParams } from '../common/envelope/envelope-curve';
+import { lfoTable, RETRIG } from '../common/lfo/lfo-curve';
 
 // The Warp of an oscillator against the renders of the Audio Unit (scripts/renders/run.mjs --only=warp): the map of
 // the phase of each mode by its knob (the one the chart draws: warp-model.spec holds it to the core), the harmonics
@@ -16,7 +17,9 @@ import type { EnvelopeParams } from '../common/envelope/envelope-curve';
 // of the oscillator benchmark (scripts/bench-osc/sound.mjs: a Kaiser window, ±14 bins a harmonic), how bright Bend -,
 // Bend +/-, Quantize and Sync play a saw and a ramp at D2 and D4 (the harmonics to 16 kHz), the steps of Quantize a
 // cycle, the ratio of Sync by its knob, its level at a reset, its slave under a knob that moves. Sync is rendered at
-// the quality 1× of the reference (its reset a jump, as ours): its rows of the other quality are left out
+// the quality 1× of the reference (its reset a jump, as ours): its rows of the other quality are left out. PD of the
+// other oscillator at the end: its law, what of the other moves it, its sidebands, a saw by a sine, its aliasing, a
+// unison, the one-pole of its depth, its depth under LFO 1 at 0.5 to 100 Hz
 
 type Mode = Exclude<WarpMode, 'off'>;
 type Table = 'saw' | 'sine' | 'cos';
@@ -44,6 +47,16 @@ const RENDERED: {
   syncRatio: { warp: number; k: number; c: number; worst: number }[];
   syncReset: { warp: number; quality: number; near: number; far: number }[];
   syncMoving: { tau: number; error: number; running: { tau: number; error: number } };
+  pdLaw: { warp: number; depth: number; offset: number }[];
+  pdSignal: { case: string; multiples: number[]; offset: number; depths: number[]; level?: number }[];
+  pdStart: { osc: 'A' | 'B'; ratio: number; onset: number; phase: number }[];
+  pdUnison: { a: number; b: number; voice: number; sidebands: number[] }[];
+  pdMoving: { tau: number; knobTau: number };
+  pdLfo: { tau: number; knobTau: number };
+  pdLfoRates: { hz: number; tau: number; window: number; depths: [number, number][] }[];
+  pdSidebands: { ratio: string; warp: number; lines: [number, number | null][] }[];
+  pdNotes: { table: 'saw'; note: number; warp: number; harmonics: (number | null)[] }[];
+  pdAliasing: { note: number; warp: number; quality: number; aliasing: number }[];
 } = JSON.parse(readFileSync(join(__dirname, '../../../../../../dsp/measurements/warp.json'), 'utf8'));
 // the rows of the modes the core has (the renders measure modes before it has them)
 const had = <T extends { mode: string; quality?: number }>(rows: T[]) =>
@@ -472,4 +485,422 @@ describe('the warp of an oscillator as the renders', () => {
       expect(peak > 0).toBe(warp.syncRatio(knob) * frequency < RATE / 2);
     }
   });
+});
+
+// PD of the other oscillator (`pd*` of the renders): osc A under the signal of osc B (a mode of A, B its modulator),
+// A heard alone. Ours: osc 1 under osc 2, its gain at 0 (its signal is before its level: `pdSignal`)
+const PD = warp.WARP_PD_OSC;
+const C2 = 440 * 2 ** ((36 - 69) / 12);
+interface PdScene {
+  frequency: number;
+  knob: number;
+  frames: number;
+  // the frame of A, of B (a sine each by default), the frames of B instead and its position (in frames)
+  table?: number[];
+  other?: number[] | null;
+  otherFrames?: number[][];
+  otherPosition?: number;
+  // B over A (cents), its gain (of A: `own`), its pan, its own warp
+  cents?: number;
+  gain?: number;
+  own?: number;
+  pan?: number;
+  otherWarp?: [number, number];
+  // the voices of A and B, the spread of both (cents), or of each
+  unison?: [number, number];
+  spread?: number | [number, number];
+  // the knob of A at each block of its first frame (a `knobs` event)
+  knobAt?: (frame: number) => number;
+  // LFO 1 (a triangle from 0 up at the note, Hz) on the knob of A by 100 %
+  lfo?: number;
+  // the start phases of A and B
+  phases?: [number, number];
+}
+// the left and the right channel of a scene
+const playPd = (scene: PdScene) => {
+  const {
+    frequency,
+    knob,
+    frames,
+    table = SINE,
+    other = SINE,
+    cents = 0,
+    gain = 0,
+    own = 1,
+    pan = 0,
+  } = scene;
+  const { otherWarp = [0, 0], unison = [1, 1], spread = 0, knobAt, lfo, phases = [0, 0] } = scene;
+  const { otherFrames = [other ?? SINE], otherPosition = 0 } = scene;
+  const scope = oscScope();
+  const { store } = storeWith({ a: [table], b: otherFrames }, scope);
+  const shared = createVoiceSharedWasm(scope);
+  if (lfo) {
+    const wire = (table: Float32Array) => ({
+      ...{ mode: RETRIG, delay: 0, rise: 0, smooth: 0, phase: 0, table },
+      anchor: { time: 0, phase: 0, period: 1 / lfo },
+    });
+    shared.setLfos({ at: 0, instantly: true, lfos: [0, 1, 2, 3].map(() => wire(lfoTable('triangle'))) });
+  }
+  const osc = (id: string, voices: number, [warpMode, warpKnob]: [number, number], oscPan = 0) => ({
+    table: id,
+    unison: voices,
+    phase: phases[id === 'a' ? 0 : 1],
+    phaseRand: 0,
+    warpMode,
+    warp: warpKnob,
+    pan: oscPan,
+  });
+  const voice = createVoiceWasm(
+    scope,
+    RATE,
+    {
+      osc: [osc('a', unison[0], [PD, knob]), other ? osc('b', unison[1], otherWarp, pan) : null],
+      start: 0,
+      envelopes: [FLAT, FLAT, FLAT],
+      envStart: 0,
+      phrase: 0,
+      routes: lfo ? [{ source: 4, param: 'warp1', amount: 1, min: 0, max: 1 }] : [],
+      filter: null,
+    },
+    store,
+    seeded(1),
+    shared
+  );
+  const [spread1, spread2] = typeof spread === 'number' ? [spread, spread] : spread;
+  const values: Record<VoiceParam, number> = {
+    ...VOICE_DEFAULTS,
+    frequency,
+    detune2: cents,
+    gain1: own,
+    spread1,
+    spread2,
+    gain2: gain,
+    position2: otherPosition,
+  };
+  const params = Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [name, Float32Array.of(value)])
+  ) as Record<VoiceParam, Float32Array>;
+  const out = [new Float32Array(frames), new Float32Array(frames)];
+  const [left, right] = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+  for (let frame = 0; frame < frames; frame += BLOCK) {
+    if (knobAt)
+      voice.setKnobs('warp', { mode1: PD, warp1: knobAt(frame), mode2: otherWarp[0], warp2: otherWarp[1] });
+    voice.process(frame, params, left, right);
+    const n = Math.min(BLOCK, frames - frame);
+    out[0].set(left.subarray(0, n), frame);
+    out[1].set(right.subarray(0, n), frame);
+  }
+  voice.end();
+  return out;
+};
+
+// d, the phase A reads its frame at against the one of its note (cycles, unwrapped): a sine and a cosine A of a scene
+// (B heard: less B alone, A at a gain of 0)
+const pdPhases = (scene: PdScene) => {
+  const [b] = scene.gain ? playPd({ ...scene, own: 0 }) : [];
+  const [sin, cos] = [SINE, COS].map((table) => {
+    const [left] = playPd({ ...scene, table });
+    return b ? left.map((value, n) => value - b[n]) : left;
+  });
+  const inc = scene.frequency / RATE;
+  const d = new Float64Array(scene.frames);
+  let last = 0;
+  for (let n = 0; n < scene.frames; n++) {
+    const w = Math.atan2(sin[n], cos[n]) / (2 * Math.PI) - n * inc;
+    last += turns(w - last + 0.5) - 0.5;
+    d[n] = last;
+  }
+  return d;
+};
+// least squares: the coefficients of the columns `of(n)` that give y over the samples from..to
+const fit = (y: Float64Array, from: number, to: number, of: (n: number) => number[]) => {
+  const size = of(from).length;
+  const a = Array.from({ length: size }, () => new Float64Array(size + 1));
+  for (let n = from; n < to; n++) {
+    const row = of(n);
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < size; j++) a[i][j] += row[i] * row[j];
+      a[i][size] += row[i] * y[n];
+    }
+  }
+  for (let i = 0; i < size; i++) {
+    for (let k = i + 1; k < size; k++) {
+      const f = a[k][i] / a[i][i];
+      for (let j = i; j <= size; j++) a[k][j] -= f * a[i][j];
+    }
+  }
+  const x = new Array<number>(size).fill(0);
+  for (let i = size - 1; i >= 0; i--) {
+    let sum = a[i][size];
+    for (let j = i + 1; j < size; j++) sum -= a[i][j] * x[j];
+    x[i] = sum / a[i][i];
+  }
+  return x;
+};
+// d over 0.2..0.45 s as the renders fit it: its offset and its depth at each multiple of the note
+const pdDepths = (d: Float64Array, frequency: number, multiples: number[]) => {
+  const inc = frequency / RATE;
+  const [offset, ...rest] = fit(d, Math.round(0.2 * RATE), Math.round(0.45 * RATE), (n) => [
+    1,
+    ...multiples.flatMap((m) => [Math.sin(2 * Math.PI * m * n * inc), Math.cos(2 * Math.PI * m * n * inc)]),
+  ]);
+  return { offset, depths: multiples.map((_, j) => Math.hypot(rest[2 * j], rest[2 * j + 1])) };
+};
+const db = (x: number) => dB(Math.max(x, 1e-12));
+
+describe('PD of the other oscillator as the renders', () => {
+  // w = φ + D (1 + g m): D = 8k⁴ (the offset of the renders, the depth of a sine of full scale by its gain g), its
+  // param in the core and the chart; a sine A by a sine B at C2 within 2e-3 of the depth of each row, its offset
+  // within 5e-4 of a cycle (whole cycles the unwrap does not tell; the renders' 3e-4 off 8k⁴ at the top)
+  it('moves the phase of A by its depth, 8k⁴ times the signal of B, as the Audio Unit', () => {
+    for (const { warp: knob, depth, offset } of MEASURED.pdLaw) {
+      const param = warp.warpParam(PD, knob);
+      expect(circular(param, offset)).toBeLessThan(5e-4);
+      expect(Math.abs((param * warp.PD_GAIN) / depth - 1)).toBeLessThan(1e-3);
+    }
+    for (const knob of [0.3, 0.5, 0.7, 1]) {
+      const { depth, offset } = MEASURED.pdLaw.find((row) => row.warp === knob) ?? MEASURED.pdLaw[0];
+      const ours = pdDepths(pdPhases({ frequency: C2, knob, frames: Math.round(0.45 * RATE) }), C2, [1]);
+      expect(circular(ours.offset, offset)).toBeLessThan(5e-4);
+      expect(Math.abs(ours.depths[0] / depth - 1)).toBeLessThan(2e-3);
+    }
+  });
+
+  // the signal of B as it plays before its level and its pan (its own warp, its pitch: Octave, Fine, its frame: a
+  // frame of a quarter of the scale of its table moves A a quarter), none when B is off. Deliberate: the reference
+  // normalizes a table to its peak as it loads it, its sound too (B heard on a sine of half its scale as loud as on a
+  // whole one: `level`; it moves A as a whole one), ours plays a table as it is (half the depth; the tables of the
+  // library are at their peak)
+  it.each(MEASURED.pdSignal.map((row) => [row.case, row] as const))(
+    'takes the signal of B as the Audio Unit: %s',
+    (name, row) => {
+      const scene: PdScene = {
+        frequency: C2,
+        knob: 0.5,
+        frames: Math.round(0.45 * RATE),
+        ...{
+          'B Level 0': {},
+          'B Level 1': { gain: 1 },
+          'B Pan left': { gain: 1, pan: -1 },
+          'B Octave +1': { cents: 1200 },
+          'B Fine +50': { cents: 50 },
+          'B Bend + 0.8': { otherWarp: [warp.WARP_BEND_UP, 0.8] as [number, number] },
+          'B Enable 0': { other: null },
+          'B table at half': { other: SINE.map((value) => value / 2) },
+          'B table at half heard': { gain: 1, other: SINE.map((value) => value / 2) },
+          'B quiet frame': { otherFrames: [SINE, SINE.map((value) => value / 4)], otherPosition: 1 },
+        }[name],
+      };
+      const ours = pdDepths(pdPhases(scene), C2, row.multiples);
+      expect(circular(ours.offset, row.offset)).toBeLessThan(2e-3);
+      const half = name.startsWith('B table at half') ? 0.5 : 1;
+      ours.depths.forEach((depth, j) =>
+        expect(Math.abs(depth - row.depths[j] * half)).toBeLessThan(Math.max(2e-3 * row.depths[j], 1e-6))
+      );
+    }
+  );
+
+  // the phase an oscillator of the renders plays at from its start at `ratio` times the note
+  const startOf = (osc: 'A' | 'B', ratio: number) => {
+    const row = MEASURED.pdStart.find(
+      (start) => start.osc === osc && Math.abs(start.ratio / ratio - 1) < 1e-5
+    );
+    if (!row) throw new Error(`no start of ${osc} at ${ratio}`);
+    return row.phase;
+  };
+  // a sine A at C2 by a sine B at 1, 2, 3 times its pitch and 7 semitones over it: the lines at |f + n fB| (Hann over
+  // 0.3 s from 0.2 s, dB against A unwarped) within 1 dB of the renders' over -40 dB (ours within 0.08). At 1:1 and
+  // 2:1 the lines of both sides of A fall on each other and add by the phases A and B play at (2θA - θB at 2:1): ours
+  // start at those of the renders (`pdStart`: the Coarse Pitch of B glides in from 0 over the first 80 ms of a render,
+  // the Audio Unit smooths what the stand sets at its start, B a quarter of a cycle late at 2:1; ours from 0 the lines
+  // at 2:1 up to 45 dB off theirs)
+  const PD_RATIOS: Record<string, number> = {
+    '1:1': 0,
+    '7 semitones': 700,
+    '2:1': 1200,
+    '3:1': 1200 * Math.log2(3),
+  };
+  it.each(Object.keys(PD_RATIOS))(
+    'plays the sidebands of a sine by a sine at %s as the Audio Unit',
+    (ratio) => {
+      const frames = 9600 + 14400;
+      const [unwarped] = playPd({ frequency: C2, knob: 0, frames });
+      const level = tone(unwarped, C2, 9600, 14400);
+      const errors = MEASURED.pdSidebands
+        .filter((row) => row.ratio === ratio)
+        .flatMap(({ warp: knob, lines }) => {
+          const scene = {
+            frequency: C2,
+            knob,
+            frames,
+            cents: PD_RATIOS[ratio],
+            phases: [startOf('A', 1), startOf('B', 2 ** (PD_RATIOS[ratio] / 1200))] as [number, number],
+          };
+          const [ours] = playPd(scene);
+          return lines.flatMap(([hz, measured]) =>
+            measured === null || measured < -40
+              ? []
+              : [{ knob, hz, e: db(tone(ours, hz, 9600, 14400) / level) - measured }]
+          );
+        });
+      const worst = errors.reduce((a, b) => (Math.abs(b.e) > Math.abs(a.e) ? b : a));
+      expect(worst).toMatchObject({ e: expect.any(Number) });
+      expect(Math.abs(worst.e)).toBeLessThan(1);
+    }
+  );
+
+  // a saw A by a sine B at its pitch at D2 and D4, 0.25 to 1: the power of each third of an octave to 10 kHz (of the
+  // harmonics of the renders over -60 dB) within 1.5 dB of theirs (ours within 1: D4 at 1, at 4.7 kHz)
+  it.each(MEASURED.pdNotes.map((row) => [row.warp, row.note, row] as const))(
+    'plays a saw at %f as bright as the Audio Unit (note %i)',
+    (knob, note, row) => {
+      const f = 440 * 2 ** ((note - 69) / 12);
+      const frames = 6000 + 14400;
+      const [unwarped] = harmonics(playPd({ frequency: f, knob: 0, frames, table: SAW })[0], f, 1);
+      const [played] = playPd({ frequency: f, knob, frames, table: SAW });
+      const ours = harmonics(played, f, row.harmonics.length);
+      const bands: { lo: number; d: number }[] = [];
+      for (let lo = f; lo < 10000; lo *= 2 ** (1 / 3)) {
+        let [theirs, power] = [0, 0];
+        row.harmonics.forEach((level, j) => {
+          const at = f * (j + 1);
+          if (level === null || at < lo || at >= lo * 2 ** (1 / 3) || at > 10000) return;
+          theirs += 10 ** (level / 10);
+          power += (ours[j] / unwarped) ** 2;
+        });
+        if (theirs > 10 ** (-60 / 10)) bands.push({ lo, d: 10 * Math.log10(power / theirs) });
+      }
+      expect(bands.length).toBeGreaterThan(10);
+      for (const { d } of bands) expect(Math.abs(d)).toBeLessThan(1.5);
+    }
+  );
+
+  // the saw A by a sine B at its pitch at C5, C6 and C7, the knob 0.25 to 1 (at 0 no warp: the aliasing of the
+  // oscillator), as the aliasing of the oscillator benchmark: under the Audio Unit's at 1× (ours 0.7 dB under it at C7
+  // at 0.25, 1.2 to 12.3 under it at the others)
+  it.each(
+    MEASURED.pdAliasing
+      .filter(({ quality, warp: knob }) => !quality && knob > 0)
+      .map((row) => [row.warp, row.note, row] as const)
+  )('aliases a saw at %f on note %i no worse than the Audio Unit at 1×', (knob, note, { aliasing }) => {
+    const frequency = 440 * 2 ** ((note - 69) / 12);
+    const [ours] = playPd({ frequency, knob, frames: SIZE + 12000, table: SAW });
+    expect(aliasingOf(ours, frequency)).toBeLessThan(aliasing);
+  });
+
+  // each voice of a unison of A under the voice of B of its index (v mod the voices of B), at the whole depth: A and B
+  // of 1 to 3 voices at ±200 cents, B 5 semitones over A at C4, the knob at 0.3: the upper sideband of a voice of A by
+  // the voice of B it reads within 1 dB of the renders', by the others under -40 dB (a line of the renders 6 Hz from
+  // one of another pair: -51 dB there)
+  it('moves each voice of a unison by the voice of the other of its index, as the Audio Unit', () => {
+    const C4 = 440 * 2 ** ((60 - 69) / 12);
+    const frames = 9600 + 14400;
+    const pitch = (cents: number, v: number, n: number) =>
+      C4 * 2 ** ((cents + (n > 1 ? 400 * (v / (n - 1) - 0.5) : 0)) / 1200);
+    for (const { a, b, voice, sidebands } of MEASURED.pdUnison) {
+      const [left, right] = playPd({
+        frequency: C4,
+        knob: 0.3,
+        frames,
+        cents: 500,
+        unison: [a, b],
+        spread: 400,
+      });
+      const sum = left.map((value, n) => value + right[n]);
+      const carrier = tone(sum, pitch(0, voice, a), 9600, 14400);
+      sidebands.forEach((measured, u) => {
+        const ours = db(tone(sum, pitch(0, voice, a) + pitch(500, u, b), 9600, 14400) / carrier);
+        if (u === voice % b) expect(Math.abs(ours - measured)).toBeLessThan(1);
+        else expect(ours).toBeLessThan(-40);
+      });
+    }
+  });
+
+  // A at no detune keeps its unison while B plays more than one voice (as a stack or a position spread keeps it): its
+  // voices on one pitch, each under the voice of B of its index. A and B of 3 voices, B at ±200 cents 5 semitones over
+  // A at C4, the knob at 0.3: the upper sideband of every voice of B is heard, and in L + R (its voices in phase on
+  // the line of the note) they add up to the one of a voice alone (`pdUnison`, a 1) within 1 dB of the renders'
+  it('keeps the unison of A at no detune, each voice under the voice of B of its index', () => {
+    const C4 = 440 * 2 ** ((60 - 69) / 12);
+    const frames = 9600 + 14400;
+    const [left, right] = playPd({
+      frequency: C4,
+      knob: 0.3,
+      frames,
+      cents: 500,
+      unison: [3, 3],
+      spread: [0, 400],
+    });
+    const sum = left.map((value, n) => value + right[n]);
+    const carrier = tone(sum, C4, 9600, 14400);
+    const sidebands = [0, 1, 2].map((u) =>
+      tone(sum, C4 + C4 * 2 ** ((500 + 200 * (u - 1)) / 1200), 9600, 14400)
+    );
+    for (const sideband of sidebands) expect(db(sideband / carrier)).toBeGreaterThan(-40);
+    const [single] = MEASURED.pdUnison.filter(({ a }) => a === 1);
+    const total = db(sidebands.reduce((all, sideband) => all + sideband, 0) / carrier);
+    expect(Math.abs(total - single.sidebands[single.voice])).toBeLessThan(1);
+  });
+
+  // the depth through a one-pole of PD_SMOOTHING, not the knob (the renders: the knob automated from 0 at 0.1 s to 1 at
+  // 0.4 s, `pdMoving`, or LFO 1 on it, `pdLfo`, fit a one-pole of 10.6 and 10.5 ms on the depth, one on the knob 2 and
+  // 150 times worse): a sine A at C0 by a sine B 4 octaves over it, the knob as `pdMoving` at each block, the depth over
+  // each cycle of B within 0.02 cycles (a quarter of a percent of its top) of 8k⁴ through that one-pole
+  it('smooths the depth of PD as the Audio Unit', () => {
+    expect(Math.abs(warp.PD_SMOOTHING * 1000 - MEASURED.pdLfo.tau)).toBeLessThan(0.15);
+    expect(Math.abs(warp.PD_SMOOTHING * 1000 - MEASURED.pdMoving.tau)).toBeLessThan(0.15);
+    const frames = Math.round(0.45 * RATE);
+    const knobAt = (frame: number) => Math.min(1, Math.max(0, (frame / RATE - 0.1) / 0.3));
+    const d = pdPhases({ frequency: C0, knob: 0, frames, cents: 4800, knobAt });
+    const pole = Math.exp(-1 / (warp.PD_SMOOTHING * RATE));
+    const smoothed = new Float64Array(frames);
+    for (let n = 0, y = 0; n < frames; n++) {
+      y = y * pole + warp.warpParam(PD, Math.fround(knobAt(n - (n % BLOCK)))) * (1 - pole);
+      smoothed[n] = y;
+    }
+    const fB = C0 * 16;
+    const period = RATE / fB;
+    let worst = 0;
+    for (let c = 1; (c + 1) * period < frames; c++) {
+      const [from, to] = [Math.round(c * period), Math.round((c + 1) * period)];
+      const [, , sin, cos] = fit(d, from, to, (n) => [
+        1,
+        n - from,
+        Math.sin((2 * Math.PI * fB * n) / RATE),
+        Math.cos((2 * Math.PI * fB * n) / RATE),
+      ]);
+      let mean = 0;
+      for (let n = from; n < to; n++) mean += smoothed[n] / (to - from);
+      worst = Math.max(worst, Math.abs(Math.hypot(sin, cos) / warp.PD_GAIN - mean));
+    }
+    expect(worst).toBeLessThan(0.02);
+  });
+
+  // under LFO 1 at 0.5 to 100 Hz on the knob by 100 % (`pdLfoRates`: its triangle from 0 up, a sine A at C0 by a sine
+  // B 4 octaves over it): the depth over each window of the renders (a cycle of B, d as an offset and the sine and the
+  // cosine of B each a line over it) against theirs, rms of the top of the depth: 0.02 to 0.2 % up to 8 Hz (within
+  // 0.5 %), 1.4 % at 32 Hz (2 %), 5.6 % at 100 Hz (7 %; not a lag: the best shift of ours 0 samples at 8 Hz, 4 at 32,
+  // 12 at 100 leaves 3.8 %. Its depth lags more as the LFO is faster, its one-pole fits 12.8 ms there; ours reads a
+  // route at the points of the grid, 32 samples, a line between two). Their one-pole on the depth fits 10.5 ms up to
+  // 8 Hz
+  it.each(MEASURED.pdLfoRates.map((row) => [row.hz, row] as const))(
+    'moves the depth of PD under LFO 1 at %s Hz as the Audio Unit',
+    (hz, { tau, window, depths }) => {
+      if (hz <= 8) expect(Math.abs(warp.PD_SMOOTHING * 1000 - tau)).toBeLessThan(0.15);
+      const fB = C0 * 16;
+      const frames = depths[depths.length - 1][0] + window;
+      const d = pdPhases({ frequency: C0, knob: 0, frames, cents: 4800, lfo: hz });
+      let [sum, top] = [0, 0];
+      for (const [from, depth] of depths) {
+        const [, , sin, , cos] = fit(d, from, from + window, (n) => {
+          const t = (n - from - window / 2) / window;
+          const [s, c] = [Math.sin((2 * Math.PI * fB * n) / RATE), Math.cos((2 * Math.PI * fB * n) / RATE)];
+          return [1, t, s, s * t, c, c * t];
+        });
+        sum += (Math.hypot(sin, cos) - depth) ** 2;
+        top = Math.max(top, depth);
+      }
+      expect(Math.sqrt(sum / depths.length) / top).toBeLessThan(hz <= 8 ? 5e-3 : hz <= 32 ? 0.02 : 0.07);
+    }
+  );
 });

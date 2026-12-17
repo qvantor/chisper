@@ -33,7 +33,7 @@ import type { FilterModule } from '../../filter/modules/filter';
 import { defaultFilterRanges, rangesOf } from '../../filter/constants';
 import { FILTER_TYPE_NAMES, FILTER_TYPE_ORDER } from '../../filter/filter-types';
 import { CUSTOM_SHAPE, LFO_MODE_OPTIONS, LFO_SHAPE_OPTIONS, shapeOptionOf } from '../../lfo/lfo-shapes';
-import { WARP_MODE_LABELS } from '../../oscillator/components/warp-mode';
+import { warpModeLabels } from '../../oscillator/components/warp-mode';
 import { SUB_SHAPE_NAMES } from '../../sub';
 import { sourceLabel } from '../../envelope/envelope-colors';
 import { dbToGain, gainToDb, MASTER_DB, MASTER_PRECISION } from '../../synth/components/master-handle';
@@ -240,7 +240,7 @@ const oscillatorTargets = (osc: 1 | 2, [model, actions]: OscillatorModule): Midi
       id: `${prefix}.warpMode`,
       kind: 'choice',
       name: named(`${section} Warp mode`),
-      options: WARP_MODE_LABELS,
+      options: warpModeLabels(osc === 1 ? 'osc1' : 'osc2'),
       get: () => $warpMode.value,
       set: setWarpMode,
     },

@@ -1,9 +1,10 @@
 import React from 'react';
 import { act, render, screen } from '@testing-library/react';
+import { warp } from '@chisper/math';
 import { HandleModulation } from '@chisper/ui-kit';
 import { drawn, svgPath, withElementSize } from '@chisper/ui-kit/test-utils';
 import { createOscillator } from '../../../../../test-utils/models';
-import { OscillatorContext } from '../../hooks';
+import { OscillatorContext, OtherOscillatorContext } from '../../hooks';
 import { Chart } from './chart';
 
 // the chart pads x by -1 and y by 2: the wave spans 400 × 100
@@ -20,17 +21,28 @@ const AS_IT_IS = 'L0,100L50,75L100,50L150,25L200,0L250,25L300,50L350,75L400,100'
 const waveLine = () =>
   svgPath(drawn(screen.getByTestId('wave-line')).find(({ op }) => op === 'stroke') ?? { points: [] });
 
-const setup = (warpModulations?: HandleModulation[]) => {
+const setup = (warpModulations?: HandleModulation[], other?: { frame: number[]; first: boolean }) => {
   const oscillator = createOscillator();
   const [, actions] = oscillator;
   act(() => actions.setWaveTable([FRAME]));
+  const second = other && createOscillator(undefined, 'osc2');
+  if (second && other) act(() => second[1].setWaveTable([other.frame]));
   render(
     <OscillatorContext.Provider value={oscillator}>
-      <Chart warpModulations={warpModulations} />
+      <OtherOscillatorContext.Provider
+        value={second && other ? { oscillator: second, first: other.first } : null}
+      >
+        <Chart warpModulations={warpModulations} />
+      </OtherOscillatorContext.Provider>
     </OscillatorContext.Provider>
   );
-  return actions;
+  return Object.assign(actions, { other: second?.[1] });
 };
+// the path of a cycle of 8 values (the chart's: x 50 a sample, y 50 - 50 v, its first value again at the end)
+const pathOf = (values: ArrayLike<number>) =>
+  [...Array.from(values), values[0]]
+    .map((value, j) => `L${50 * j},${Math.round(10 * (50 - 50 * value)) / 10}`)
+    .join('');
 
 describe('the wave of the chart through the Warp', () => {
   let restore: () => void;
@@ -77,6 +89,58 @@ describe('the wave of the chart through the Warp', () => {
     expect(waveLine()).toContain('L0,100L50,75L100,50L150,25L200,0L250,25L300,50L350,75L400,100');
     act(() => actions.setWarpMode(1));
     expect(waveLine()).not.toBe(bent);
+  });
+
+  // PD: the frame read where the other oscillator moves it (`pdFrame` of math: the frame of the other as it plays, at
+  // its pitch over this one's)
+  describe('PD of the other oscillator', () => {
+    const OTHER = [0, 0.7, 1, 0.7, 0, -0.7, -1, -0.7];
+
+    it('draws the frame moved by the other: as it is at 0, by its frame at a knob, by its pitch', () => {
+      const actions = setup(undefined, { frame: OTHER, first: false });
+      act(() => actions.setWarpMode(7));
+      expect(waveLine()).toContain(AS_IT_IS);
+      act(() => actions.setWarp(0.5));
+      expect(waveLine()).toContain(pathOf(warp.pdFrame(FRAME, OTHER, 1, 0.5, new Float64Array(8))));
+      act(() => actions.other?.setOscValue('octave', 1));
+      expect(waveLine()).toContain(pathOf(warp.pdFrame(FRAME, OTHER, 2, 0.5, new Float64Array(8))));
+    });
+
+    it('draws the frame as it is without another oscillator', () => {
+      const alone = setup();
+      act(() => {
+        alone.setWarpMode(7);
+        alone.setWarp(0.5);
+      });
+      expect(waveLine()).toContain(AS_IT_IS);
+    });
+
+    it('draws the frame as it is while the other is off, or reads this one in turn as the second', () => {
+      const actions = setup(undefined, { frame: OTHER, first: false });
+      act(() => {
+        actions.setWarpMode(7);
+        actions.setWarp(0.5);
+      });
+      const moved = waveLine();
+      expect(moved).not.toContain(AS_IT_IS);
+      act(() => actions.other?.toggleActive());
+      expect(waveLine()).toContain(AS_IT_IS);
+      act(() => {
+        actions.other?.toggleActive();
+        actions.other?.setWarpMode(7);
+      });
+      expect(waveLine()).toContain(AS_IT_IS);
+    });
+
+    it('draws PD of the second while the first reads it in turn (the second reads the first)', () => {
+      const actions = setup(undefined, { frame: OTHER, first: true });
+      act(() => {
+        actions.setWarpMode(7);
+        actions.setWarp(0.5);
+        actions.other?.setWarpMode(7);
+      });
+      expect(waveLine()).toContain(pathOf(warp.pdFrame(FRAME, OTHER, 1, 0.5, new Float64Array(8))));
+    });
   });
 
   describe('while a route moves the knob', () => {

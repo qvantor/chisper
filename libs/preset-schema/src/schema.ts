@@ -329,9 +329,10 @@ export const FINE_MAX = 100;
 // last. The bends map the phase each half by a Möbius map (Bend + squeezes the middle of the frame, Bend - its ends,
 // Bend +/- one or the other of its knob, as it is at the middle), PWM squeezes the frame to the left, its first
 // sample held over the rest, Quantize holds the phase in steps (1024 a cycle at the start of its knob to 2 at its
-// end: a sample and hold of the frame), Sync reads the frame 1 to 16 times a cycle of the note, restarted with each
-// (dsp/measurements/warp.json)
-export const WARP_MODES = ['off', 'bend+', 'bend-', 'bend+-', 'pwm', 'quantize', 'sync'] as const;
+// end: a sample and hold of the frame), Sync reads the frame 1 to 16 times a cycle of the note, restarted with each,
+// PD of the other oscillator moves the phase by the signal of the other one (OSC 1 by OSC 2, OSC 2 by OSC 1), up to 8
+// cycles (dsp/measurements/warp.json)
+export const WARP_MODES = ['off', 'bend+', 'bend-', 'bend+-', 'pwm', 'quantize', 'sync', 'pd-osc'] as const;
 export type WarpMode = (typeof WARP_MODES)[number];
 
 const oscillatorSchema = (active: boolean) =>

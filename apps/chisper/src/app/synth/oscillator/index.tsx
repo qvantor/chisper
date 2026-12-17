@@ -10,7 +10,13 @@ import { OSC_PRECISION } from '../common/modules/oscillator';
 import { RxHandle } from '../../common/components';
 import { useKnobModulation } from '../modulation/use-knob-modulation';
 import { formatPan } from '../noise';
-import { OscillatorContext, useCompact, useHeld, useOscillatorContext } from './hooks';
+import {
+  OscillatorContext,
+  OtherOscillatorContext,
+  useCompact,
+  useHeld,
+  useOscillatorContext,
+} from './hooks';
 import { formatWavePosition, WarpMode, Wave, WaveSelector } from './components';
 
 export { useOscillatorContext };
@@ -74,9 +80,14 @@ const OscKnob = ({
   <Handle {...props} value={useBehaviorSubjectField($osc, field)} />
 );
 
+// no other oscillator (a lone one, as the specs render it)
+const useNoOscillator = (): ReturnType<typeof useOscillator1> | null => null;
+
 type Props = OscillatorModel &
   OscillatorActions & {
     useOscillator: typeof useOscillator1;
+    // the other oscillator of the synth (what PD of the Warp reads; its chart draws the frame under it)
+    useOtherOscillator?: () => ReturnType<typeof useOscillator1> | null;
     // the prefix of its modulation targets (osc1.gain…)
     target?: 'osc1' | 'osc2';
   };
@@ -92,6 +103,7 @@ export const Oscillator = ({
   ranges,
   setOscValue,
   useOscillator,
+  useOtherOscillator = useNoOscillator,
   setPosition,
   setGain,
   setPan,
@@ -99,6 +111,11 @@ export const Oscillator = ({
   target = 'osc1',
 }: Props) => {
   const oscillator = useOscillator();
+  const otherOscillator = useOtherOscillator();
+  const other = React.useMemo(
+    () => otherOscillator && { oscillator: otherOscillator, first: target === 'osc2' },
+    [otherOscillator, target]
+  );
   // narrow (a phone, a narrow window): the strips of values smaller, the plate of the Warp mode its glyph alone
   const [rootRef, compact] = useCompact<HTMLDivElement>();
   // Detune, Blend and Unison held: the chart shows the voices of the unison (the overlay renders, not the oscillator)
@@ -128,14 +145,16 @@ export const Oscillator = ({
         <Table>
           <WaveSelector />
         </Table>
-        <Wave
-          modulations={waveModulation.modulations}
-          warpModulations={warpModulation.modulations}
-          target={target}
-          unison={unison}
-          onUnisonActiveChange={holdUnison}
-          compact={compact}
-        />
+        <OtherOscillatorContext.Provider value={other}>
+          <Wave
+            modulations={waveModulation.modulations}
+            warpModulations={warpModulation.modulations}
+            target={target}
+            unison={unison}
+            onUnisonActiveChange={holdUnison}
+            compact={compact}
+          />
+        </OtherOscillatorContext.Provider>
         <Handles $compact={compact}>
           <HandlesGroup>
             <RxHandle

@@ -530,8 +530,8 @@ destination`.
   a few hundred 2^-32 off its lanes: a wrap between two segments missed); the ratio of the last sample, `sync_k`, for
   the next
   block: `sync_block`; the drifts of a span in f32 lanes, a segmented scan, `sync_pass`, its own wrapper,
-  `sync_phases`, and its own instance of the loop of warped voices, `render_voices_warped::<true>`: the other modes pay
-  nothing of it; a cargo test holds it to the
+  `sync_phases`, and its own instance of the loop of warped voices, `render_voices_warped::<true, false>`: the other modes
+  pay nothing of it; a cargo test holds it to the
   recurrence in doubles sample by sample, another to the same bits in blocks of 128, 64 and 32 under a knob stepped
   by events; a segment cut elsewhere sums its drifts in other groups of 4: within the f32 of the lanes). A silent
   table restarts its slaves as a note does (no drift, no step of the ratio: a version that sounds after it plays the
@@ -595,6 +595,31 @@ destination`.
   the nyquist; it resets half a sample before the wrap of the note (at a whole ratio a floor of the harmonics of the
   note at -53 dB and under, ours none); a third of an octave within 1 dB of it to 10 kHz, at 0.5 the top third 5 to
   7 dB over it; it aliases no worse than it at 1×.
+- PD of the other oscillator (`pd-osc`, the mode 7 of `WARP_MODES`; PD (OSC 2) of OSC 1, PD (OSC 1) of OSC 2:
+  `labelOf` of `warp-mode.tsx`, the menu and MIDI Learn; measured: `pd*` of warp.json, the end of
+  `warp-measured.spec.ts`): w = φ + D·(1 + PD_GAIN·m), D = 8k⁴ cycles (`pd_depth`), m the sample of the voice v mod
+  its count of the other oscillator as it plays before its level, its pan and its blend (its own warp, its pitch); a
+  carrier at no detune keeps its unison while the other plays more than one voice, at a knob of 0 too (the reference
+  keeps it at every depth; `cut_unisons`). The other renders
+  first into taps of its own at a gain of 1 (`render_osc` of `Pd::Taps`, `scratch.taps`; its versions crossfaded
+  there; a warp of it through an instance of the loop of warped voices of its own, `render_voices_warped::<false, true>`:
+  the arms of the taps cost the others 1 to 2 %), its sound into the voice in the order of the bus (`mix_taps`: OSC 1 before OSC 2); this one
+  through `render_voices_pd` (`pd_phases`: the levels of each sample by the step of its phase, under it by `pd_lead` of
+  the depth, a sixth of an octave from a quarter of the knob: at C7 the reference at 1× aliased less without it; read
+  as a bend of a < 0 reads them, `render_pd_warped`), no mixes while it sounds, its depth through a one-pole of its own
+  on D (`PD_SMOOTHING`, 10.5 ms: the reference smooths the depth, not the knob), its segments on the grid of the node
+  (its knob read between the points of its routes as a line: they are worked out at a, a + 32… alone, `sparse`;
+  that read and the depth calls of their own, `pd_start`, `pd_levels`: in `render_osc` they cost Sync 0.4 %).
+  A block at a depth of 0 with no crossfade is the bits of no warp (`pd_rests`); without the other oscillator it plays
+  as Off; PD of each other: the second reads the first, the first plays as Off (`render_pd`); a first that carried
+  keeps it until its depth faded out through its one-pole (`Pd::Fading`), the one that waits at rest from 0
+  (`pd_rest`): no jump of a phase where it changes hands (at the edge of a block). The chart draws the
+  frame through the other's as it plays (`pdFrame` of math, `usePdSource` of `wave/chart.tsx`, its knob through the
+  one-pole of the knob, not of D). Deliberate: m as it is (the reference normalizes a table to its peak as it loads it,
+  its sound too: a table at half scale moves this one and sounds as a whole one; its frames as they are to each other:
+  `pdSignal`). What the stand sets at the start of a render glides in (the Coarse Pitch of B over 80 ms: B a quarter
+  of a cycle late at 2:1, `pdStart`); at 1:1 and 2:1 the sidebands of either side fall on one line and add by those
+  phases (`warp-measured.spec` plays ours at them).
 - Behaviour checked against the reference AU measurements (`dsp/measurements/`: unison, blend, spread, phases,
   frames, frame fades, envelopes, aliasing, noise, sub, filter types, warp, the Env of an LFO (`lfo-env`,
   `lfo-env-measured.spec.ts`), NOTE (`note`, `note-measured.spec.ts`: its curve, what moves it, its glide); `compressor`, `chorus`, `delay`, `eq`, `reverb` and `distortion-modes` for the effects). Aliasing −70 dB,

@@ -8,6 +8,7 @@ use crate::macros::{levels_of, Macros, MACROS};
 use crate::note::NoteCurve;
 use crate::store::{FRAME_GUARD, MAX_LEVEL_LENGTH};
 use crate::sub::SubPhase;
+use crate::voice::MAX_UNISON;
 use alloc::{vec, vec::Vec};
 use dsp_core::finite;
 use jsmath::{ceil, max};
@@ -87,6 +88,13 @@ pub struct Scratch {
     pub warp_params: Vec<f64>,
     pub warp_levels: Vec<f64>,
     pub warp_most: Vec<f64>,
+    // PD: its depth at each point (through its one-pole), the voices of the other oscillator a voice under it reads
+    // (`tap_voices` of them, each at `tap_stride` from the one before: the block and a group past it; those of the
+    // version a crossfade goes to from MAX_UNISON on: voice.rs render_osc of Pd::Taps)
+    pub warp_depths: Vec<f64>,
+    pub taps: Vec<f32>,
+    pub tap_stride: usize,
+    pub tap_voices: usize,
     // the bases of the knobs of the LFOs of a voice per sample (LFOS · KNOBS × the block), while one changes in it
     pub lfo_bases: Vec<f32>,
 }
@@ -376,6 +384,9 @@ impl Shared {
             s.warp_params = vec![0.0; points];
             s.warp_levels = vec![0.0; points];
             s.warp_most = vec![0.0; points];
+            s.warp_depths = vec![0.0; points];
+            s.tap_stride = length + 8;
+            s.taps = vec![0.0; 2 * MAX_UNISON * s.tap_stride];
             s.lfo_bases = vec![0.0; LFOS * KNOBS * length];
             // the room of the cycles of the warped mixes with them: none allocated at the first mix of a note (one
             // without memory for it now asks again there: `cycle`)

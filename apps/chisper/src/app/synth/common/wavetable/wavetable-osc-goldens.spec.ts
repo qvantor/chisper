@@ -1462,18 +1462,24 @@ const subShapes = (...shapes: Exclude<SubShape, 'sine'>[]): Record<string, numbe
 // the shapes of the sub a scenario may play
 const SUB_TABLES = subShapes('saw', 'pulse', 'triangle');
 
-// the Warp of an oscillator now and then (a mode, Off too, and a knob), of the stream of the warp
-const randomWarp = (random: Random) =>
+// the Warp of an oscillator now and then (a mode, Off too, and a knob), of the stream of the warp; PD (the last mode)
+// now and then in place of the one drawn, of a stream of its own (the modes before it drawn as they were)
+const PD_MODE = WARP_MODES.indexOf('pd-osc');
+const modeOf = (random: Random, pd: Random) => {
+  const mode = Math.floor(random() * PD_MODE);
+  return pd() < 0.15 ? PD_MODE : mode;
+};
+const randomWarp = (random: Random, pd: Random) =>
   random() < 0.4
     ? {
-        warpMode: Math.floor(random() * WARP_MODES.length),
+        warpMode: modeOf(random, pd),
         warp: random() < 0.1 ? pick(random, [0, 0.5, 1]) : random(),
       }
     : {};
-const randomWarpKnobs = (random: Random): VoiceWarpKnobs => ({
-  mode1: Math.floor(random() * WARP_MODES.length),
+const randomWarpKnobs = (random: Random, pd: Random): VoiceWarpKnobs => ({
+  mode1: modeOf(random, pd),
   warp1: random(),
-  mode2: Math.floor(random() * WARP_MODES.length),
+  mode2: modeOf(random, pd),
   warp2: random(),
 });
 
@@ -1486,6 +1492,7 @@ const randomScenario = (random: Random, seed: number): Scenario => {
   const subRandom = seeded(seed * 6151 + 1);
   const warpRandom = seeded(seed * 7919 + 3);
   const panRandom = seeded(seed * 7919 + 5);
+  const pdRandom = seeded(seed * 7919 + 7);
   const rate = pick(random, [44100, 48000, 48000, 96000]);
   const blocks = Array.from({ length: 8 + Math.floor(random() * 40) }, () =>
     random() < 0.95 ? 128 : pick(random, [64, 256, 512])
@@ -1549,10 +1556,10 @@ const randomScenario = (random: Random, seed: number): Scenario => {
     const subs: Record<number, VoiceSubKnobs> = {};
     if (sub && subRandom() < 0.4) subs[at + Math.floor(subRandom() * 10)] = randomSubKnobs(subRandom);
     const oscs = [oscOf(), oscOf()].map(
-      (osc) => osc && { ...osc, ...randomWarp(warpRandom), ...randomPan(panRandom) }
+      (osc) => osc && { ...osc, ...randomWarp(warpRandom, pdRandom), ...randomPan(panRandom) }
     );
     const warps: Record<number, VoiceWarpKnobs> = {};
-    if (warpRandom() < 0.3) warps[at + Math.floor(warpRandom() * 10)] = randomWarpKnobs(warpRandom);
+    if (warpRandom() < 0.3) warps[at + Math.floor(warpRandom() * 10)] = randomWarpKnobs(warpRandom, pdRandom);
     const warpRoutes = (['warp1', 'warp2'] as const).flatMap((param) =>
       warpRandom() < 0.3
         ? [
@@ -2049,6 +2056,118 @@ const WARP_GOLDEN: [string, Scenario][] = [
         warps,
       })),
       seed: 6,
+    },
+  ],
+  // PD (7): OSC 1 read at its phase moved by the signal of OSC 2 (or OSC 2 by OSC 1), OSC 2 heard too
+  [
+    'warp: PD of OSC 1 by OSC 2 at still knobs, a saw by a sine a fifth over it and by a saw, high notes too',
+    {
+      rate: RATE,
+      blocks: quanta(0.1),
+      tables: { a: [SAW], b: [SINE], c: [SAW] },
+      voices: [
+        { warp: 0.25, table: 'b', frequency: 110 },
+        { warp: 0.5, table: 'b', frequency: 220 },
+        { warp: 1, table: 'c', frequency: 147 },
+        { warp: 0.5, table: 'b', frequency: 2093 },
+        { warp: 0.4, table: 'c', frequency: 7000 },
+      ].map(({ warp, table, frequency }) => ({
+        at: 0,
+        options: note({ osc: [osc({ warpMode: 7, warp }), osc({ table })] }),
+        params: { frequency: constant(frequency), detune2: constant(700), gain2: constant(0.3) },
+      })),
+      seed: 7,
+    },
+  ],
+  [
+    'warp: PD under ENV 2 from 0, OSC 2 an octave up, its knob moved by an event, a new version of the table of OSC 2',
+    {
+      rate: RATE,
+      blocks: quanta(0.2),
+      tables: { a: [SAW, SQUARE], b: [SINE] },
+      versions: { 24: [['b', [SINE.map((v) => 0.5 * v)]]] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ warpMode: 7, warp: 0 }), osc({ table: 'b' })],
+            envelopes: [ENV, { attack: 0.002, hold: 0, decay: 0.08, sustain: 0.1, release: 0.05 }, ENV],
+            routes: [{ source: 1, param: 'warp1', amount: 0.8, min: 0, max: 1 }],
+          }),
+          params: {
+            frequency: constant(98),
+            detune2: constant(1200),
+            gain2: constant(0),
+            position1: constant(0.4),
+          },
+          warps: { 30: { mode1: 7, warp1: 0.2, mode2: 0, warp2: 0 } },
+        },
+      ],
+      seed: 8,
+    },
+  ],
+  [
+    'warp: PD of OSC 2 by OSC 1 moved by LFO 1, OSC 1 warped by Bend + and moved by the pitch, a gliding note',
+    {
+      rate: RATE,
+      blocks: quanta(0.15),
+      tables: { a: [SINE, SAW], b: [SAW] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ warpMode: 1, warp: 0.6 }), osc({ table: 'b', warpMode: 7, warp: 0.45 })],
+            routes: [lfoRoute(4, 'warp2', 0.5, { bipolar: true })],
+          }),
+          params: {
+            frequency: perSample((f) => 196 * 2 ** (f / (0.15 * RATE))),
+            detune1: constant(-500),
+            position1: perSample((f) => 0.5 + 0.5 * Math.sin(f / 1500)),
+          },
+        },
+      ],
+      lfos: { 0: lfosAtOnce([{ anchor: { time: 0, phase: 0, period: 0.03 } }]) },
+      seed: 9,
+    },
+  ],
+  [
+    'warp: PD over unisons of 3 by 2 and 2 by 3, of each other (the second reads the first), into it and to Off on a note',
+    {
+      rate: RATE,
+      blocks: quanta(0.15),
+      tables: { a: [SAW], b: [SINE, SQUARE] },
+      voices: [
+        {
+          at: 0,
+          options: note({
+            osc: [osc({ unison: 3, warpMode: 7, warp: 0.4 }), osc({ table: 'b', unison: 2 })],
+          }),
+          params: {
+            frequency: constant(165),
+            spread1: constant(20),
+            spread2: constant(12),
+            detune2: constant(1900),
+          },
+          warps: {
+            20: { mode1: 7, warp1: 0.4, mode2: 7, warp2: 0.3 },
+            40: { mode1: 0, warp1: 0.4, mode2: 0, warp2: 0.3 },
+          },
+        },
+        {
+          at: 4,
+          options: note({
+            osc: [osc({ unison: 2, warpMode: 1, warp: 0.5 }), osc({ table: 'b', unison: 3 })],
+          }),
+          params: {
+            frequency: constant(247),
+            spread1: constant(15),
+            spread2: constant(25),
+            position2: constant(1),
+          },
+          warps: { 16: { mode1: 7, warp1: 0.6, mode2: 0, warp2: 0 } },
+        },
+      ],
+      seed: 10,
     },
   ],
 ];

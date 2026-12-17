@@ -22,9 +22,16 @@
 //!   the voice, w = frac(kφ - drift), the drift of a voice what k moved since the reset times the phase of each sample
 //!   it moved at (`sync_phases`: a sum over the lanes since a wrap of the voice)
 //!
+//! - PD (`PD_OSC`): no map of the phase alone, the signal of the other oscillator moves it (voice.rs
+//!   `render_voices_pd`): w = φ + D·(1 + PD_GAIN·m), m the sample of the voice of the other oscillator (its voice v mod
+//!   its count: each voice of this one at the whole depth, `pdUnison`), as it plays before its level, its pan and its
+//!   blend (after its own warp, at its pitch: `pdSignal`), D = 8k⁴ cycles at the knob k (`pdLaw`: the depth of a sine
+//!   at full scale 8k⁴·1.00312, its offset 8k⁴); each sample read on the levels of its frequency (`pd_phases`)
+//!
 //! The knob the maps read is the knob with its routes through a one-pole of SMOOTHING (as the Audio Unit follows its
 //! knob and its modulation: `smooth`), worked out at the points of a block, a line between them; of Sync the knob
-//! and its routes as they are (`smoothed`).
+//! and its routes as they are (`smoothed`); of PD the depth of the knob through a one-pole of PD_SMOOTHING (`pdMoving`,
+//! `pdLfo`: the reference smooths the depth, not the knob).
 //!
 //! In lanes of f32: a division a sample (no pow or log), the same operations in the same order in the native variant
 //! (`warp_sample` is a lane: the specs and the chart of the app, libs/math/src/oscillator/warp.ts, hold it bit for bit).
@@ -44,6 +51,7 @@ pub const BEND_BOTH: u32 = 3;
 pub const PWM: u32 = 4;
 pub const QUANTIZE: u32 = 5;
 pub const SYNC: u32 = 6;
+pub const PD_OSC: u32 = 7;
 
 /// the largest slope of PWM (its knob at 1 - 2^-24 and over: every sample reads phase 0)
 const PWM_MAX: f64 = 16777216.0;
@@ -60,10 +68,37 @@ const QUANTIZE_LEAST: f32 = 1.0 / 16777216.0;
 /// 11.3 ms, its knob automated: 10.5, dsp/measurements/warp.json); none of Sync (`smoothed`)
 pub const SMOOTHING: f64 = 0.0113;
 
-/// whether the knob of `mode` goes through the one-pole of SMOOTHING: all but Sync (the reference follows its knob,
-/// its automation and its LFO at once, `syncMoving`, `syncLfo`: a moving k bends the phase of its slave, which runs)
+/// seconds of the one-pole the depth of PD goes through (its knob automated and an LFO on it, the reference:
+/// 10.6 and 10.5 ms on the depth, dsp/measurements/warp.json `pdMoving`, `pdLfo`)
+pub const PD_SMOOTHING: f64 = 0.0105;
+
+/// the gain of the signal of the other oscillator on the depth of PD (`pdLaw`: 1.00311 to 1.00313 of a sine at full
+/// scale at every knob)
+pub const PD_GAIN: f32 = 1.003125;
+
+/// whether the knob of `mode` goes through a one-pole: all but Sync (the reference follows its knob, its automation
+/// and its LFO at once, `syncMoving`, `syncLfo`: a moving k bends the phase of its slave, which runs); PD its depth
 pub fn smoothed(mode: u32) -> bool {
     mode != SYNC
+}
+
+/// the depth of PD at its knob (within 0..1): 8k⁴ cycles (`pdLaw`), 0 at 0
+pub fn pd_depth(k: f64) -> f64 {
+    let k2 = k * k;
+    8.0 * (k2 * k2)
+}
+
+// the x PD reads its levels under those of the step of each sample by, at a depth of PD_LEAD_DEPTH and over (a sixth
+// of an octave): its sidebands go past the step of a sample (by the other oscillator: at C7 at 0.25 with none it
+// aliased 1.9 dB over the reference at 1×, `pdAliasing`, with it 0.7 under; a saw within 1.3 dB a third of an octave
+// of what it played, `pdNotes`)
+const PD_LEAD: f64 = 0.5;
+const PD_LEAD_DEPTH: f64 = 1.0 / 32.0;
+
+/// how much under the levels of the step of each sample PD reads at the depth d (x): PD_LEAD at the depth of the knob
+/// at 0.25 and over, a share of it under (none at 0: the levels of no warp)
+pub(crate) fn pd_lead(d: f64) -> f64 {
+    PD_LEAD * min(1.0, d.abs() / PD_LEAD_DEPTH)
 }
 
 /// the ratio of Sync at its knob x (within 0..1): 1 + 15x³, 1 at 0 (the frame as it is) to 16 (dsp/measurements/
@@ -97,7 +132,8 @@ pub fn quantize_steps(k: f64) -> f64 {
 }
 
 /// the param of the map of `mode` at the knob: a of a bend (-0.8..0.8), the slope of PWM (1..PWM_MAX), the share of
-/// a step of Quantize (1/1024..1/2; 0 at 0, off), the ratio of Sync (1..16), 0 of Off (a knob that isn't a number: 0)
+/// a step of Quantize (1/1024..1/2; 0 at 0, off), the ratio of Sync (1..16), the depth of PD (0..8), 0 of Off (a knob
+/// that isn't a number: 0)
 pub fn param(mode: u32, knob: f64) -> f64 {
     let k = knob_of(knob);
     match mode {
@@ -113,6 +149,7 @@ pub fn param(mode: u32, knob: f64) -> f64 {
         }
         QUANTIZE if k > 0.0 => 1.0 / quantize_steps(k),
         SYNC => sync_ratio(k),
+        PD_OSC => pd_depth(k),
         _ => 0.0,
     }
 }
@@ -143,7 +180,7 @@ pub fn neutral(mode: u32, param: f64) -> bool {
     match mode {
         BEND_UP | BEND_DOWN | BEND_BOTH => param == 0.0,
         PWM | SYNC => param == 1.0,
-        QUANTIZE => param == 0.0,
+        QUANTIZE | PD_OSC => param == 0.0,
         _ => true,
     }
 }
@@ -169,9 +206,11 @@ pub fn wrap_levels(mode: u32, param: f64) -> f64 {
 }
 
 /// one phase (0.32) through the map of `mode`: a bend at a, PWM at its slope, Quantize at the share of a step, Sync at
-/// its ratio while it holds (as f32: the operations of a lane; Off, a neutral param: none of a voice)
+/// its ratio while it holds (as f32: the operations of a lane; Off, a neutral param: none of a voice); PD none (the
+/// other oscillator moves it: pd_phases)
 pub fn warp_sample(mode: u32, param: f32, phase: u32) -> u32 {
     match mode {
+        PD_OSC => phase,
         BEND_UP | BEND_DOWN | BEND_BOTH => {
             let (h, g0, g1) = (1.0 + param, 1.0 - param, param * BEND_SCALE);
             // the phase from 1/2 (d · 2^31), and 2^31 + (1 + a) · it over the denominator
@@ -403,12 +442,36 @@ impl ShareLanes {
         }
     }
 
+    // of the levels under `top` alone, those read between not known yet (lo and span 0: `at`, not `share`: pd_phases)
+    #[inline(always)]
+    fn under(top: f64) -> ShareLanes {
+        ShareLanes {
+            top: F32x4::splat(top as f32),
+            band: F32x4::splat((1.0 - LEVEL_BAND) as f32),
+            band_scale: F32x4::splat((1.0 / LEVEL_BAND) as f32),
+            lo: F32x4::splat(0.0),
+            span: F32x4::splat(0.0),
+        }
+    }
+
     #[inline(always)]
     fn of(&self, x: F32x4, up: F32x4, floor: F32x4) -> F32x4 {
+        self.share(self.at(x + up.max(floor)))
+    }
+
+    // the x of the level read at `level` (under the top, not under 0) between the levels (level_x)
+    #[inline(always)]
+    fn at(&self, level: F32x4) -> F32x4 {
         let (one, zero) = (F32x4::splat(1.0), F32x4::splat(0.0));
-        let level = (x + up.max(floor)).min(self.top).max(zero);
+        let level = level.min(self.top).max(zero);
         let whole = level.floor();
-        let at = whole + ((level - whole - self.band) * self.band_scale).max(zero).min(one);
+        whole + ((level - whole - self.band) * self.band_scale).max(zero).min(one)
+    }
+
+    // the share of hi at that x
+    #[inline(always)]
+    fn share(&self, at: F32x4) -> F32x4 {
+        let (one, zero) = (F32x4::splat(1.0), F32x4::splat(0.0));
         ((at - self.lo) * self.span).max(zero).min(one)
     }
 }
@@ -493,6 +556,114 @@ fn log2_coarse(x: F32x4) -> F32x4 {
     let mantissa = F32x4::from_bits(bits.and(U32x4::splat(0x007f_ffff)).or(U32x4::splat(0x3f80_0000)));
     let t = mantissa - F32x4::splat(1.0);
     exponent + t * (F32x4::splat(LOG2_C1) + t * (F32x4::splat(LOG2_C2) + t * F32x4::splat(LOG2_C3)))
+}
+
+// PD (voice.rs render_voices_pd): the phase of each sample moved by y = d·(1 + PD_GAIN·m) cycles, m the signal of the
+// other oscillator there, d the depth (a line over a segment); each sample read on the levels of its frequency, the
+// step of its phase |inc + y - y before| (the reference at its default quality is the ideal PD of a saw within 3 dB a
+// third of an octave to 10 kHz: `pdNotes`): x = lead + 3·log2 of it (lead: the x of a step of a cycle a sample, and
+// `pd_lead` of its depth: the sidebands past the step of a sample), never
+// more than LOCAL_DOWN under the x of the pitch (a phase that stands still or turns back reads the levels of its pitch
+// stretched: as a bend of a < 0), under the top level that sounds. Two levels a segment, lo and hi (the least and the
+// most it reads), each sample between them at the share its x is at, as a bend of a < 0 reads them; the levels of a
+// whole sample of the reference are its own, its aliasing at 1× over ours (`pdAliasing`; at C7 at 0.25 by `pd_lead`)
+
+/// a segment of a voice under PD: its depth (cycles) from d0 by dd a sample, the lead of its levels (lead + 3·log2 of
+/// the step of a sample is its x: offset + 3·log2 of the rate, a glide of its levels on it) from l0 by dl, the x of
+/// its pitch from x0 by dx (the floor of a sample LOCAL_DOWN under it), the top level that sounds, and y of the sample
+/// before it (NaN: none, the first sample steps as its pitch)
+pub(crate) struct PdLine {
+    pub d: (f64, f64),
+    pub lead: (f64, f64),
+    pub x: (f64, f64),
+    pub top: f64,
+    pub last: f32,
+}
+
+/// the phases of the samples s0..s1 (whole groups of 4) of a voice under PD (`line`; m of each sample in taps[s0..]),
+/// into buf[s0..], and the share of the level hi of each into shares[s0..] (none while lo = hi); the phase after them,
+/// lo, hi and y of the sample s1 - 1 (not inlined: once a segment of a voice under PD)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn pd_phases(
+    line: &PdLine,
+    ph: f64,
+    inc: f64,
+    d_inc: f64,
+    taps: &[f32],
+    buf: &mut [u32],
+    shares: &mut [f32],
+    s0: usize,
+    s1: usize,
+) -> (f64, usize, usize, f32) {
+    let mut phases = Phases::new(ph, inc, d_inc);
+    let (mut d, d_step) = param_lanes(line.d.0, line.d.1);
+    let (mut lead, lead_step) = param_lanes(line.lead.0, line.lead.1);
+    let (mut least_x, least_step) = param_lanes(line.x.0 - LOCAL_DOWN, line.x.1);
+    let (mut step, step_step) = param_lanes(inc, d_inc);
+    let (one, three, gain, top) = (
+        F32x4::splat(1.0),
+        F32x4::splat(3.0),
+        F32x4::splat(PD_GAIN),
+        F32x4::splat(TOP),
+    );
+    let levels = ShareLanes::under(line.top);
+    let (mut least, mut most) = (F32x4::splat(f32::INFINITY), F32x4::splat(f32::NEG_INFINITY));
+    // (y of the sample before the first: none, its own, a step of the pitch alone)
+    let first = d.lanes()[0] * (1.0 + PD_GAIN * taps[s0]);
+    let mut before = F32x4::splat(if line.last.is_nan() { first } else { line.last });
+    let mut s = s0;
+    while s < s1 {
+        let y = d * (one + gain * F32x4::load(&taps[s..s + 4]));
+        // (y in 2^-24 of a cycle, its whole cycles dropped by the shift: under 2^7 of them, as a lane of i32)
+        phases
+            .group()
+            .plus((y * top).to_int().shifted_left(8))
+            .store(&mut buf[s..s + 4]);
+        let moved = step + (y - before.pick::<3, 4, 5, 6>(y));
+        let at = levels.at((lead + three * log2_coarse(moved.abs())).max(least_x));
+        at.store(&mut shares[s..s + 4]);
+        // (the least and the most of the samples of the segment: not those past its end)
+        let (low, high) = if s + 4 <= s1 {
+            (at, at)
+        } else {
+            let past = U32x4::new(0, 1, 2, 3).not_above(U32x4::splat((s1 - s - 1) as u32));
+            (
+                at.or_else(past, F32x4::splat(f32::INFINITY)),
+                at.or_else(past, F32x4::splat(f32::NEG_INFINITY)),
+            )
+        };
+        least = least.min(low);
+        most = most.max(high);
+        before = y;
+        d = d + d_step;
+        lead = lead + lead_step;
+        least_x = least_x + least_step;
+        step = step + step_step;
+        phases.next();
+        s += 4;
+    }
+    // (the least and the most of the lanes into all four)
+    let least = least.min(least.pick::<2, 3, 0, 1>(least));
+    let most = most.max(most.pick::<2, 3, 0, 1>(most));
+    let lo = floor(least.min(least.pick::<1, 0, 3, 2>(least)).lanes()[0] as f64) as usize;
+    let hi = ceil(most.max(most.pick::<1, 0, 3, 2>(most)).lanes()[0] as f64) as usize;
+    if hi > lo {
+        let shares_of = ShareLanes {
+            lo: F32x4::splat(lo as f32),
+            span: F32x4::splat((1.0 / (hi - lo) as f64) as f32),
+            ..levels
+        };
+        let mut s = s0;
+        while s < s1 {
+            shares_of
+                .share(F32x4::load(&shares[s..s + 4]))
+                .store(&mut shares[s..s + 4]);
+            s += 4;
+        }
+    }
+    let last = before.lanes()[(s1 - 1 - (s - 4)) & 3];
+    (phases.end(inc, d_inc, s1 - s0), lo, hi, last)
 }
 
 /// the phases of the samples s0..s1 of a voice (its phase ph, its step inc moving by d_inc a sample, as the read loops
@@ -1331,6 +1502,85 @@ mod tests {
                     (got - share).abs() < 5e-2 / (hi - lo),
                     "{a0} sample {j}: {got} not {share}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn pd_moves_each_sample_by_the_other_oscillator_as_the_plain_order_does() {
+        // the phases, the shares, lo, hi and the last y of pd_phases, bit for bit those of each sample alone in the
+        // same operations: y = d (1 + PD_GAIN m) (d a line in the f32 of its lanes), the phase moved by y (in 2^-24 of a
+        // cycle), the x of its levels lead + 3 log2 |step + y - y before| over the x of its pitch less LOCAL_DOWN
+        let taps: Vec<f32> = (0..140)
+            .map(|i| (0.9 * jsmath::sin(0.37 * i as f64) + 0.1 * jsmath::sin(2.9 * i as f64)) as f32)
+            .collect();
+        let lane = |p0: f64, dp: f64, j: usize| {
+            let (start, step) = param_lanes(p0, dp);
+            let mut value = start.lanes()[j % 4];
+            for _ in 0..j / 4 {
+                value += step.lanes()[0];
+            }
+            value
+        };
+        let one = |f: fn(F32x4) -> F32x4, v: f32| f(F32x4::splat(v)).lanes()[0];
+        for (d0, dd, last, n) in [
+            (0.5, 0.0, f32::NAN, 117),
+            (0.0, 0.004, 0.1, 32),
+            (3.2, -0.01, -1.5, 30),
+            (8.0, 0.0, f32::NAN, 5),
+            (0.0, 0.0, 0.0, 64),
+        ] {
+            let s0 = 3;
+            let line = PdLine {
+                d: (d0, dd),
+                lead: (20.0, 0.001),
+                x: (12.0, 0.003),
+                top: 27.0,
+                last,
+            };
+            let (mut buf, mut shares) = (vec![0; 140], vec![0.0; 140]);
+            let (ph, inc, d_inc) = (0.3, 0.0137, 2e-6);
+            let (end, lo, hi, y_last) =
+                pd_phases(&line, ph, inc, d_inc, &taps, &mut buf, &mut shares, s0, s0 + n);
+            assert_eq!(end, Phases::new(ph, inc, d_inc).end(inc, d_inc, n));
+            let share_lanes = ShareLanes::under(27.0);
+            let (mut ys, mut ats) = (Vec::new(), Vec::new());
+            for (j, phase) in unwarped(ph, inc, d_inc, n).into_iter().enumerate() {
+                let m = taps[s0 + j];
+                let y = lane(d0, dd, j) * (1.0 + PD_GAIN * m);
+                let moved = (y * TOP) as i32 as u32;
+                assert_eq!(buf[s0 + j], phase.wrapping_add(moved << 8), "{d0} sample {j}");
+                let before = match j {
+                    0 if last.is_nan() => y,
+                    0 => last,
+                    _ => ys[j - 1],
+                };
+                let step = lane(inc, d_inc, j) + (y - before);
+                let x = lane(20.0, 0.001, j) + 3.0 * one(log2_coarse, step.abs());
+                let x = x.max(lane(12.0 - LOCAL_DOWN, 0.003, j));
+                ats.push(share_lanes.at(F32x4::splat(x)).lanes()[0]);
+                ys.push(y);
+            }
+            assert_eq!(y_last.to_bits(), ys[n - 1].to_bits());
+            let least = ats.iter().fold(f32::INFINITY, |a, b| a.min(*b));
+            let most = ats.iter().fold(f32::NEG_INFINITY, |a, b| a.max(*b));
+            assert_eq!(
+                (lo, hi),
+                (floor(least as f64) as usize, ceil(most as f64) as usize)
+            );
+            if hi > lo {
+                let span = (1.0 / (hi - lo) as f64) as f32;
+                for (j, at) in ats.iter().enumerate() {
+                    let share = one(
+                        |x| x.max(F32x4::splat(0.0)).min(F32x4::splat(1.0)),
+                        (at - lo as f32) * span,
+                    );
+                    assert_eq!(shares[s0 + j].to_bits(), share.to_bits(), "{d0} share {j}");
+                }
+            }
+            // (a depth of 0: the phases as they are, the levels of the pitch's step)
+            if d0 == 0.0 && dd == 0.0 {
+                assert_eq!(buf[s0..s0 + n], unwarped(ph, inc, d_inc, n)[..]);
             }
         }
     }

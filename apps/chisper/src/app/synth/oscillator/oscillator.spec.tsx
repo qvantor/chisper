@@ -302,9 +302,11 @@ describe('Oscillator', () => {
         'PWM',
         'Quantize',
         'Sync',
+        'PD (OSC 2)',
       ]);
       expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual([
         'true',
+        'false',
         'false',
         'false',
         'false',
@@ -320,7 +322,16 @@ describe('Oscillator', () => {
         'warp-mode-4',
         'warp-mode-5',
         'warp-mode-6',
+        'warp-mode-7',
       ]);
+    });
+
+    it('names the other oscillator in PD, the one it reads, in the menu (the plate PD alone: no room)', () => {
+      setup({ target: 'osc2' });
+      act(() => plate().click());
+      expect(screen.getAllByRole('menuitemradio').at(-1)?.getAttribute('aria-label')).toBe('PD (OSC 1)');
+      act(() => screen.getByRole('menuitemradio', { name: 'PD (OSC 1)' }).click());
+      expect(plate().textContent).toBe('PD');
     });
 
     it('a mode chosen sets the model, lights the plate and the knob, Off greys them again', () => {

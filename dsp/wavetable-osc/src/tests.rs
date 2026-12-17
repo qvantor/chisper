@@ -3283,6 +3283,539 @@ mod warped {
             .any(|(frame, x)| *frame > 1024 && *frame <= 1536 && x.is_nan()));
         assert_eq!(seen.last(), Some(&(1920, 0.9f32 as f64)));
     }
+
+    // --- PD of the other oscillator (warp::PD_OSC: its signal moves the phase this one reads its frame at) ---
+
+    // a version of `table` of one frame: a sine (its one level of 2048 samples, the silent one), × `amplitude`
+    fn sine_level(store: &mut Store, table: u32, amplitude: f64) {
+        let len = 2048;
+        let size = len + FRAME_GUARD;
+        let offsets = vec![0, size as i32];
+        let layout = [vec![1, 0], vec![len as i32, 1], offsets];
+        let length = size + 1 + FRAME_GUARD;
+        let slot = store.begin(table, 1.0, 1, layout, length, 0.0).expect("a slot");
+        let data = store.chunk(slot, 0, length).expect("its room");
+        for (i, value) in data.iter_mut().enumerate().take(size) {
+            let k = (i + len - 1) % len;
+            *value = (amplitude * jsmath::sin(2.0 * core::f64::consts::PI * k as f64 / len as f64)) as f32;
+        }
+        assert!(store.commit(slot));
+    }
+
+    // an oscillator of a voice of two: its table, its warp (mode, knob), its unison and its spread (cents), its detune
+    // (cents) and its gain
+    #[derive(Clone, Copy)]
+    struct Two {
+        table: u32,
+        warp: (u32, f64),
+        unison: f64,
+        spread: f32,
+        detune: f32,
+        gain: f32,
+    }
+
+    const SAW: Two = Two {
+        table: 1,
+        warp: (OFF, 0.0),
+        unison: 1.0,
+        spread: 30.0,
+        detune: 0.0,
+        gain: 1.0,
+    };
+
+    // a voice of osc 1 `first` and osc 2 `second` (None: off) at `frequency` on the tables `tables` lays out, `frames`
+    // rendered in blocks of `size`, `before` called before each one (knobs, a new version): its left channel
+    fn play_two(
+        tables: impl FnOnce(&mut Store),
+        first: Two,
+        second: Option<Two>,
+        frequency: f32,
+        frames: usize,
+        size: usize,
+        before: impl FnMut(usize, &mut Voice, &mut Store),
+    ) -> Vec<f32> {
+        play_two_with(tables, first, second, frequency, frames, size, before, |_| ())
+    }
+
+    // play_two, the options of the voice changed by `with` (its start, its routes)
+    #[allow(clippy::too_many_arguments)]
+    fn play_two_with(
+        tables: impl FnOnce(&mut Store),
+        first: Two,
+        second: Option<Two>,
+        frequency: f32,
+        frames: usize,
+        size: usize,
+        mut before: impl FnMut(usize, &mut Voice, &mut Store),
+        with: impl FnOnce(&mut VoiceOptions),
+    ) -> Vec<f32> {
+        let mut store = Store::default();
+        tables(&mut store);
+        let mut shared = Shared::default();
+        let options = |osc: Two| OscOptions {
+            table: osc.table,
+            unison: osc.unison,
+            phase: 0.0,
+            phase_rand: 0.3,
+            random: [0.0, 0.11, 0.42, 0.73, 0.19, 0.58, 0.27, 0.86],
+            shape: UnisonShape::default(),
+            warp_mode: osc.warp.0,
+            warp: osc.warp.1,
+            pan: 0.0,
+        };
+        let mut voice_options = VoiceOptions {
+            osc: [Some(options(first)), second.map(options)],
+            ..note()
+        };
+        with(&mut voice_options);
+        let mut voice = Voice::new(RATE, voice_options, &mut shared);
+        voice.attach(&mut store, &mut shared);
+        let other = second.unwrap_or(SAW);
+        let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+        for frame in (0..frames).step_by(size) {
+            before(frame, &mut voice, &mut store);
+            let params = [
+                &[frequency][..],
+                &[1.0],
+                &[0.0],
+                &[first.detune],
+                &[first.spread],
+                &[first.gain],
+                &[0.5],
+                &[0.0],
+                &[other.detune],
+                &[other.spread],
+                &[other.gain],
+                &[0.5],
+            ];
+            let end = (frame + size).min(frames);
+            voice.process(
+                frame as f64,
+                &params,
+                &[0.0],
+                &mut left[frame..end],
+                &mut right[frame..end],
+                &mut store,
+                &mut shared,
+            );
+        }
+        voice.end(&mut store, &mut shared);
+        left
+    }
+
+    const PD: u32 = warp::PD_OSC;
+
+    #[test]
+    fn pd_at_a_depth_of_0_or_without_the_other_oscillator_plays_the_bits_of_no_warp() {
+        // (a carrier of a spread: one at no spread keeps its voices under PD, Off cuts them,
+        // pd_keeps_the_unison_of_a_carrier_at_no_spread_while_the_other_plays_more_than_one_voice)
+        let f = still(0);
+        let second = Two {
+            unison: 3.0,
+            detune: 700.0,
+            ..SAW
+        };
+        let first = |warp| Two {
+            warp,
+            unison: 2.0,
+            ..SAW
+        };
+        let plain = play_two(
+            saw_levels,
+            first((OFF, 0.0)),
+            Some(second),
+            f,
+            2048,
+            128,
+            |_, _, _| (),
+        );
+        assert_eq!(
+            play_two(
+                saw_levels,
+                first((PD, 0.0)),
+                Some(second),
+                f,
+                2048,
+                128,
+                |_, _, _| ()
+            ),
+            plain
+        );
+        // its other oscillator off: as Off at any knob
+        let alone = play_two(saw_levels, first((OFF, 0.6)), None, f, 2048, 128, |_, _, _| ());
+        assert_eq!(
+            play_two(saw_levels, first((PD, 0.6)), None, f, 2048, 128, |_, _, _| ()),
+            alone
+        );
+        // a knob back at 0 (its depth through the one-pole there): the bits of no warp again
+        let back = |frame: usize, voice: &mut Voice, _: &mut Store| {
+            if frame == 128 {
+                voice.set_knobs(WARP, &[PD as f64, 0.5, 0.0, 0.0]);
+            } else if frame == 1024 {
+                voice.set_knobs(WARP, &[PD as f64, 0.0, 0.0, 0.0]);
+            }
+        };
+        let moved = play_two(saw_levels, first((PD, 0.0)), Some(second), f, 16384, 128, back);
+        let plain = play_two(
+            saw_levels,
+            first((OFF, 0.0)),
+            Some(second),
+            f,
+            16384,
+            128,
+            |_, _, _| (),
+        );
+        assert_eq!(moved[..128], plain[..128]);
+        assert!(moved[256..1024]
+            .iter()
+            .zip(&plain[256..1024])
+            .any(|(a, b)| (a - b).abs() > 0.05));
+        assert_eq!(moved[12288..], plain[12288..]);
+    }
+
+    #[test]
+    fn pd_of_each_other_moves_the_second_alone() {
+        // the first renders before the second: none to read for it, it plays as Off
+        let f = still(0);
+        let (first, second) = (
+            Two {
+                warp: (PD, 0.7),
+                ..SAW
+            },
+            Two {
+                warp: (PD, 0.4),
+                detune: 1200.0,
+                ..SAW
+            },
+        );
+        let cycle = play_two(saw_levels, first, Some(second), f, 2048, 128, |_, _, _| ());
+        let first_off = Two {
+            warp: (OFF, 0.7),
+            ..first
+        };
+        assert_eq!(
+            play_two(saw_levels, first_off, Some(second), f, 2048, 128, |_, _, _| ()),
+            cycle
+        );
+        // the second at 0: neither moves
+        let second_rests = Two {
+            warp: (PD, 0.0),
+            ..second
+        };
+        let second_off = Two {
+            warp: (OFF, 0.0),
+            ..second
+        };
+        assert_eq!(
+            play_two(saw_levels, first, Some(second_rests), f, 2048, 128, |_, _, _| ()),
+            play_two(
+                saw_levels,
+                first_off,
+                Some(second_off),
+                f,
+                2048,
+                128,
+                |_, _, _| ()
+            )
+        );
+    }
+
+    #[test]
+    fn pd_keeps_the_unison_of_a_carrier_at_no_spread_while_the_other_plays_more_than_one_voice() {
+        // each voice of the carrier reads the voice of the other of its index: at no spread its voices stay apart (as
+        // a stack or a position spread keeps them); under one voice of the other, or of one at no spread (cut to one
+        // itself), they would all read the same: one voice, its bits, as without PD. At a knob of 0 too (the reference
+        // keeps a unison at no detune at every depth of PD, 0 as 0.3: its voices hard left and right, a random phase
+        // each), not the bits of Off, which cuts it to one
+        let f = still(0);
+        let carrier_at = |mode, knob, unison| Two {
+            warp: (mode, knob),
+            unison,
+            spread: 0.0,
+            ..SAW
+        };
+        let carrier = |mode, unison| carrier_at(mode, 0.5, unison);
+        let other = |unison, spread| Two {
+            unison,
+            spread,
+            detune: 500.0,
+            ..SAW
+        };
+        let play = |first, second| play_two(saw_levels, first, Some(second), f, 2048, 128, |_, _, _| ());
+        let one = play(carrier(PD, 1.0), other(3.0, 30.0));
+        let kept = play(carrier(PD, 3.0), other(3.0, 30.0));
+        assert!(kept.iter().zip(&one).any(|(a, b)| (a - b).abs() > 0.01));
+        assert_eq!(
+            play(carrier(PD, 3.0), other(1.0, 30.0)),
+            play(carrier(PD, 1.0), other(1.0, 30.0))
+        );
+        assert_eq!(
+            play(carrier(PD, 3.0), other(3.0, 0.0)),
+            play(carrier(PD, 1.0), other(3.0, 0.0))
+        );
+        let off = play(carrier(OFF, 1.0), other(3.0, 30.0));
+        assert_eq!(play(carrier(OFF, 3.0), other(3.0, 30.0)), off);
+        // at 0: its voices kept, the depth at rest (no voice moved: one voice of them is the bits of Off)
+        assert_eq!(play(carrier_at(PD, 0.0, 1.0), other(3.0, 30.0)), off);
+        let kept_at_0 = play(carrier_at(PD, 0.0, 3.0), other(3.0, 30.0));
+        assert!(kept_at_0.iter().zip(&off).any(|(a, b)| (a - b).abs() > 0.01));
+        assert!(kept_at_0.iter().zip(&kept).any(|(a, b)| (a - b).abs() > 0.01));
+        // under one voice of the other: cut to one, as Off
+        assert_eq!(
+            play(carrier_at(PD, 0.0, 3.0), other(1.0, 30.0)),
+            play(carrier(OFF, 1.0), other(1.0, 30.0))
+        );
+    }
+
+    #[test]
+    fn a_block_of_pd_cut_into_other_spans_plays_the_same_bits() {
+        // (its segments every SEGMENT frames of the node, its one-pole at their points: blocks of 128, 64 and 32 alike;
+        // a carrier of 3 voices on a modulator of 2, a knob that moves, both oscillators of each role, a new version of
+        // the table of the modulator: the crossfade of its taps)
+        let f = still(0);
+        let modulator = Two {
+            unison: 2.0,
+            detune: 1902.0,
+            ..SAW
+        };
+        let carrier = Two {
+            warp: (PD, 0.45),
+            unison: 3.0,
+            ..SAW
+        };
+        // (at 256 PD of each other: a first that carries fades its depth out, a second that carries goes on; then both out
+        // of PD, the carrier crossfades out of it: the y of its voices into the next block. A carrier that changes hands
+        // does so at the edge of a block: none here, pd_of_each_other_on_a_note_changes_hands_without_a_jump)
+        let knob = |frame: usize, voice: &mut Voice, store: &mut Store| {
+            if frame == 256 {
+                voice.set_knobs(WARP, &[PD as f64, 0.8, PD as f64, 0.3]);
+            } else if frame == 1024 {
+                saw_levels_at(store, 2.0);
+            } else if frame == 4096 {
+                voice.set_knobs(WARP, &[OFF as f64, 0.8, BEND_DOWN as f64, 0.5]);
+            }
+        };
+        for (first, second) in [(carrier, modulator), (modulator, carrier)] {
+            let whole = play_two(saw_levels, first, Some(second), f, 6144, 128, knob);
+            for size in [64, 32] {
+                assert_eq!(
+                    play_two(saw_levels, first, Some(second), f, 6144, size, knob),
+                    whole,
+                    "{size}"
+                );
+            }
+            assert!(whole.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn a_crossfade_out_of_pd_goes_on_from_the_y_of_its_voices() {
+        // (a saw of its levels under PD of a sine, into Bend - on a note: the version of PD fades out reading the level of
+        // each sample by the step of its phase from the y of the sample before, in the block before too: blocks of 128,
+        // 64 and 32 alike)
+        let tables = |store: &mut Store| {
+            saw_table(store, 255);
+            sine_level(store, 2, 1.0);
+        };
+        let carrier = Two {
+            warp: (PD, 0.5),
+            ..SAW
+        };
+        let modulator = Two {
+            table: 2,
+            gain: 0.0,
+            ..SAW
+        };
+        let knob = |frame: usize, voice: &mut Voice, _: &mut Store| {
+            if frame == 1024 {
+                voice.set_knobs(WARP, &[BEND_DOWN as f64, 0.6, OFF as f64, 0.0]);
+            }
+        };
+        let whole = play_two(tables, carrier, Some(modulator), 110.0, 3072, 128, knob);
+        for size in [64, 32] {
+            assert_eq!(
+                play_two(tables, carrier, Some(modulator), 110.0, 3072, size, knob),
+                whole,
+                "{size}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_depth_of_a_note_that_starts_in_a_block_reads_its_routes_between_their_points() {
+        // (its routes are worked out at a, a + SEGMENT… and b - 1 alone; the grid of PD is on the frames of the node:
+        // a note at sample 17 of a block of 128 reads them between two as a line, near what blocks of 32 play, whose
+        // routes are worked out at the points of that grid; ENV 2 moves the knob over its first 20 ms)
+        use crate::modulation::{VoiceRoute, LINEAR};
+        use crate::targets::{target, WARP_KNOB};
+        let with = |options: &mut VoiceOptions| {
+            options.start = 17.0 / RATE;
+            options.env_start = 17.0 / RATE;
+            options.envelopes[1] = EnvelopeParams {
+                attack: 0.02,
+                sustain: 1.0,
+                ..EnvelopeParams::default()
+            };
+            options.routes = vec![VoiceRoute {
+                source: 1.0,
+                param: target(WARP, 0, WARP_KNOB),
+                amount: 0.5,
+                min: 0.0,
+                max: 1.0,
+                scale: LINEAR,
+                bipolar: false,
+            }];
+        };
+        let carrier = Two {
+            warp: (PD, 0.4),
+            ..SAW
+        };
+        let modulator = Two {
+            table: 2,
+            detune: 700.0,
+            ..SAW
+        };
+        let sines = |store: &mut Store| {
+            sine_level(store, 1, 1.0);
+            sine_level(store, 2, 1.0);
+        };
+        let [whole, short] = [128, 32].map(|size| {
+            play_two_with(
+                sines,
+                carrier,
+                Some(modulator),
+                still(0),
+                2048,
+                size,
+                |_, _, _| (),
+                with,
+            )
+        });
+        let worst = whole
+            .iter()
+            .zip(&short)
+            .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        // (a sine by a sine: the routes at other points, 0.025 off from a note at sample 0 too; read where they were not
+        // worked out, 0.44)
+        assert!(worst < 0.05, "{worst}");
+    }
+
+    #[test]
+    fn pd_of_each_other_on_a_note_changes_hands_without_a_jump() {
+        // a sine under PD of a sine (silent: its gain at 0), then OSC 2 on PD too (the first's depth fades out through
+        // its one-pole, then the second carries from 0), then OSC 2 out of it (the first carries again from 0): no
+        // second difference of the output over twice the most of the sine under PD alone
+        let tables = |store: &mut Store| {
+            sine_level(store, 1, 1.0);
+            sine_level(store, 2, 1.0);
+        };
+        let carrier = Two {
+            warp: (PD, 0.5),
+            ..SAW
+        };
+        let modulator = Two {
+            table: 2,
+            gain: 0.0,
+            ..SAW
+        };
+        let events = |frame: usize, voice: &mut Voice, _: &mut Store| {
+            if frame == 2048 {
+                voice.set_knobs(WARP, &[PD as f64, 0.5, PD as f64, 0.5]);
+            } else if frame == 16384 {
+                voice.set_knobs(WARP, &[PD as f64, 0.5, OFF as f64, 0.5]);
+            }
+        };
+        let out = play_two(tables, carrier, Some(modulator), 440.0, 32768, 128, events);
+        let bend = |from: usize, to: usize| {
+            (from..to).fold(0.0f32, |m, n| {
+                m.max((out[n + 1] - 2.0 * out[n] + out[n - 1]).abs())
+            })
+        };
+        let steady = bend(256, 2048);
+        assert!(steady > 0.01, "{steady}");
+        let worst = bend(256, out.len() - 1);
+        assert!(worst < 2.0 * steady, "{worst} against {steady}");
+        // (the second carries in the end, OSC 2 silent: the sine of OSC 1 as it is, then the first under PD again)
+        assert!(bend(12288, 16384) < 0.5 * steady);
+        assert!(bend(28672, 32767) > 0.8 * steady);
+    }
+
+    #[test]
+    fn pd_reads_the_frame_at_the_phase_the_other_oscillator_moves_by_its_depth() {
+        // a sine under PD of a sine at its pitch (silent: its gain at 0, its signal before it), each voice of a unison of
+        // 2 under the voice of the other of its index: sin 2π(φ + D (1 + PD_GAIN sin 2πφ)), D = 8k⁴ at the knob k, a
+        // sine whose table is half as loud half the depth (its signal as it plays)
+        let f = 440.0f32;
+        for (knob, amplitude) in [(0.3, 1.0), (0.6, 1.0), (0.6, 0.5), (1.0, 1.0)] {
+            let tables = |store: &mut Store| {
+                sine_level(store, 1, 1.0);
+                sine_level(store, 2, amplitude);
+            };
+            let carrier = Two {
+                warp: (PD, knob),
+                ..SAW
+            };
+            let modulator = Two {
+                table: 2,
+                gain: 0.0,
+                ..SAW
+            };
+            let out = play_two(tables, carrier, Some(modulator), f, 4096, 128, |_, _, _| ());
+            let depth = warp::pd_depth(knob);
+            let inc = f as f64 / RATE;
+            let ideal: Vec<f64> = (0..out.len())
+                .map(|n| {
+                    let phi = n as f64 * inc;
+                    let m = amplitude * jsmath::sin(2.0 * core::f64::consts::PI * phi);
+                    jsmath::sin(
+                        2.0 * core::f64::consts::PI * (phi + depth * (1.0 + warp::PD_GAIN as f64 * m)),
+                    )
+                })
+                .collect();
+            // (the gain of the voice: its peak against the ideal one's)
+            let scale = out.iter().fold(0.0, |m, v| max(m, (*v as f64).abs()));
+            let worst = out[256..]
+                .iter()
+                .zip(&ideal[256..])
+                .fold(0.0, |m, (a, b)| max(m, (*a as f64 / scale - b).abs()));
+            assert!(worst < 2e-3, "{knob} {amplitude}: {worst}");
+        }
+    }
+
+    #[test]
+    fn the_depth_of_pd_goes_through_its_one_pole() {
+        // a knob event: the depth the voices read through the one-pole of warp::PD_SMOOTHING, its depth (8k⁴), not the
+        // knob; still at it once there
+        let tau = warp::PD_SMOOTHING * RATE;
+        let mut seen = Vec::new();
+        let event = |frame: usize, voice: &mut Voice, _: &mut Store| {
+            if frame == 256 {
+                voice.set_knobs(WARP, &[PD as f64, 0.8, 0.0, 0.0]);
+            }
+            seen.push((frame, voice.pd_smoothed(0)));
+        };
+        let carrier = Two {
+            warp: (PD, 0.2),
+            ..SAW
+        };
+        play_two(saw_levels, carrier, Some(SAW), still(0), 12288, 128, event);
+        let (from, to) = (warp::pd_depth(0.2f32 as f64), warp::pd_depth(0.8f32 as f64));
+        for (frame, smoothed) in seen.into_iter().skip(1) {
+            let expected = if frame <= 256 {
+                from
+            } else {
+                to - (to - from) * exp(-((frame - 256) as f64) / tau)
+            };
+            if (expected - to).abs() >= 1e-7 {
+                assert!(
+                    (smoothed - expected).abs() < 1e-12,
+                    "{frame}: {smoothed} against {expected}"
+                );
+            } else {
+                assert_eq!(smoothed, to, "{frame}");
+            }
+        }
+    }
 }
 
 // --- the pan of an oscillator (OSC_PAN: a balance of its channels after the width, pan_gains) ---
