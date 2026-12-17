@@ -20,8 +20,17 @@ const WARP_BENCH_MODES = [
   ['pwm', 4],
   ['quantize', 5],
   ['sync', 6],
+  ['pd-osc', 7],
 ];
 const warpCases = (dsp) => WARP_BENCH_MODES.filter(([, warpMode]) => warpMode < dsp.warpModes.length);
+// PD of the other oscillator: on the first oscillator alone, the second one voice of no warp (its other oscillator,
+// the one it reads: a voice of OSC 2 more than the other modes render); the warp of the oscillators of a case of
+// `warpMode` at `warp` (voiceOf, scopeChordOf: an option of each), the voices of each
+const PD_OSC = 7;
+const warpOf = (warpMode, warp) => (warpMode === PD_OSC ? [{ warpMode, warp }, {}] : { warpMode, warp });
+const oscsOf = (warpMode) => (warpMode === PD_OSC ? [8, 1] : [8, null]);
+// the warp of oscillator `index` of a case (`warp`: of both, or a list of each)
+const warpAt = (warp, index) => (Array.isArray(warp) ? warp[index] : warp);
 const WARP_BENCH_KNOBS = [0.2, 0.5, 0.9];
 const WARP_BENCH_HZ = [0.5, 8, 32, 100];
 
@@ -337,10 +346,10 @@ const createCases = (dsp) => {
       dsp.createVoiceWasm(oscScope, RATE, options, wasmStore, Math.random, shared),
   };
   // (a unison shape: a tree before it plays the unison plain; a velocity: a tree before it plays at the amp 1)
-  // (`warp`: the warp of the oscillators, { warpMode, warp }, or another option of theirs: { pan })
+  // (`warp`: the warp of the oscillators, { warpMode, warp }, or another option of theirs: { pan }; a list: of each)
   const voiceOf = (core, unisonShape, velocity, warp) => (oscs, params, table) => () => {
     const options = {
-      osc: oscs.map((unison) =>
+      osc: oscs.map((unison, index) =>
         unison
           ? {
               table: table ?? 'a',
@@ -348,7 +357,7 @@ const createCases = (dsp) => {
               phase: 0,
               phaseRand: 1,
               ...(unisonShape && { unisonShape }),
-              ...warp,
+              ...warpAt(warp, index),
             }
           : null
       ),
@@ -462,11 +471,17 @@ const createCases = (dsp) => {
         params: Object.fromEntries(Object.entries(params).map(([k, [v]]) => [k, v])),
       }))
     );
-  // (`warp`: both oscillators warped, { warpMode, warp })
+  // (`warp`: both oscillators warped, { warpMode, warp }; a list: the warp of each)
   const scopeChordOf = (warp) => () => {
     const shared = createShared.wasm();
     const options = warp
-      ? { ...scopeOptions, osc: scopeOptions.osc.map((osc) => ({ ...osc, ...warp })) }
+      ? {
+          ...scopeOptions,
+          osc: scopeOptions.osc.map((osc, index) => ({
+            ...osc,
+            ...warpAt(warp, index),
+          })),
+        }
       : scopeOptions;
     let voices = null;
     let block = 0;
@@ -543,15 +558,19 @@ const createCases = (dsp) => {
   // a u8 voice LFO 1 moves a param of (a sine of 0.5 s on its position: the direct path, a frame at a time; on its
   // gain: the gain per sample, the voice on its mix tables; a vibrato of 5 Hz on its Fine: the pitch moves all
   // along, at 220 Hz over the flat of a level, `crossfade` over the middle of a crossfade)
+  // (`second`: the voices of oscillator 2, of no warp; 0: off)
   const lfoVoiceOf =
-    (param, amount, route = { min: 0, max: 1 }, period = 0.5, values = held, osc = {}) =>
+    (param, amount, route = { min: 0, max: 1 }, period = 0.5, values = held, osc = {}, second = 0) =>
     () => {
       const flat = { attack: 0, hold: 0, decay: 0, sustain: 1, release: 0 };
       const shared = createShared.wasm();
       shared.setLfos(lfoState(period));
       const voiceDsp = createVoice.wasm(
         {
-          osc: [{ table: 'a', unison: 8, phase: 0, phaseRand: 1, ...osc }, null],
+          osc: [
+            { table: 'a', unison: 8, phase: 0, phaseRand: 1, ...osc },
+            second ? { table: 'a', unison: second, phase: 0, phaseRand: 1 } : null,
+          ],
           start: 0,
           envelopes: [flat, flat, flat],
           envStart: 0,
@@ -1156,12 +1175,13 @@ const createCases = (dsp) => {
         ),
         // every mode at a low, a middle and a high knob (PWM reads its levels up by the slope, a bend of a < 0 by each
         // sample, Quantize its phases in steps, a span where one jumps smoothed: at 0.2 many steps a span, at 0.9 two
-        // a cycle; Sync its map at a still ratio, 1.1, 2.9 and 11.9 times a cycle, its mixes)
+        // a cycle; Sync its map at a still ratio, 1.1, 2.9 and 11.9 times a cycle, its mixes; PD a depth of 0.013,
+        // 0.5 and 5.2 cycles, the levels of each sample, the voice of OSC 2 into its taps)
         ...Object.fromEntries(
           warpCases(dsp).flatMap(([label, warpMode]) =>
             WARP_BENCH_KNOBS.map((warp) => [
               `voice u8 warp ${label} k${warp}`,
-              voiceOf('wasm', undefined, undefined, { warpMode, warp })([8, null], held),
+              voiceOf('wasm', undefined, undefined, warpOf(warpMode, warp))(oscsOf(warpMode), held),
             ])
           )
         ),
@@ -1184,10 +1204,7 @@ const createCases = (dsp) => {
           ...Object.fromEntries(
             warpCases(dsp)
               .filter(([, warpMode]) => warpMode > 1)
-              .map(([label, warpMode]) => [
-                `scope chord warp ${label}`,
-                scopeChordOf({ warpMode, warp: 0.6 }),
-              ])
+              .map(([label, warpMode]) => [`scope chord warp ${label}`, scopeChordOf(warpOf(warpMode, 0.6))])
           ),
         }),
       }),
@@ -1224,10 +1241,15 @@ const createCases = (dsp) => {
             warpCases(dsp).flatMap(([label, warpMode]) =>
               WARP_BENCH_HZ.map((hz) => [
                 `voice u8 warp ${label} lfo ${hz} Hz`,
-                lfoVoiceOf('warp1', 0.4, { min: 0, max: 1, bipolar: true }, 1 / hz, held, {
-                  warpMode,
-                  warp: 0.5,
-                }),
+                lfoVoiceOf(
+                  'warp1',
+                  0.4,
+                  { min: 0, max: 1, bipolar: true },
+                  1 / hz,
+                  held,
+                  { warpMode, warp: 0.5 },
+                  oscsOf(warpMode)[1] ?? 0
+                ),
               ])
             )
           ),

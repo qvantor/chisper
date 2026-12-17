@@ -3499,6 +3499,118 @@
       0.7303709983825684
     ]
   },
+  "warp: PD of OSC 1 by OSC 2 at still knobs, a saw by a sine a fifth over it and by a saw, high notes too": {
+    "sha256": "2a07d2f47f9bcfbab2fc8605db3744f828f8be9dc466e382d1992ca4e2607b4e",
+    "at": 0,
+    "head": [
+      0.7210841774940491,
+      0.752119243144989,
+      0.7375358939170837,
+      0.7330660820007324,
+      0.757478654384613,
+      0.7336521148681641,
+      0.7508733868598938,
+      0.7539754509925842
+    ]
+  },
+  "warp: PD of OSC 1 by OSC 2 at still knobs, a saw by a sine a fifth over it and by a saw, high notes too: the sum of one node": {
+    "sha256": "3f30e8a1a6303f9a218bfed3c8d98469dfc479a173529a370e793bdaead1d1df",
+    "at": 0,
+    "head": [
+      1.205540418624878,
+      0.5238895416259766,
+      1.6219348907470703,
+      1.348198413848877,
+      0.9614417552947998,
+      3.0287599563598633,
+      1.8061758279800415,
+      0.7696853876113892
+    ]
+  },
+  "warp: PD of OSC 2 by OSC 1 moved by LFO 1, OSC 1 warped by Bend + and moved by the pitch, a gliding note": {
+    "sha256": "cbf8e13ad2c476b646f019c3e041fdecd4c4a03d03732eb46d98a31b0b923add",
+    "at": 0,
+    "head": [
+      0.7767373919487,
+      0.7739412188529968,
+      0.7346162796020508,
+      0.7844843864440918,
+      0.7264561057090759,
+      0.7693377137184143,
+      0.7362182140350342,
+      0.74477618932724
+    ]
+  },
+  "warp: PD of OSC 2 by OSC 1 moved by LFO 1, OSC 1 warped by Bend + and moved by the pitch, a gliding note: the sum of one node": {
+    "sha256": "cbf8e13ad2c476b646f019c3e041fdecd4c4a03d03732eb46d98a31b0b923add",
+    "at": 0,
+    "head": [
+      0.7767373919487,
+      0.7739412188529968,
+      0.7346162796020508,
+      0.7844843864440918,
+      0.7264561057090759,
+      0.7693377137184143,
+      0.7362182140350342,
+      0.74477618932724
+    ]
+  },
+  "warp: PD over unisons of 3 by 2 and 2 by 3, of each other (the second reads the first), into it and to Off on a note": {
+    "sha256": "6c4d6909acd7e1a2fdf0db2a983838e978e58e366379999e75fe49b78744048e",
+    "at": 0,
+    "head": [
+      0.4115844666957855,
+      0.42733320593833923,
+      0.4080442488193512,
+      0.4292430281639099,
+      0.4223599433898926,
+      0.4269178509712219,
+      0.42955487966537476,
+      0.4303678870201111
+    ]
+  },
+  "warp: PD over unisons of 3 by 2 and 2 by 3, of each other (the second reads the first), into it and to Off on a note: the sum of one node": {
+    "sha256": "5294e030e32f01f6beccdb7da7e672ce9ed0bf76796228838a67b2a3bd5bc591",
+    "at": 0,
+    "head": [
+      0.4115844666957855,
+      0.42733320593833923,
+      0.4080442488193512,
+      0.4292430281639099,
+      0.4223599433898926,
+      0.4269178509712219,
+      0.42955487966537476,
+      0.4303678870201111
+    ]
+  },
+  "warp: PD under ENV 2 from 0, OSC 2 an octave up, its knob moved by an event, a new version of the table of OSC 2": {
+    "sha256": "ec3ee91097e979a9ad0e2ea32ec20283e09bb363f242c6b84f825e1ac6c241ee",
+    "at": 1,
+    "head": [
+      0.001875563757494092,
+      0.003084378084167838,
+      0.00485451752319932,
+      0.006593693979084492,
+      0.007715966552495956,
+      0.009945015422999859,
+      0.010741240344941616,
+      0.01295353751629591
+    ]
+  },
+  "warp: PD under ENV 2 from 0, OSC 2 an octave up, its knob moved by an event, a new version of the table of OSC 2: the sum of one node": {
+    "sha256": "9665074f1e19963bb4176f8c38e7bf482a2afdd9a17a153ea73f81607468e180",
+    "at": 1,
+    "head": [
+      0.001875563757494092,
+      0.003084378084167838,
+      0.00485451752319932,
+      0.006593693979084492,
+      0.007715966552495956,
+      0.009945015422999859,
+      0.010741240344941616,
+      0.01295353751629591
+    ]
+  },
   "warp: PWM moved by LFO 1 over a unison of 4, its position moving": {
     "sha256": "1b6ab8ef8e8ee161bf2fc598543ddda778b2c086d8470c6a09fde3014900c75d",
     "at": 0,

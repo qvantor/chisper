@@ -1,7 +1,7 @@
 import React from 'react';
 import { BehaviorSubject, Observable, of } from 'rxjs';
 import { HandleModulation, LineChart, LiveKnob, theme, useLiveDraw, useLiveLine } from '@chisper/ui-kit';
-import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
+import { useBehaviorSubject, useBehaviorSubjectField, useObservable } from '@chisper/rxjs-react';
 import { warp as warpMap } from '@chisper/math';
 import {
   crossfadeFrames,
@@ -9,7 +9,7 @@ import {
   playedFrame,
   playedFrames,
 } from '../../../common/wavetable/wavetable-frames';
-import { useOscillatorContext } from '../../hooks';
+import { useOscillatorContext, useOtherOscillator } from '../../hooks';
 import { PhaseOverlay } from './phase-overlay';
 import { UnisonOverlay, UnisonView } from './unison-overlay';
 import { DrawnWave, periodX, usePeriodLine } from './period';
@@ -46,12 +46,20 @@ interface LineProps {
   active: boolean;
   // the wave drawn: the phase overlay follows it
   $drawn: BehaviorSubject<DrawnWave | null>;
+  // PD of the other oscillator: its frame as it plays it (through its own warp) and its pitch over this one's (null:
+  // none to read, the frame as it is)
+  pd: PdSource | null;
+}
+
+interface PdSource {
+  wave: ArrayLike<number>;
+  ratio: number;
 }
 
 // the wave at the position on a canvas over the chart, read through the Warp as the voices read it, also where the
 // routes of the knobs move them (the frame worked out every frame, without a render: useLiveDraw; drawn again only
 // once the frame played or the warp changes)
-const WaveLine = ({ wave, table, morph, mode, knobs, active, $drawn }: LineProps) => {
+const WaveLine = ({ wave, table, morph, mode, knobs, active, $drawn, pd }: LineProps) => {
   const [canvas, drawLine] = useLiveLine(LINE, 'wave-line');
   const line = usePeriodLine();
   const crossfade = React.useRef(new Float64Array(0));
@@ -68,18 +76,50 @@ const WaveLine = ({ wave, table, morph, mode, knobs, active, $drawn }: LineProps
       [drawnFrame, drawnWarp] = [frame, knob];
       const played = frame === -1 ? wave : playedAt(table, morph, frame, crossfade);
       if (warped.current.length !== played.length) warped.current = new Float64Array(played.length);
-      const drawn = warpMap.warpFrame(played, mode, knob, warped.current);
+      const drawn =
+        mode === warpMap.WARP_PD_OSC
+          ? warpMap.pdFrame(played, pd?.wave ?? [], pd?.ratio ?? 1, knob, warped.current)
+          : warpMap.warpFrame(played, mode, knob, warped.current);
       const count = line.points(drawn);
       drawLine(count, line.xs, line.ys, line.x, line.y);
       $drawn.next({ wave: drawn, line, count });
     };
-  }, [base, wave, table, morph, mode, line, drawLine, $drawn]);
+  }, [base, wave, table, morph, mode, line, drawLine, $drawn, pd]);
   useLiveDraw(knobs, draw, active);
   return canvas;
 };
 
 const HIDDEN = of(false);
 const NO_UNISON: UnisonView = { $visible: HIDDEN };
+// (no other oscillator: its values none)
+const NO_WAVE: number[] = [];
+const NO_WAVES = of(NO_WAVE);
+const NONE = { $active: new BehaviorSubject(false), $zero: new BehaviorSubject(0) };
+
+// what PD of the oscillator reads, while its mode is PD: the frame the other oscillator plays (through its own warp,
+// at its knob) and its pitch over this one's (Oct, Semi, Fine: the detune of their params); none while the other one
+// is off, or reads this one in turn and is the second (PD of each other: the second reads the first, the first plays
+// as Off)
+const usePdSource = (mode: number): PdSource | null => {
+  const [{ $params }] = useOscillatorContext();
+  const other = useOtherOscillator();
+  const model = mode === warpMap.WARP_PD_OSC ? other?.oscillator[0] : undefined;
+  const wave = useObservable(model ? model.$playedWave : NO_WAVES, NO_WAVE);
+  const active = useBehaviorSubject(model?.$active ?? NONE.$active);
+  const otherMode = useBehaviorSubject(model?.$warpMode ?? NONE.$zero);
+  const otherWarp = useBehaviorSubject(model?.$warp ?? NONE.$zero);
+  const detune = useBehaviorSubjectField($params, 'detune');
+  // (none: its own, not read)
+  const otherDetune = useBehaviorSubjectField(model?.$params ?? $params, 'detune');
+  const secondReadsFirst = otherMode === warpMap.WARP_PD_OSC && !other?.first;
+  return React.useMemo(() => {
+    if (!model || !active || secondReadsFirst) return null;
+    return {
+      wave: warpMap.warpFrame(wave, otherMode, otherWarp, new Float64Array(wave.length)),
+      ratio: 2 ** ((otherDetune - detune) / 1200),
+    };
+  }, [model, active, secondReadsFirst, wave, otherMode, otherWarp, detune, otherDetune]);
+};
 
 interface Props {
   // Phase or Phase rand is dragged: show them over the wave
@@ -109,6 +149,7 @@ export const Chart = ({
   const position = useBehaviorSubject($position);
   const active = useBehaviorSubject($active);
   const $drawn = React.useMemo(() => new BehaviorSubject<DrawnWave | null>(null), []);
+  const pd = usePdSource(mode);
   const knobs = [
     { value: position, min: 0, max: Math.max(0, frames - 1), modulations },
     // (Off: no routes, it draws the frame as it is; the routes through the one-pole the voices read them through,
@@ -136,6 +177,7 @@ export const Chart = ({
             knobs={knobs}
             active={active}
             $drawn={$drawn}
+            pd={pd}
           />
           <PhaseOverlay length={wave.length} $drawn={$drawn} $visible={$phaseVisible} />
           <UnisonOverlay {...unison} />

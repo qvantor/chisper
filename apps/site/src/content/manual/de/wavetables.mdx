@@ -44,8 +44,8 @@ Wie aus einer Tabelle ein Klang wird und wie man durch sie fährt, steht auf
 ## Warp: den Frame biegen, stauchen oder in Stufen teilen
 
 **Warp** formt den Frame um, während er spielt: Der Oszillator läuft durch manche Teile des Zyklus schneller und
-durch andere langsamer, geht in Stufen durch ihn oder beginnt ihn neu, so bekommt dieselbe Tabelle eine neue
-Klangfarbe. Wähl den Modus mit der Taste rechts vom Regler **Warp** neben **Wave** (ein Klick öffnet das Menü der
+durch andere langsamer, geht in Stufen durch ihn, beginnt ihn neu oder lässt sich vom anderen Oszillator schieben,
+so bekommt dieselbe Tabelle eine neue Klangfarbe. Wähl den Modus mit der Taste rechts vom Regler **Warp** neben **Wave** (ein Klick öffnet das Menü der
 Modi, jeder mit seiner Kurve) und stell mit dem Regler ein, wie stark. Das geht mit jeder Tabelle, und die Welle in
 der Mitte des Oszillators zeigt den Frame so, wie du ihn hörst.
 
@@ -69,6 +69,15 @@ der Mitte des Oszillators zeigt den Frame so, wie du ihn hörst.
   Die Tonhöhe bleibt die der Note, und der Abbruch gibt die harten, hellen Teiltöne des klassischen Sync-Klangs;
   eine Hüllkurve oder ein LFO auf dem Regler ergibt den typischen Sync-Sweep. Sehr hohe Noten verstummen, wenn der
   Regler weit aufgedreht ist: Der Frame würde oberhalb dessen spielen, was man hört.
+- **PD (OSC 2)** auf Osc 1, **PD (OSC 1)** auf Osc 2: Phasenverzerrung durch den anderen Oszillator. Seine Welle
+  schiebt diesen Oszillator im Frame vor und zurück, also spielt der Frame so, wie der andere ihn bewegt: Bei 0 % ist
+  der Frame, wie er ist; ein wenig aufgedreht eine hellere Klangfarbe; weiter oben metallisch, und nahe 100 % ein
+  dichtes, fast rauschendes Scheppern. Der andere Oszillator bewegt ihn so, wie er spielt: seine Tabelle und sein
+  Frame, sein eigenes **Warp** und seine Tonhöhe (**Oct**, **Semi**, **Fine**: auf derselben Tonhöhe oder in ganzen
+  Oktaven bleibt der Klang sauber, andere Intervalle geben glockenartige Töne), aber nicht sein **Gain** oder sein
+  **Pan**: Dreh sein **Gain** herunter, um nur diesen Oszillator zu hören. Ist der andere Oszillator aus, spielt PD
+  wie **Off**; stehen beide auf PD, folgt Osc 2 Osc 1, und Osc 1 spielt wie **Off**. Mit Unisono folgt jede Stimme
+  der Stimme des anderen Oszillators mit derselben Nummer (hat der andere weniger Stimmen, zählt er sie von vorn).
 
 Der Regler nimmt Hüllkurven und LFOs wie jeder andere: Ein LFO auf **Warp** ergibt einen lebendigen, fast
 sprechenden Sweep. Wechselst du den Modus, während eine Note klingt, blendet sie in den neuen über, ohne Sprung.

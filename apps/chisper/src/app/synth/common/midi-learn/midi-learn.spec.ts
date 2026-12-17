@@ -246,7 +246,7 @@ describe('midiLearn', () => {
       cc(81, 127);
       osc1[1].setWarpMode(1);
       cc(81, 127);
-      expect(osc1[0].$warpMode.value).toBe(6);
+      expect(osc1[0].$warpMode.value).toBe(7);
     });
 
     it('takes a step of a knob of whole values once (Poly)', () => {
@@ -281,7 +281,7 @@ describe('midiLearn', () => {
       const { learnActions, cc, osc1 } = setup();
       learnActions.learn('osc1.warpMode');
       cc(81, 127);
-      expect(osc1[0].$warpMode.value).toBe(6);
+      expect(osc1[0].$warpMode.value).toBe(7);
       cc(81, 0);
       expect(osc1[0].$warpMode.value).toBe(0);
       cc(81, 60);

@@ -10,6 +10,8 @@
 // - Sync: w = frac(kφ), the frame read k = 1 + 15x³ times a cycle (x the knob) from each restart; at 0 the frame as it
 //   is. The voices run the slave (a knob that moves bends its phase until the note wraps), the chart draws the map of
 //   the knob
+// - PD of the other oscillator: w = φ + D (1 + PD_GAIN m), m the signal of the other oscillator, D = 8k⁴ cycles; no map
+//   of the phase alone (`warpSample` leaves it), the chart draws a cycle under the frame of the other one (`pdFrame`)
 
 export const WARP_OFF = 0;
 export const WARP_BEND_UP = 1;
@@ -18,13 +20,22 @@ export const WARP_BEND_BOTH = 3;
 export const WARP_PWM = 4;
 export const WARP_QUANTIZE = 5;
 export const WARP_SYNC = 6;
+export const WARP_PD_OSC = 7;
 
 // seconds of the one-pole the voices read the knob through, its routes too (SMOOTHING of warp.rs: the chart draws the
 // knob where its routes move it through it)
 export const WARP_SMOOTHING = 0.0113;
 
-// the seconds of the one-pole of the knob of `mode`: none of Sync (its knob as it is: `smoothed` of warp.rs)
-export const warpSmoothing = (mode: number) => (mode === WARP_SYNC ? 0 : WARP_SMOOTHING);
+// seconds of the one-pole the voices read the depth of PD through (PD_SMOOTHING of warp.rs)
+export const PD_SMOOTHING = 0.0105;
+
+// the gain of the signal of the other oscillator on the depth of PD (PD_GAIN of warp.rs)
+export const PD_GAIN = 1.003125;
+
+// the seconds of the one-pole of the knob of `mode`: none of Sync (its knob as it is: `smoothed` of warp.rs), of PD
+// the one of its depth
+export const warpSmoothing = (mode: number) =>
+  mode === WARP_SYNC ? 0 : mode === WARP_PD_OSC ? PD_SMOOTHING : WARP_SMOOTHING;
 
 // the largest slope of PWM: its knob at 1 - 2^-24 and over reads phase 0 at every sample
 const PWM_MAX = 16777216;
@@ -47,8 +58,15 @@ export const quantizeSteps = (k: number) => {
 // the ratio of Sync at its knob k > 0: 1 + 15k³, 1 at 0 (the frame as it is) to 16
 export const syncRatio = (k: number) => 1 + 15 * (k * k * k);
 
+// the depth of PD at its knob k: 8k⁴ cycles, 0 at 0 (`pd_depth` of warp.rs)
+export const pdDepth = (k: number) => {
+  const k2 = k * k;
+  return 8 * (k2 * k2);
+};
+
 // the param of the map of `mode` at the knob: a of a bend (-0.8..0.8), the slope of PWM (1..PWM_MAX), the share of a
-// step of Quantize (1/1024..1/2; 0 at 0, off), the ratio of Sync (1..16), 0 of Off (a knob that isn't a number: 0)
+// step of Quantize (1/1024..1/2; 0 at 0, off), the ratio of Sync (1..16), the depth of PD (0..8), 0 of Off (a knob that
+// isn't a number: 0)
 export const warpParam = (mode: number, knob: number) => {
   const k = knob > 0 ? Math.min(knob, 1) : 0;
   switch (mode) {
@@ -64,6 +82,8 @@ export const warpParam = (mode: number, knob: number) => {
       return k > 0 ? 1 / quantizeSteps(k) : 0;
     case WARP_SYNC:
       return syncRatio(k);
+    case WARP_PD_OSC:
+      return pdDepth(k);
     default:
       return 0;
   }
@@ -71,7 +91,7 @@ export const warpParam = (mode: number, knob: number) => {
 
 // whether the map leaves every phase as it is (the frame as without a warp)
 export const warpNeutral = (mode: number, param: number) =>
-  warpBends(mode) || mode === WARP_QUANTIZE
+  warpBends(mode) || mode === WARP_QUANTIZE || mode === WARP_PD_OSC
     ? param === 0
     : mode === WARP_PWM || mode === WARP_SYNC
       ? param === 1
@@ -94,8 +114,9 @@ export const warpLevels = (mode: number, param: number) => {
 const truncSat = (x: number) => (x !== x ? 0 : Math.max(-2147483648, Math.min(2147483647, Math.trunc(x))));
 
 // one phase (0.32: an integer 0..2^32 - 1) through the map of `mode` at its param: a bend at a, PWM at its slope,
-// Quantize at the share of a step, Sync at its ratio, a lane of the core
+// Quantize at the share of a step, Sync at its ratio, a lane of the core; PD none (the other oscillator moves it)
 export const warpSample = (mode: number, param: number, phase: number) => {
+  if (mode === WARP_PD_OSC) return phase;
   const p = f(param);
   if (warpBends(mode)) {
     const [h, g0, g1] = [f(1 + p), f(1 - p), f(p * BEND_SCALE)];
@@ -140,6 +161,38 @@ export const warpFrame = (frame: ArrayLike<number>, mode: number, knob: number, 
     const i = Math.min(length - 1, Math.floor(x));
     const a = frame[i];
     out[j] = a + (frame[(i + 1) % length] - a) * (x - i);
+  }
+  return out;
+};
+
+// a cycle `table` at `phase` (cycles: its whole ones dropped), linear between its samples
+const readCycle = (table: ArrayLike<number>, phase: number) => {
+  const x = (phase - Math.floor(phase)) * table.length;
+  const i = Math.min(table.length - 1, Math.floor(x));
+  const a = table[i];
+  return a + (table[(i + 1) % table.length] - a) * (x - i);
+};
+
+// a frame (one cycle) under PD of the other oscillator at `knob`, into `out`: sample j read at φ + D (1 + PD_GAIN m),
+// φ = j / length, m the frame of the other oscillator (as it plays: through its own warp) at `ratio` × φ (its pitch
+// over this one's), both linear between their samples (no map of the phase alone: the frame itself where the depth
+// is 0 or the other one has none)
+export const pdFrame = (
+  frame: ArrayLike<number>,
+  other: ArrayLike<number>,
+  ratio: number,
+  knob: number,
+  out: Float64Array
+) => {
+  const { length } = frame;
+  const depth = warpParam(WARP_PD_OSC, knob);
+  if (depth === 0 || other.length === 0) {
+    for (let j = 0; j < length; j++) out[j] = frame[j];
+    return out;
+  }
+  for (let j = 0; j < length; j++) {
+    const phi = j / length;
+    out[j] = readCycle(frame, phi + depth * (1 + PD_GAIN * readCycle(other, ratio * phi)));
   }
   return out;
 };

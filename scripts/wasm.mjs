@@ -102,8 +102,26 @@ const CORES = [
   // 279.6 KB with the tube of the distortion (a chain of its own for the fades between two modes, the loop of its
   // points: a division a point, the lines of the floor and the knee of its curve over a block); 280.6 KB with the
   // tone, the level and the DC blocker of the distortion in one loop, the last FIR of a chain alone in it (a loop of
-  // its own for the chains of a fade), its gains and their lines kept while the knobs rest
-  { crate: 'engine', name: 'engine', budget: 280700 },
+  // its own for the chains of a fade), its gains and their lines kept while the knobs rest; 287.7 KB with PD of the
+  // other oscillator (the voices of the one it reads into taps of their own before it: render_osc of Pd::Taps, the
+  // crossfade of their versions on the taps, their sound into the voice after it in the order of the bus: mix_taps,
+  // the mix of the channels of an oscillator a function of its own for both, mix_channels; the loop of the voices it
+  // moves, render_voices_pd, their phases and the levels of each sample, pd_phases, the read of a segment of them as a
+  // bend of a < 0 reads its own, a copy of it, render_pd_warped: the bend keeps its function as it was; the depth
+  // through a one-pole of its own, the segments on the grid of the node; at rest none of it: pd_rests); 288.0 KB with
+  // the knob read between the points of its routes on that grid and PD of each other changing hands without a jump
+  // (the depth of the one that carried fades out: Pd::Fading); 288.4 KB with the version, the pan and the mute of an
+  // oscillator inlined into its render again (out of it the voices without PD paid 1 to 3 % for the calls); 288.6 KB
+  // with the taps of PD an arm of the match of the channels (checked before it, every voice of no PD paid 1 to 2 %);
+  // 288.8 KB with the unison of the carrier of PD kept at no detune (cut_unisons, before the start of the sources:
+  // Osc::start without it unrolled its loop over the voices, its sines of the detune in each, 1.8 KB, out of line now);
+  // 292.3 KB with the taps of PD an instance of the loop of the voices of a warp of their own
+  // (render_voices_warped::<false, true>, Sync by its mode: the arms of the taps in the loop of the others cost Sync 1
+  // to 2 %, a chord on Bend + 1 %); 292.7 KB with the read of a segment of two levels inlined into the read of a bend
+  // of a < 0 again (render21_shared_warped: a call of its own once PD read it too), a copy of it for PD
+  // (render21_shared_pd: inlined into its read, a voice at a deep knob was 3 % slower); 293.5 KB with the read of
+  // the knob of PD and its depth out of render_osc (pd_start, pd_levels: in it they cost Sync 0.4 %)
+  { crate: 'engine', name: 'engine', budget: 293600 },
   // jsmath exported to the specs (not bundled)
   { crate: 'jsmath-check', name: 'jsmath-check', budget: null },
 ];
@@ -158,9 +176,10 @@ const cargo = (perf) => {
 // (curve_*: inlined into the lines of the pairs and groups, next to the designs of their spans); so do the pass of a warped voice and its
 // reads of a span (render_voices calls them where a voice is warped alone: inlined, each of its callers had a copy),
 // the levels of a bend sample by sample too, and the loop of the voices of a warp (render_voices_warped: inlined into
-// render_voices, the voices of no warp were 3 to 7 % slower). The soft clip of the master (a channel of it: one copy
-// of its curve) and the fade of a switch of the last stage (cold: inlined into the block of the chain, its one
-// caller, it was 1.2 KB in the path of the limiter) too
+// render_voices, the voices of no warp were 3 to 7 % slower; render_voices_pd, of PD, alike, its phases, pd_phases, and
+// the read of a segment of them, render_pd_warped, and of two levels, render21_shared_pd). The soft clip of the master
+// (a channel of it: one copy of its curve) and the fade of a switch of the last stage (cold: inlined into the block of
+// the chain, its one caller, it was 1.2 KB in the path of the limiter) too
 const NO_INLINE = {
   engine: [
     '*Noise11render_into*',
@@ -182,7 +201,13 @@ const NO_INLINE = {
     '*voice18render_fade_warped*',
     '*warp12local_phases*',
     '*voice19render_local_warped*',
+    '*voice16render_pd_warped*',
+    '*voice18render21_shared_pd*',
     '*voice20render_voices_warped*',
+    '*voice16render_voices_pd*',
+    '*voice8pd_start*',
+    '*voice9pd_levels*',
+    '*warp9pd_phases*',
     '*voice19render_table_mapped*',
     '*voice19render_jumps_warped*',
     '*clipper7channel*',

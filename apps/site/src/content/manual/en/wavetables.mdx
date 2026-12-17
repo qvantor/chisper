@@ -42,7 +42,8 @@ How a table becomes a sound, and how to move through it, is told on
 ## Warp: bend, squeeze or step the frame
 
 **Warp** reshapes the frame as it plays: the oscillator runs through some parts of the cycle faster and through
-others slower, steps through it or starts it over, so the same table gets a new tone. Pick the mode on the button
+others slower, steps through it, starts it over or lets the other oscillator push it, so the same table gets a new
+tone. Pick the mode on the button
 right of the **Warp** knob, next to **Wave** (a click opens the menu of the modes, each with its curve), and set
 how much with the knob. It works on every table, and the wave in the middle of the oscillator shows the frame as
 you hear it.
@@ -65,6 +66,15 @@ you hear it.
   at 100%, the last one cut off where the cycle of the note ends. The pitch stays the note's, and the cut gives the
   hard, bright harmonics of the classic sync sound; an envelope or an LFO on the knob is the sync sweep. Very high
   notes with the knob far up fall silent: the frame would play above what you can hear.
+- **PD (OSC 2)** on Osc 1, **PD (OSC 1)** on Osc 2: phase distortion by the other oscillator. Its wave pushes this
+  oscillator back and forth through the frame, so the frame plays as the other one moves it: at 0% the frame as it
+  is; turned up a little, a brighter tone; further up, metallic, and near 100% a dense, noisy clang. The other
+  oscillator moves it as it plays: its table and frame, its own **Warp** and its pitch (**Oct**, **Semi**, **Fine**:
+  at the same pitch or whole octaves the tone stays clean, other intervals give bell-like tones), but not its
+  **Gain** or **Pan**: turn its **Gain** down to hear this oscillator alone. With the other oscillator off, PD plays
+  as **Off**; when both are on PD, Osc 2 follows Osc 1 and Osc 1 plays as **Off**. With unison, each voice follows
+  the voice of the other oscillator of the same number (when the other one has fewer voices, it counts them
+  over again).
 
 The knob takes envelopes and LFOs like any other: an LFO on **Warp** is a moving, vocal sweep. A note that plays when
 you change the mode crossfades into the new one, so the change is smooth.

@@ -270,7 +270,9 @@ fn stack_semitones(stack: u32, v: usize, n: usize) -> f64 {
 
 // the share of the spread of voice v of n (-0.5..0.5) by the detune (dsp/measurements, 3..16 voices
 // at Detune 1): of x = 2v / (n - 1) - 1, x (linear: as before them, to the bit), tan(x) / tan(1) (super), x·|x|
-// (exp), sin(x·π/2) (inv), each half
+// (exp), sin(x·π/2) (inv), each half. Out of line: Osc::start without the cut of its unison had its loop over the
+// voices unrolled, its sines in each (1.8 KB)
+#[inline(never)]
 fn detune_share(detune: u32, v: usize, n: usize) -> f64 {
     let x = 2.0 * v as f64 / (n as f64 - 1.0) - 1.0;
     match detune {
@@ -339,6 +341,22 @@ pub(crate) fn read(values: &[f32], s: usize) -> f32 {
         values[s]
     } else {
         values[0]
+    }
+}
+
+// a knob of the warp at sample s of a..b (its routes worked out at the points alone, `sparse`): at a point as it is,
+// between two of them a line, as the routes of a knob not sparse fill theirs (the grid of PD, on the frames of the
+// node, reads between them; not inlined: PD alone calls it)
+#[inline(never)]
+fn read_sparse(values: &[f32], a: usize, b: usize, s: usize) -> f32 {
+    if values.len() > 1 && !(s - a).is_multiple_of(SEGMENT) && s + 1 < b {
+        let from = a + (s - a) / SEGMENT * SEGMENT;
+        let to = (from + SEGMENT).min(b - 1);
+        let start = values[from] as f64;
+        let slope = (values[to] as f64 - start) / (to - from) as f64;
+        (start + slope * (s - from) as f64) as f32
+    } else {
+        read(values, s)
     }
 }
 
@@ -1377,8 +1395,9 @@ fn render22_warped(
 }
 
 // two levels of other lengths, the second at the share of each sample (`seconds`: the levels of a bend sample by
-// sample, warp::local_phases)
-#[inline(never)]
+// sample, warp::local_phases); inlined into read_local of a bend (a call of its own once PD read it too, it cost a bend
+// of a < 0 under an LFO 1 to 2 %: binaryen had inlined it into its one caller), a call of PD (render21_shared_pd)
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn render21_shared_warped(
     t: &[f32],
@@ -1966,6 +1985,17 @@ pub(crate) struct Osc {
     drifts: [f64; MAX_UNISON],
     sync_lasts: [u32; MAX_UNISON],
     sync_k: f64,
+    // PD (render_voices_pd): the depth through its one-pole at the start of the next block (warp::PD_SMOOTHING, its
+    // time constant in samples and its pole over a segment), y of the last sample of each voice (warp::PdLine.last;
+    // saved for the version a crossfade goes to) and the frame after the last block of PD: both go on from a block
+    // that follows it (`pd_kept`), else they start again
+    pd_smooth: f64,
+    pd_tau: f64,
+    pd_pole: f64,
+    pd_last: [f32; MAX_UNISON],
+    saved_pd: [f32; MAX_UNISON],
+    pd_from: f64,
+    pd_kept: bool,
     // its pan (the base of its routes): a `knobs` event glides it in ROUTE_GLIDE (`pan_glide` samples), one value
     // (`pan_one`) while it doesn't
     pan: Glided,
@@ -2024,6 +2054,13 @@ impl Osc {
             drifts: [0.0; MAX_UNISON],
             sync_lasts: [u32::MAX; MAX_UNISON],
             sync_k: f64::NAN,
+            pd_smooth: f64::NAN,
+            pd_tau: warp::PD_SMOOTHING * sample_rate,
+            pd_pole: exp(-(SEGMENT as f64) / (warp::PD_SMOOTHING * sample_rate)),
+            pd_last: [f32::NAN; MAX_UNISON],
+            saved_pd: [f32::NAN; MAX_UNISON],
+            pd_from: f64::NAN,
+            pd_kept: false,
             pan: Glided::new(pan_knob(config.pan)),
             pan_one: [pan_knob(config.pan) as f32],
             pan_glide: glide_length(sample_rate),
@@ -2049,12 +2086,145 @@ impl Osc {
     fn blends(&self) -> bool {
         self.voices > 2
     }
+    // whether its unison at the start of a note (sample i of the block) is one voice: no spread, nothing that raises
+    // it, no stack and no position spread (those sound at no detune too; the carrier of PD: cut_unisons). Out of line:
+    // one for both oscillators
+    #[inline(never)]
+    fn collapses(&self, params: &Params, i: usize, modulation: &Modulation) -> bool {
+        read(params[self.param(OSC_PARAM_SPREAD)], i) as f64 <= 0.0
+            && !modulation.raises(self.target(SPREAD))
+            && self.shape.stack == STACK_OFF
+            && self.position_spread == 0.0
+    }
     // Sync: its slaves restarted, no drift and no ratio of a sample before (a step of k into the next block)
     fn restart_sync(&mut self) {
         self.drifts = [0.0; MAX_UNISON];
         self.sync_lasts = [u32::MAX; MAX_UNISON];
         self.sync_k = f64::NAN;
     }
+}
+
+// the sources of a voice over a block under PD of the other oscillator (both on for the note), false where no
+// oscillator carries one (the voice renders them as they are). The carrier, the one whose warp reads the other one: a
+// PD whose other oscillator is off plays as Off; PD of each other, the second (the first renders before it: none to
+// read for it, it plays as Off), but while the depth of the first still sounds (it carried the block before: the
+// second just came to PD) the first, its depth to 0 through its one-pole (no jump of its phase, Pd::Fading); the one
+// that reads PD and carries none at rest (pd_rest: it carries from 0 once it does, the second after the first, the
+// first after the second left PD); a depth of 0 over the block, its knob still there and no crossfade, none (the bits
+// of no warp: pd_rests). The other one first, its voices into the taps, then the carrier reading them; into the bus in
+// the order of the sum of the voice (the sound of the other one after the carrier if it is the second: mix_taps)
+fn render_pd(slots: &mut Slots, cx: &RenderCx, store: &mut Store, shared: &mut Shared) -> bool {
+    let [Some(first), Some(second)] = &mut slots.oscs else {
+        return false;
+    };
+    let asks = |osc: &Osc| {
+        osc.warp_mode == warp::PD_OSC || osc.next_mode == warp::PD_OSC || osc.asked_mode == Some(warp::PD_OSC)
+    };
+    if !asks(first) && !asks(second) {
+        return false;
+    }
+    take_version(first, store);
+    take_version(second, store);
+    let reads =
+        |osc: &Osc| osc.warp_mode == warp::PD_OSC || (osc.next.is_some() && osc.next_mode == warp::PD_OSC);
+    let (first_reads, second_reads) = (reads(first), reads(second));
+    let fading = first_reads && second_reads && pd_sounds(first, cx);
+    let (carrier, other) = if second_reads && !fading {
+        (second, first)
+    } else if first_reads {
+        (first, second)
+    } else {
+        return false;
+    };
+    if reads(other) {
+        pd_rest(other, cx);
+    }
+    if !fading && pd_rests(carrier, cx) {
+        return false;
+    }
+    let second_carries = carrier.index == 1;
+    shared.scratch.tap_voices = other.voices;
+    render_osc(cx, other, store, shared, Pd::Taps);
+    if second_carries {
+        mix_taps(cx, other, shared);
+    }
+    let pd = if fading { Pd::Fading } else { Pd::Carrier };
+    render_osc(cx, carrier, store, shared, pd);
+    if !second_carries {
+        mix_taps(cx, other, shared);
+    }
+    if let Some(noise) = slots.noise.as_mut() {
+        noise.render(cx, store, shared);
+    }
+    if let Some(sub) = slots.sub.as_mut() {
+        sub.render(cx, store, shared);
+    }
+    true
+}
+
+// the unison of each oscillator at the start of a note (sample i of the block), before its start: one voice where it
+// collapses (Osc::collapses), but the carrier of PD (as render_pd tells it: the second where both ask for it; no
+// crossfade yet) keeps its voices while the other one plays more than one: each of them is under the voice of the other
+// of its index (`pdUnison`), no two alike (under one voice of the other they would all be one: the cut stays). At any
+// knob, 0 too: the reference keeps a unison at no detune at every depth (as in Off, which ours cuts)
+fn cut_unisons(slots: &mut Slots, params: &Params, i: usize, modulation: &Modulation) {
+    let mut cuts = [false; 2];
+    for (cut, osc) in cuts.iter_mut().zip(&slots.oscs) {
+        *cut = osc
+            .as_ref()
+            .is_some_and(|osc| osc.collapses(params, i, modulation));
+    }
+    let asks = |osc: &Option<Box<Osc>>| {
+        osc.as_ref()
+            .is_some_and(|osc| osc.warp_mode == warp::PD_OSC || osc.asked_mode == Some(warp::PD_OSC))
+    };
+    let carrier = if asks(&slots.oscs[1]) { 1 } else { 0 };
+    let other = 1 - carrier;
+    if asks(&slots.oscs[carrier])
+        && !cuts[other]
+        && slots.oscs[other].as_ref().is_some_and(|osc| osc.voices > 1)
+    {
+        cuts[carrier] = false;
+    }
+    for (cut, osc) in cuts.iter().zip(&mut slots.oscs) {
+        if let (true, Some(osc)) = (cut, osc) {
+            osc.voices = 1;
+        }
+    }
+}
+
+// whether the depth of PD of an oscillator sounds at the start of the block (a of cx): its one-pole from the block
+// before, not 0
+fn pd_sounds(osc: &Osc, cx: &RenderCx) -> bool {
+    osc.pd_from == cx.ctx.block_frame + cx.a as f64 && !osc.pd_smooth.is_nan() && osc.pd_smooth != 0.0
+}
+
+// PD of an oscillator at rest over the block (a..b of cx): its one-pole and the y of its voices kept at 0 (the next
+// block of a depth goes on from there)
+fn pd_rest(osc: &mut Osc, cx: &RenderCx) {
+    osc.pd_smooth = 0.0;
+    osc.pd_from = cx.ctx.block_frame + cx.b as f64;
+    osc.pd_last = [0.0; MAX_UNISON];
+}
+
+// whether PD of an oscillator rests over the block (a..b of cx): no crossfade, its depth 0 at its start (its one-pole
+// there, or from the knob at a: a block that follows none of PD), the knob with its routes still at 0 or under over
+// the block; it then plays as Off (the other oscillator not into the taps: its own bits), at rest (pd_rest)
+fn pd_rests(osc: &mut Osc, cx: &RenderCx) -> bool {
+    if osc.next.is_some() {
+        return false;
+    }
+    let knob = cx
+        .modulation
+        .moved(targets::target(WARP, osc.index, WARP_KNOB))
+        .unwrap_or(&osc.warp_one);
+    let rests = !pd_sounds(osc, cx)
+        && constant_at_points(knob, cx.a, cx.b)
+        && warp::knob_of(read(knob, cx.a) as f64) == 0.0;
+    if rests {
+        pd_rest(osc, cx);
+    }
+    rests
 }
 
 // the pan knob of an oscillator within -1..1, a NaN the centre
@@ -2183,18 +2353,8 @@ impl Source for Osc {
         self.cached = false;
     }
 
-    /// its unison: one voice at no spread (a stack, a position spread or a route that raises the spread keep them
-    /// all), their shapes, phases and fades
+    /// its unison (one voice at no spread: cut_unisons, before it), their shapes, phases and fades
     fn start(&mut self, cx: &StartCx) -> usize {
-        let spread = cx.params[self.param(OSC_PARAM_SPREAD)];
-        // (a stack or a position spread sound at no detune too)
-        if read(spread, cx.i) as f64 <= 0.0
-            && !cx.modulation.raises(self.target(SPREAD))
-            && self.shape.stack == STACK_OFF
-            && self.position_spread == 0.0
-        {
-            self.voices = 1;
-        }
         self.level = UNISON_LEVELS[self.voices - 1];
         self.restart_sync();
         shape_unison(self);
@@ -2253,7 +2413,7 @@ impl Source for Osc {
     }
 
     fn render(&mut self, cx: &RenderCx, store: &mut Store, shared: &mut Shared) {
-        render_osc(cx.ctx, self, cx.modulation, cx.params, cx.a, cx.b, store, shared);
+        render_osc(cx, self, store, shared, Pd::None);
     }
 
     /// its version and the one a crossfade goes to (nothing that allocates)
@@ -2516,11 +2676,9 @@ impl Voice {
         if !self.in_phrase {
             shared.start_phrase(self.phrase, self.started_at);
         }
+        cut_unisons(&mut self.slots, params, i, &self.modulation);
         let cx = StartCx {
-            params,
-            i,
             store,
-            modulation: &self.modulation,
             // the share of the note: the lowest voice of every oscillator starts at it (dsp/measurements/phases.json:
             // two oscillators on one pitch sound the same on every note)
             note_share: self
@@ -2930,7 +3088,9 @@ impl Voice {
                 a,
                 b,
             };
-            each_source!(self.slots, source => source.render(&cx, store, shared));
+            if !render_pd(&mut self.slots, &cx, store, shared) {
+                each_source!(self.slots, source => source.render(&cx, store, shared));
+            }
         }
         out_l.fill(0.0);
         out_r.fill(0.0);
@@ -3863,7 +4023,74 @@ fn render_local_warped(
     } else {
         warp::local_phases(p0, dp, &local, ph, inc, d_inc, phases, seconds, s0, s1)
     };
-    let (phases, seconds) = (&*phases, &*seconds);
+    read_local::<false>(levels, (lo, hi), k, fade, phases, seconds, g, out, s0, s1);
+    end
+}
+
+// a segment s0..s1 of a voice under PD (warp.rs, `pd_phases`; m of each sample in taps[s0..]), read as a bend of
+// a < 0 reads its levels: the phase after it and y of its last sample (not inlined: a call of such voices only; a
+// function of its own: the bend keeps render_local_warped as it was)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn render_pd_warped(
+    levels: &Levels,
+    line: &warp::PdLine,
+    taps: &[f32],
+    k: usize,
+    fade: Option<(usize, (usize, f64, f64))>,
+    (ph, inc, d_inc): (f64, f64, f64),
+    phases: &mut [u32],
+    seconds: &mut [f32],
+    g: f64,
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) -> (f64, f32) {
+    // (pd_phases steps it as fixed_end does)
+    if g == 0.0 {
+        return (fixed_end(ph, inc, d_inc, s0, s1), f32::NAN);
+    }
+    let (end, lo, hi, y) = warp::pd_phases(line, ph, inc, d_inc, taps, phases, seconds, s0, s1);
+    read_local::<true>(levels, (lo, hi), k, fade, phases, seconds, g, out, s0, s1);
+    (end, y)
+}
+
+// render21_shared_warped of PD: a call (NO_INLINE of scripts/wasm.mjs too; inlined into render_pd_warped, a voice at a
+// deep knob was 3 % slower)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn render21_shared_pd(
+    t: &[f32],
+    o1: usize,
+    len1: f64,
+    o2: usize,
+    len2: f64,
+    phases: &[u32],
+    seconds: &[f32],
+    g: f64,
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) {
+    render21_shared_warped(t, o1, len1, o2, len2, phases, seconds, g, out, s0, s1);
+}
+
+// the read of a segment of render_local_warped and render_pd_warped (PD): frame k of the levels lo and hi at the phases
+// and the shares of hi of its samples, the frame it fades from too until `fade` ends (one level if they are one)
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn read_local<const PD: bool>(
+    levels: &Levels,
+    (lo, hi): (usize, usize),
+    k: usize,
+    fade: Option<(usize, (usize, f64, f64))>,
+    phases: &[u32],
+    seconds: &[f32],
+    g: f64,
+    out: &mut [f32],
+    s0: usize,
+    s1: usize,
+) {
     let data = &levels.data;
     let (len1, len2) = (levels.lengths[lo] as f64, levels.lengths[hi] as f64);
     let at1 = |frame: usize| frame_start(levels, lo, frame);
@@ -3895,7 +4122,12 @@ fn render_local_warped(
         if lo == hi {
             render11_warped(data, at1(k), len1, phases, g, out, sample, s1);
         } else {
-            render21_shared_warped(
+            let read = if PD {
+                render21_shared_pd
+            } else {
+                render21_shared_warped
+            };
+            read(
                 data,
                 at1(k),
                 len1,
@@ -3910,7 +4142,6 @@ fn render_local_warped(
             );
         }
     }
-    end
 }
 
 // render_fade of a warped voice (not inlined: a call of the voices that fade only)
@@ -3964,22 +4195,28 @@ enum Channels {
     A(Option<usize>),
     B(Option<usize>),
     Panned(f64, f64),
+    // PD: each voice into its tap (scratch.taps) of the version (render_osc of Pd::Taps), at a gain of 1
+    Tap(usize),
 }
 
+// (TAPS of the helpers below: they may be the taps; an instance of render_voices_warped that never renders into them
+// has none of their arms)
 impl Channels {
     // the version rendered into them: 0 the one the voices play, 1 the one a crossfade goes to (Osc.frame_fades)
-    fn version(self) -> usize {
+    fn version<const TAPS: bool>(self) -> usize {
         match self {
             Channels::B(_) => 1,
+            Channels::Tap(version) if TAPS => version,
             _ => 0,
         }
     }
 
     // the gain g of a voice of `channel` in them: × the gain of its side while panned, 0 on a silent side (its mid
-    // channel too), g as it is otherwise
+    // channel too), g as it is otherwise (1 into a tap)
     #[inline(always)]
-    fn gain(self, g: f64, channel: usize) -> f64 {
+    fn gain<const TAPS: bool>(self, g: f64, channel: usize) -> f64 {
         match (self, channel) {
+            (Channels::Tap(_), _) if TAPS => 1.0,
             (Channels::Panned(gl, _), 0) => g * gl,
             (Channels::Panned(_, gr), 1) => g * gr,
             (Channels::A(Some(side)) | Channels::B(Some(side)), _)
@@ -3993,11 +4230,13 @@ impl Channels {
 }
 
 // channel 0 left, 1 right, 2 center of the channels (3 mid left, 4 mid right: of the oscillator only, while its
-// blend moves), `fading`, the phases of a warped voice (warp_phases) and the shares of the level its samples read
-// (local_phases), the work of Quantize; inlined: the buffers a caller leaves are none of its work
+// blend moves; of the taps the voice), `fading`, the phases of a warped voice (warp_phases) and the shares of the
+// level its samples read (local_phases), the work of Quantize; inlined: the buffers a caller leaves are none of its
+// work (the taps an arm of its match: checked before it, every voice of no PD paid 1 to 2 % for them; none without
+// TAPS: in the loop of the warped voices they cost Sync 2 %)
 #[inline(always)]
 #[allow(clippy::type_complexity)]
-fn channel_of(
+fn channel_of<const TAPS: bool>(
     s: &mut Scratch,
     channels: Channels,
     channel: usize,
@@ -4018,6 +4257,56 @@ fn channel_of(
         phases,
         shares,
         steps,
+        taps,
+        tap_stride,
+        ..
+    } = s;
+    let out: &mut [f32] = match (channels, channel) {
+        (Channels::Voice | Channels::Panned(..), 0) => left,
+        (Channels::Voice | Channels::Panned(..), 1) => right,
+        (Channels::Voice, _) => center,
+        (Channels::Panned(..), _) => a_center,
+        (Channels::A(_), 0) => a_left,
+        (Channels::A(_), 1) => a_right,
+        (Channels::A(_), 3) => a_mid_left,
+        (Channels::A(_), 4) => a_mid_right,
+        (Channels::A(_), _) => a_center,
+        (Channels::B(_), 0) => b_left,
+        (Channels::B(_), 1) => b_right,
+        (Channels::B(_), 3) => b_mid_left,
+        (Channels::B(_), 4) => b_mid_right,
+        (Channels::B(_), _) => b_center,
+        (Channels::Tap(version), _) if TAPS => &mut taps[(version * MAX_UNISON + channel) * *tap_stride..],
+        (Channels::Tap(_), _) => b_center,
+    };
+    (out, fading, phases, shares, steps)
+}
+
+// channel_of of a voice under PD (its channels are never the taps: of the carrier, mix_taps) and the taps it reads
+#[inline(always)]
+#[allow(clippy::type_complexity)]
+fn channel_and_taps(
+    s: &mut Scratch,
+    channels: Channels,
+    channel: usize,
+) -> (&mut [f32], &mut [f32], &mut [u32], &mut [f32], &mut Steps, &[f32]) {
+    let Scratch {
+        bus: Bus { left, right, center },
+        a_left,
+        a_right,
+        a_center,
+        b_left,
+        b_right,
+        b_center,
+        a_mid_left,
+        a_mid_right,
+        b_mid_left,
+        b_mid_right,
+        fading,
+        phases,
+        shares,
+        steps,
+        taps,
         ..
     } = s;
     let out = match (channels, channel) {
@@ -4034,9 +4323,9 @@ fn channel_of(
         (Channels::B(_), 1) => b_right,
         (Channels::B(_), 3) => b_mid_left,
         (Channels::B(_), 4) => b_mid_right,
-        (Channels::B(_), _) => b_center,
+        (Channels::B(_) | Channels::Tap(_), _) => b_center,
     };
-    (out, fading, phases, shares, steps)
+    (out, fading, phases, shares, steps, taps)
 }
 
 // whether the voices of an oscillator may play their mix tables in a block: not at all; the pitch, the position and
@@ -4064,6 +4353,8 @@ struct OscBlock {
     mid_pair: bool,
     voices: usize,
     points_length: usize,
+    // its voices into the taps (Channels::Tap: the channel of a voice is its index)
+    taps: bool,
 }
 
 impl OscBlock {
@@ -4079,23 +4370,11 @@ impl OscBlock {
     // blend that moves: the middle two of an even count in the mid channels, 3 left and 4 right, apart from the
     // others (the middle one of an odd count is apart in the centre channel)
     #[inline(always)]
-    fn channel(&self, v: usize) -> usize {
-        let side = if self.middle >= 0 && v as i64 > self.middle {
-            v - 1
-        } else {
+    fn channel<const TAPS: bool>(&self, v: usize) -> usize {
+        if TAPS && self.taps {
             v
-        };
-        let channel = if v as i64 == self.middle {
-            2
-        } else if side % 2 == 0 {
-            1
         } else {
-            0
-        };
-        if self.mid_pair && pair_of_voice(v, self.voices) == 0 {
-            channel + 3
-        } else {
-            channel
+            voice_channel(v, self.middle, self.mid_pair, self.voices)
         }
     }
 
@@ -4128,10 +4407,42 @@ impl OscBlock {
     }
 }
 
+// the middle voice of `voices` (of an odd count; -1 of an even one: none)
+#[inline(always)]
+fn middle_of(voices: usize) -> i64 {
+    if voices % 2 == 1 {
+        ((voices - 1) / 2) as i64
+    } else {
+        -1
+    }
+}
+
+// the channel of voice v of `voices` (OscBlock::channel; `middle` the middle one of an odd count, -1 of an even one)
+#[inline(always)]
+fn voice_channel(v: usize, middle: i64, mid_pair: bool, voices: usize) -> usize {
+    let side = if middle >= 0 && v as i64 > middle {
+        v - 1
+    } else {
+        v
+    };
+    let channel = if v as i64 == middle {
+        2
+    } else if side % 2 == 0 {
+        1
+    } else {
+        0
+    };
+    if mid_pair && pair_of_voice(v, voices) == 0 {
+        channel + 3
+    } else {
+        channel
+    }
+}
+
 // a voice that fades in over a..b (fade_left: its samples to go): what it rendered into `fading` added to its channel,
 // linear from 0 at the first sample of the fade; the samples it has left after b
 #[inline(always)]
-fn fade_in(
+fn fade_in<const TAPS: bool>(
     ctx: &Ctx,
     s: &mut Scratch,
     channels: Channels,
@@ -4141,7 +4452,7 @@ fn fade_in(
     b: usize,
 ) -> i32 {
     let mut remaining = fade_left;
-    let (channel_out, fading, ..) = channel_of(s, channels, channel);
+    let (channel_out, fading, ..) = channel_of::<TAPS>(s, channels, channel);
     for i in a..b {
         let gain = if remaining > 0 {
             1.0 - remaining as f64 / ctx.fade_length as f64
@@ -4186,17 +4497,13 @@ fn render_voices(
     let silent = levels.lengths.len() - 1;
     let n = levels.frames as usize;
     let points_length = ctx.points_length;
-    let (voices, slot) = (osc.voices, channels.version());
+    let (voices, slot) = (osc.voices, channels.version::<true>());
     // the position as q = its share × the frames at each point: frame ceil(q) - 1 plays, within the table (q in
     // (k, k + 1] is frame k); the position spread (-1..1) moves voice v by its SPREAD_OFFSETS × the spread, within
     // the table. A voice plays one frame, two only while it fades from one into another (FrameFade). (The offset and
     // the top level once the table sounds)
     let frames_q = n as f64;
-    let middle: i64 = if voices % 2 == 1 {
-        ((voices - 1) / 2) as i64
-    } else {
-        -1
-    };
+    let middle = middle_of(voices);
     let mut layout = OscBlock {
         offset: 0.0,
         silent,
@@ -4207,6 +4514,7 @@ fn render_voices(
         mid_pair: split && middle < 0,
         voices,
         points_length,
+        taps: matches!(channels, Channels::Tap(_)),
     };
     let t = ctx.block_frame + a as f64;
     // the frame of each voice at point 0 and whether a fade holds a change to it back (a still position: the frame
@@ -4278,11 +4586,17 @@ fn render_voices(
             warp_params,
             warp_levels,
             warp_most,
+            warp_depths,
             ..
         } = &mut shared.scratch;
         let mut moves = false;
         for p in 0..count {
-            let param = warp::line_param(mode, warp_knobs[p]);
+            // (PD: its depth through its own one-pole)
+            let param = if mode == warp::PD_OSC {
+                warp_depths[p]
+            } else {
+                warp::line_param(mode, warp_knobs[p])
+            };
             warp_params[p] = param;
             // (a bend reads its levels sample by sample: warp::local; none at a >= 0)
             warp_levels[p] = if bend { 0.0 } else { warp::line_levels(mode, param) };
@@ -4472,11 +4786,49 @@ fn render_voices(
             }
         }
     }
+    if warped && mode == warp::PD_OSC {
+        let decided = (&targets, &held_back);
+        render_voices_pd(
+            ctx,
+            osc,
+            layout,
+            levels,
+            decided,
+            constant_position,
+            count,
+            a,
+            b,
+            channels,
+            g,
+            counted,
+            shared,
+        );
+        return;
+    }
     if warped {
         let decided = (&targets, &held_back, &on_mix);
         let sync = (mode, sync_before, sync_keeps);
-        if mode == warp::SYNC {
-            render_voices_warped::<true>(
+        // (the instance of its kind: the taps of PD, Sync, the other modes)
+        if layout.taps {
+            render_voices_warped::<false, true>(
+                ctx,
+                osc,
+                layout,
+                levels,
+                sync,
+                decided,
+                constant_position,
+                first,
+                count,
+                a,
+                b,
+                channels,
+                g,
+                counted,
+                shared,
+            );
+        } else if mode == warp::SYNC {
+            render_voices_warped::<true, false>(
                 ctx,
                 osc,
                 layout,
@@ -4494,7 +4846,7 @@ fn render_voices(
                 shared,
             );
         } else {
-            render_voices_warped::<false>(
+            render_voices_warped::<false, false>(
                 ctx,
                 osc,
                 layout,
@@ -4517,8 +4869,8 @@ fn render_voices(
     let mut v = 0;
     while v < voices {
         let fade_left = osc.fades[v];
-        let channel = layout.channel(v);
-        let g = channels.gain(g * osc.gains[v], channel);
+        let channel = layout.channel::<true>(v);
+        let g = channels.gain::<true>(g * osc.gains[v], channel);
         // (a gain of 0: its loops step its phase alone, nothing goes into `fading`)
         if fade_left > 0 && g != 0.0 {
             shared.scratch.fading[a..b].fill(0.0);
@@ -4550,7 +4902,7 @@ fn render_voices(
                 // its table (decided for the block: a voice on one sounds in every segment), the step of the phase
                 // as directly
                 let (table, o, len) = source(osc, levels, v);
-                let (channel_out, fading, ..) = channel_of(&mut shared.scratch, channels, channel);
+                let (channel_out, fading, ..) = channel_of::<true>(&mut shared.scratch, channels, channel);
                 let out = if fade_left > 0 { fading } else { channel_out };
                 ph = render11(table, o, len, ph, inc0, d_inc, g, out, s0, s1);
                 if cfg!(feature = "perf") && counted {
@@ -4575,7 +4927,7 @@ fn render_voices(
                 shared.counts[DIRECT_SAMPLES] += length;
             }
             let fade = osc.frame_fades[slot][v];
-            let (channel_out, fading, ..) = channel_of(&mut shared.scratch, channels, channel);
+            let (channel_out, fading, ..) = channel_of::<true>(&mut shared.scratch, channels, channel);
             let out = if fade_left > 0 { fading } else { channel_out };
             // the frame of the voice, both while it fades into it (a fade starts only at a point): split where the
             // fade ends
@@ -4614,7 +4966,7 @@ fn render_voices(
             osc.fades[v] = if g == 0.0 {
                 0.max(fade_left - (b - a) as i32)
             } else {
-                fade_in(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
+                fade_in::<true>(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
             };
         }
         v += 1;
@@ -4847,9 +5199,10 @@ fn render_jumps_warped(
 // over the block; `first`: the first block of the oscillator, its first segment the onset of its voices (Quantize:
 // none sounded before it) (not inlined: the loop of the voices of no warp stays as it is without one, this one a call
 // of the warped oscillators only; `SYNC`: an instance of Sync, the other modes the one with none of its drifts, which
-// cost their segments 2 to 5 % in the loop of all)
+// cost their segments 2 to 5 % in the loop of all; `TAPS`: the one of the taps of PD, the voices of the other
+// oscillator in any mode, Sync by `mode`: the arms of the taps cost the others 1 to 2 %)
 #[inline(never)]
-fn render_voices_warped<const SYNC: bool>(
+fn render_voices_warped<const SYNC: bool, const TAPS: bool>(
     ctx: &Ctx,
     osc: &mut Osc,
     layout: &OscBlock,
@@ -4866,17 +5219,18 @@ fn render_voices_warped<const SYNC: bool>(
     counted: bool,
     shared: &mut Shared,
 ) {
-    let (voices, slot) = (osc.voices, channels.version());
+    let (voices, slot) = (osc.voices, channels.version::<TAPS>());
     let points_length = layout.points_length;
     // (the instance of Sync has none of the paths of the bends and of Quantize, the other one none of Sync: the loop
-    // of the other modes as it was, the drifts of a slave no work of theirs)
-    let bend = !SYNC && warp::bends(mode);
-    let quantize = !SYNC && mode == warp::QUANTIZE;
+    // of the other modes as it was, the drifts of a slave no work of theirs; the one of the taps all of them)
+    let sync = SYNC || (TAPS && mode == warp::SYNC);
+    let bend = !sync && warp::bends(mode);
+    let quantize = !sync && mode == warp::QUANTIZE;
     let mut v = 0;
     while v < voices {
         let fade_left = osc.fades[v];
-        let channel = layout.channel(v);
-        let g = channels.gain(g * osc.gains[v], channel);
+        let channel = layout.channel::<TAPS>(v);
+        let g = channels.gain::<TAPS>(g * osc.gains[v], channel);
         // (a gain of 0: its loops step its phase alone, nothing goes into `fading`)
         if fade_left > 0 && g != 0.0 {
             shared.scratch.fading[a..b].fill(0.0);
@@ -4885,7 +5239,7 @@ fn render_voices_warped<const SYNC: bool>(
         // (Sync: the drift of its slave, the ratio of the sample before each segment and the phase of the voice at that
         // sample, the last of the block before, of the segment before: whether its first one wraps)
         let (mut drift, mut k_before) = (osc.drifts[v], sync_before);
-        let mut before = if SYNC { osc.sync_lasts[v] } else { 0 };
+        let mut before = if sync { osc.sync_lasts[v] } else { 0 };
         // the end of the glide of its levels (none in the version a crossfade goes to)
         let glide_end = if slot == 0 { osc.sources[v].end } else { 0.0 };
         for p in 0..count - 1 {
@@ -4907,7 +5261,7 @@ fn render_voices_warped<const SYNC: bool>(
             let gliding = t0 < glide_end;
             // Sync: the line of its ratio, and the line while its slave drifts (`running`: a map also at k = 1, not
             // the map of a still k alone; segment_warp has its param and step as they are)
-            let sync_line = SYNC.then(|| {
+            let sync_line = sync.then(|| {
                 let params = &shared.scratch.warp_params;
                 let (k, dk) = (params[p], (params[p + 1] - params[p]) / length);
                 let step = if k_before.is_nan() { 0.0 } else { k - k_before };
@@ -4928,7 +5282,7 @@ fn render_voices_warped<const SYNC: bool>(
                 let span_warp = span_warp.filter(|_| osc.mix_keys[v].w != WARPED);
                 let (table, o, len) = source(osc, levels, v);
                 let (channel_out, fading, phases, shares, steps) =
-                    channel_of(&mut shared.scratch, channels, channel);
+                    channel_of::<TAPS>(&mut shared.scratch, channels, channel);
                 let out = if fade_left > 0 { fading } else { channel_out };
                 ph = match span_warp {
                     // (a gain of 0: the phase warp_phases steps to; a drift goes on)
@@ -4973,7 +5327,7 @@ fn render_voices_warped<const SYNC: bool>(
             let Some((level, w0, dw)) = layout.segment(x0, x1, length) else {
                 // above the fundamental's nyquist: silent, the phase goes on (a drift of Sync too)
                 if let Some(line) = running {
-                    let phases = channel_of(&mut shared.scratch, channels, channel).2;
+                    let phases = channel_of::<TAPS>(&mut shared.scratch, channels, channel).2;
                     sync_drift(line, &mut drift, ph, inc0, d_inc, phases, s0, s1);
                 }
                 ph = advance(ph, inc0, d_inc, length);
@@ -4991,7 +5345,7 @@ fn render_voices_warped<const SYNC: bool>(
             };
             let most = (shared.scratch.warp_most[p], shared.scratch.warp_most[p + 1]);
             let (channel_out, fading, phases, seconds, steps) =
-                channel_of(&mut shared.scratch, channels, channel);
+                channel_of::<TAPS>(&mut shared.scratch, channels, channel);
             let out = if fade_left > 0 { fading } else { channel_out };
             if let Some((p0, dp)) = span_warp.filter(|_| ends.0 < 0.0 || ends.1 < 0.0) {
                 // a bend of a < 0 at an end: its levels sample by sample, from the x of its pitch unwarped (moved as a
@@ -5124,7 +5478,7 @@ fn render_voices_warped<const SYNC: bool>(
             }
         }
         osc.phases[v] = ph;
-        if SYNC && sync_keeps {
+        if sync && sync_keeps {
             osc.drifts[v] = drift;
             osc.sync_lasts[v] = before;
         }
@@ -5132,10 +5486,134 @@ fn render_voices_warped<const SYNC: bool>(
             osc.fades[v] = if g == 0.0 {
                 0.max(fade_left - (b - a) as i32)
             } else {
-                fade_in(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
+                fade_in::<TAPS>(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
             };
         }
         v += 1;
+    }
+}
+
+// The voices of an oscillator under PD of a depth (warp.rs pd_phases) over a..b: each segment of a voice at the phases
+// the voice of the other oscillator moves (its voice v mod their count, scratch.taps), each sample on the levels of
+// its frequency (two a segment: no mixes while the depth isn't 0, Mixing::Off), the segments every SEGMENT frames of
+// the node (render_osc); y of the last sample of each voice for the first of the next segment (Osc.pd_last).
+// `decided`: the frames of the voices at point 0 and whether a fade holds a change of one back (not inlined: a call
+// of the oscillators under PD only)
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn render_voices_pd(
+    ctx: &Ctx,
+    osc: &mut Osc,
+    layout: &OscBlock,
+    levels: &Levels,
+    (targets, held_back): (&[usize; MAX_UNISON], &[bool; MAX_UNISON]),
+    constant_position: bool,
+    count: usize,
+    a: usize,
+    b: usize,
+    channels: Channels,
+    g: f64,
+    counted: bool,
+    shared: &mut Shared,
+) {
+    let (voices, slot) = (osc.voices, channels.version::<true>());
+    let points_length = layout.points_length;
+    let taps = shared.scratch.tap_voices.max(1);
+    // (the x of a step of a cycle a sample: of a pitch offset + 3·log2 of its frequency)
+    let lead = layout.offset + 3.0 * (ctx.log2_nyquist + 1.0);
+    for v in 0..voices {
+        let fade_left = osc.fades[v];
+        let channel = layout.channel::<true>(v);
+        let g = channels.gain::<true>(g * osc.gains[v], channel);
+        // (a gain of 0: its phase steps alone, nothing goes into `fading`)
+        if fade_left > 0 && g != 0.0 {
+            shared.scratch.fading[a..b].fill(0.0);
+        }
+        let mut ph = osc.phases[v];
+        let mut last = if osc.pd_kept { osc.pd_last[v] } else { f32::NAN };
+        let tap = (v % taps) * shared.scratch.tap_stride;
+        // the end of the glide of its levels (none in the version a crossfade goes to)
+        let glide_end = if slot == 0 { osc.sources[v].end } else { 0.0 };
+        for p in 0..count - 1 {
+            let s0 = shared.scratch.points[p] as usize;
+            let s1 = shared.scratch.points[p + 1] as usize;
+            let index = v * points_length + p;
+            let inc0 = osc.incs[index];
+            let t0 = ctx.block_frame + s0 as f64;
+            if p > 0 && (!constant_position || held_back[v]) {
+                let frame = if constant_position {
+                    targets[v]
+                } else {
+                    layout.frame_at(v, shared.scratch.positions[p])
+                };
+                osc.frame_fades[slot][v].at_point(frame, t0, inc0, ctx.frame_fade_limit);
+            }
+            let length = (s1 - s0) as f64;
+            let d_inc = (osc.incs[index + 1] - inc0) / length;
+            // the levels of its pitch, or of the glide from or to a table while it goes on (as a shift of the levels
+            // of each sample)
+            let pitch_x = (layout.pitch(osc, v, p), layout.pitch(osc, v, p + 1));
+            let (x0, x1) = if t0 < glide_end {
+                osc.sources[v].segment_x(t0, ctx.block_frame + s1 as f64, pitch_x.0, pitch_x.1)
+            } else {
+                pitch_x
+            };
+            if layout.segment(x0, x1, length).is_none() {
+                // above the fundamental's nyquist: silent, the phase goes on (the next segment from its pitch)
+                ph = advance(ph, inc0, d_inc, length);
+                last = f32::NAN;
+                continue;
+            }
+            if cfg!(feature = "perf") && counted {
+                shared.counts[DIRECT_SAMPLES] += length;
+            }
+            let (shift0, shift1) = (x0 - pitch_x.0, x1 - pitch_x.1);
+            let (from, to) = (
+                layout.offset + 3.0 * osc.logs[index] + shift0,
+                layout.offset + 3.0 * osc.logs[index + 1] + shift1,
+            );
+            let depths = &shared.scratch.warp_params;
+            let (lead0, lead1) = (
+                lead + shift0 + warp::pd_lead(depths[p]),
+                lead + shift1 + warp::pd_lead(depths[p + 1]),
+            );
+            let line = warp::PdLine {
+                d: (depths[p], (depths[p + 1] - depths[p]) / length),
+                lead: (lead0, (lead1 - lead0) / length),
+                x: (from, (to - from) / length),
+                top: layout.top,
+                last,
+            };
+            let k = osc.frame_fades[slot][v].frame as usize;
+            let fade = osc.frame_fades[slot][v];
+            let fade = fade.span(t0).map(|span| ((s0 + fade.left(t0)).min(s1), span));
+            let (out, fading, phases, shares, _, taps) =
+                channel_and_taps(&mut shared.scratch, channels, channel);
+            let out = if fade_left > 0 { fading } else { out };
+            (ph, last) = render_pd_warped(
+                levels,
+                &line,
+                &taps[tap..],
+                k,
+                fade,
+                (ph, inc0, d_inc),
+                phases,
+                shares,
+                g,
+                out,
+                s0,
+                s1,
+            );
+        }
+        osc.phases[v] = ph;
+        osc.pd_last[v] = last;
+        if fade_left > 0 {
+            osc.fades[v] = if g == 0.0 {
+                0.max(fade_left - (b - a) as i32)
+            } else {
+                fade_in::<true>(ctx, &mut shared.scratch, channels, channel, fade_left, a, b)
+            };
+        }
     }
 }
 
@@ -5215,17 +5693,21 @@ fn release_mixes(osc: &mut Osc, shared: &mut Shared) {
     }
 }
 
-// an oscillator over a..b, added to the channels of the voice
-fn render_osc(
-    ctx: &Ctx,
-    osc: &mut Osc,
-    modulation: &Modulation,
-    params: &Params,
-    a: usize,
-    b: usize,
-    store: &mut Store,
-    shared: &mut Shared,
-) {
+// what an oscillator is to PD in a block (render_pd): nothing (a mode of PD without the other oscillator plays as
+// Off), the one whose warp reads the other one (its voices in scratch.taps; Fading: its depth to 0, the knob read as
+// 0), the other one (its voices into the taps)
+#[derive(Clone, Copy, PartialEq)]
+enum Pd {
+    None,
+    Carrier,
+    Fading,
+    Taps,
+}
+
+// the version of the table of an oscillator and the mode of its warp a block plays (render_osc: before it renders;
+// taken again it changes nothing)
+#[inline(always)]
+fn take_version(osc: &mut Osc, store: &mut Store) {
     if osc.next.is_none() {
         if let Some(latest) = store.latest(osc.table) {
             if latest != osc.entry {
@@ -5262,6 +5744,21 @@ fn render_osc(
             }
         }
     }
+}
+
+// an oscillator over a..b, added to the channels of the voice (`pd`: what it is to PD in the block)
+fn render_osc(cx: &RenderCx, osc: &mut Osc, store: &mut Store, shared: &mut Shared, pd: Pd) {
+    let (ctx, modulation, params, a, b) = (cx.ctx, cx.modulation, cx.params, cx.a, cx.b);
+    take_version(osc, store);
+    // the modes of the versions it plays: PD as Off but where the other oscillator renders for it
+    let mode_of = |mode: u32| {
+        if mode == warp::PD_OSC && !matches!(pd, Pd::Carrier | Pd::Fading) {
+            warp::OFF
+        } else {
+            mode
+        }
+    };
+    let (mode, next_mode) = (mode_of(osc.warp_mode), mode_of(osc.next_mode));
     // the browser's params, those the routes move replaced (the detune with the pitch bend on it, the offsets of
     // the pitch added where it is read)
     let frequency = params[FREQUENCY];
@@ -5298,8 +5795,8 @@ fn render_osc(
     // crossfade play a warp (Off: nothing more than without one; its one-pole starts again from the knob). Sync reads
     // the knob as it is (warp::smoothed): its one-pole stays at the knob (a crossfade of modes reads it as the mode it
     // leaves: into Sync through the one-pole, which is at a still knob; a step after it the slave runs over)
-    let warping = osc.warp_mode != warp::OFF || (osc.next.is_some() && osc.next_mode != warp::OFF);
-    let smoothed = warp::smoothed(osc.warp_mode);
+    let warping = mode != warp::OFF || (osc.next.is_some() && next_mode != warp::OFF);
+    let smoothed = warp::smoothed(mode);
     let warp_base = osc.warp_one;
     let warp_knob: &[f32] = warping
         .then(|| modulation.moved(targets::target(WARP, osc.index, WARP_KNOB)))
@@ -5312,7 +5809,12 @@ fn render_osc(
         osc.warp_smooth = warp_at(a);
     }
     let warp_still = !warping || constant_at_points(warp_knob, a, b);
-    let constant_warp = !warping || (warp_still && (!smoothed || osc.warp_smooth == warp_at(a)));
+    // PD: its depth through a one-pole of its own, its knob read on its grid (pd_start, pd_levels: calls of their own,
+    // the other modes pay the test of pd_warp alone)
+    let pd_warp = mode == warp::PD_OSC || (osc.next.is_some() && next_mode == warp::PD_OSC);
+    let fading = pd == Pd::Fading;
+    let pd_still = !pd_warp || pd_start(osc, ctx.block_frame, warp_knob, a, b, fading);
+    let constant_warp = !warping || (warp_still && (!smoothed || osc.warp_smooth == warp_at(a)) && pd_still);
     let constant_spread = is_constant(spread);
     let constant_pitch = is_constant(frequency) && detune.constant(a, b) && constant_spread;
     // (a table of one frame is played at any position)
@@ -5320,17 +5822,24 @@ fn render_osc(
         store.levels(osc.entry).frames == 1 && osc.next.is_none_or(|next| store.levels(next).frames == 1);
     let constant_position = one_frame || is_constant(position);
     // the points of the pitch, the position and the warp: one segment if they are constant, else every SEGMENT
-    // samples
+    // samples; under PD of a depth (its levels a segment: pd_phases) every SEGMENT frames of the node (a block cut
+    // elsewhere plays the same segments)
+    let pd_grid = pd_warp && !(constant_warp && osc.pd_smooth == 0.0);
     let mut count = 0;
     {
         let points = &mut shared.scratch.points;
-        if constant_pitch && constant_position && constant_warp {
+        if constant_pitch && constant_position && constant_warp && !pd_grid {
             points[count] = a as i32;
             count += 1;
             points[count] = b as i32;
             count += 1;
         } else {
             let mut s = a;
+            if pd_grid {
+                points[count] = a as i32;
+                count += 1;
+                s += SEGMENT - (ctx.block_frame as u64 + a as u64) as usize % SEGMENT;
+            }
             while s < b {
                 points[count] = s as i32;
                 count += 1;
@@ -5340,53 +5849,36 @@ fn render_osc(
             count += 1;
         }
     }
-    // the knob of the warp at each point (the last one past the block: its last sample), and the levels it moves the
-    // pitch of the voices up by: while they stay over the block (Bend + reads none, a still knob) the voices may play
-    // their mix tables as without a warp (a map of the phase reads a mix as it reads a level); `local`: a bend of a < 0
-    // somewhere in the block (its levels sample by sample: its warped mixes of a still knob alone)
+    // the knob of the warp at each point and the levels it moves the pitch of the voices up by (knob_levels)
     let (warp_levels, constant_levels, local) = if !warping {
         (0.0, true, false)
+    } else if pd_warp {
+        pd_levels(
+            osc,
+            &mut shared.scratch,
+            count,
+            mode,
+            warp_knob,
+            a,
+            b,
+            constant_warp,
+            warp_still,
+            fading,
+        )
     } else {
         let Scratch {
             points, warp_knobs, ..
         } = &mut shared.scratch;
-        let mode = osc.warp_mode;
-        let levels = |knob: f64| warp::wrap_levels(mode, warp::param(mode, knob));
-        let mut constant = true;
-        // (the knob through the one-pole: from the knob before at each point, its input a line from the knob there; a
-        // bend of a < 0 reads its levels sample by sample: no mixes)
-        let (mut y, mut x0) = (osc.warp_smooth, warp_at(a));
-        let mut local = false;
-        for p in 0..count {
-            let x = warp_at((points[p] as usize).min(b - 1));
-            if !smoothed {
-                y = x;
-            } else if p > 0 && !constant_warp {
-                let length = (points[p] - points[p - 1]) as f64;
-                let pole = (length == SEGMENT as f64).then_some(osc.warp_pole);
-                y = warp::smooth(y, x0, x, length, osc.warp_tau, pole);
-            }
-            warp_knobs[p] = y;
-            local |= warp::local(mode, warp::param(mode, y));
-            x0 = x;
-            if p > 0 && mode != warp::OFF && !constant_warp {
-                constant &= levels(warp_knobs[p]) == levels(warp_knobs[0]);
-            }
-        }
-        // there once within 1e-7 of a still knob: still again (one segment, the mixes)
-        osc.warp_smooth = if warp_still && (y - x0).abs() < WARP_THERE {
-            x0
-        } else {
-            y
-        };
-        (
-            if mode == warp::OFF {
-                0.0
-            } else {
-                levels(warp_knobs[0])
-            },
-            constant && !local,
-            local,
+        knob_levels(
+            osc,
+            &points[..count],
+            warp_knobs,
+            mode,
+            a,
+            b,
+            constant_warp,
+            warp_still,
+            warp_at,
         )
     };
 
@@ -5450,16 +5942,20 @@ fn render_osc(
     } else {
         Mixing::Off
     };
-    // its pan over the block (its knob, its routes: pan_of); a knob that holds the centre, no route on it: the
-    // centre at once (the voices of every oscillator that is not panned pay nothing more a block)
-    let pan_target = targets::target(OSC_PAN, osc.index, PAN_KNOB);
-    let pan = match modulation.moved(pan_target) {
-        None if osc.pan.constant && osc.pan_one[0] == 0.0 => Pan::Centre,
-        moved => pan_of(moved.unwrap_or(osc.pan_base(b)), a, b),
-    };
     let next = osc.next;
+    // PD: its voices into the taps (scratch.taps, as each plays before its level, its blend and its pan: a gain of 1;
+    // those of the version a crossfade goes to into taps of their own, crossfaded into the first), the other
+    // oscillator reads them, then mix_taps puts them into its channels
+    let taps = pd == Pd::Taps;
+    let (pan, pan_target) = osc_pan(osc, modulation, a, b);
     let constant_gain = is_constant(gain);
-    if next.is_none() && constant_gain && osc.width.is_none() && !split && !matches!(pan, Pan::Moving) {
+    if !taps
+        && next.is_none()
+        && constant_gain
+        && osc.width.is_none()
+        && !split
+        && !matches!(pan, Pan::Moving)
+    {
         // straight into the channels of the voice; a still pan off the centre: the side voices × the gains of their
         // sides, the centre one (of an odd count) into a_center, then into both sides (an even count: no pass more)
         let g = gain[0] as f64 * osc.level;
@@ -5474,7 +5970,7 @@ fn render_osc(
             ctx,
             osc,
             osc.entry,
-            osc.warp_mode,
+            mode,
             position,
             constant_position,
             settled,
@@ -5498,38 +5994,34 @@ fn render_osc(
     // into the channels of the oscillator, then crossfaded and × the gain of each sample; a still pan at an end
     // without a width (which mixes the sides) multiplies one side by 0 (mix_osc_panned, mix_blend): its voices aren't
     // rendered
-    let mute = match pan {
-        Pan::Still(gl, gr) if osc.width.is_none() => {
-            if gl == 0.0 {
-                Some(0)
-            } else if gr == 0.0 {
-                Some(1)
-            } else {
-                None
-            }
-        }
-        _ => None,
+    let mute = mute_of(osc, pan);
+    let (split, level, versions) = if taps {
+        (false, 1.0, [Channels::Tap(0), Channels::Tap(1)])
+    } else {
+        (split, osc.level, [Channels::A(mute), Channels::B(mute)])
     };
-    {
-        let s = &mut shared.scratch;
-        s.a_left[a..b].fill(0.0);
-        s.a_right[a..b].fill(0.0);
-        s.a_center[a..b].fill(0.0);
-        if split {
-            s.a_mid_left[a..b].fill(0.0);
-            s.a_mid_right[a..b].fill(0.0);
+    let voices = osc.voices;
+    let clear = |s: &mut Scratch, version: usize| {
+        if taps {
+            for v in 0..voices {
+                let at = (version * MAX_UNISON + v) * s.tap_stride;
+                s.taps[at + a..at + b].fill(0.0);
+            }
+        } else {
+            clear_channels(s, version, split, a, b);
         }
-    }
+    };
+    clear(&mut shared.scratch, 0);
     if next.is_some() {
         osc.saved_phases = osc.phases;
         osc.saved_fades = osc.fades;
+        osc.saved_pd = osc.pd_last;
     }
-    let level = osc.level;
     render_voices(
         ctx,
         osc,
         osc.entry,
-        osc.warp_mode,
+        mode,
         position,
         constant_position,
         settled,
@@ -5537,7 +6029,7 @@ fn render_osc(
         count,
         a,
         b,
-        Channels::A(mute),
+        versions[0],
         level,
         mixing,
         true,
@@ -5549,21 +6041,16 @@ fn render_osc(
         // the new version from the same phases and fades, on frames of its own
         osc.phases = osc.saved_phases;
         osc.fades = osc.saved_fades;
-        {
-            let s = &mut shared.scratch;
-            s.b_left[a..b].fill(0.0);
-            s.b_right[a..b].fill(0.0);
-            s.b_center[a..b].fill(0.0);
-            if split {
-                s.b_mid_left[a..b].fill(0.0);
-                s.b_mid_right[a..b].fill(0.0);
-            }
+        // (y of its voices: of the first version for the next block where this one plays none, PD out to another mode)
+        if next_mode == warp::PD_OSC {
+            osc.pd_last = osc.saved_pd;
         }
+        clear(&mut shared.scratch, 1);
         render_voices(
             ctx,
             osc,
             next,
-            osc.next_mode,
+            next_mode,
             position,
             constant_position,
             settled,
@@ -5571,7 +6058,7 @@ fn render_osc(
             count,
             a,
             b,
-            Channels::B(mute),
+            versions[1],
             level,
             Mixing::Off,
             false,
@@ -5579,54 +6066,326 @@ fn render_osc(
             store,
             shared,
         );
-        let mut done = osc.crossfade;
+        let from = osc.crossfade;
+        let mut done = from;
         let s = &mut shared.scratch;
         let fade = |a: f32, b: f32, share: f64| (a as f64 + (b as f64 - a as f64) * share) as f32;
-        for i in a..b {
-            let share = min(1.0, done / ctx.crossfade_length);
-            s.a_left[i] = fade(s.a_left[i], s.b_left[i], share);
-            s.a_right[i] = fade(s.a_right[i], s.b_right[i], share);
-            s.a_center[i] = fade(s.a_center[i], s.b_center[i], share);
-            if split {
-                s.a_mid_left[i] = fade(s.a_mid_left[i], s.b_mid_left[i], share);
-                s.a_mid_right[i] = fade(s.a_mid_right[i], s.b_mid_right[i], share);
+        if taps {
+            let stride = s.tap_stride;
+            let (first_taps, next_taps) = s.taps.split_at_mut(MAX_UNISON * stride);
+            for v in 0..voices {
+                let (tap, next_tap) = (&mut first_taps[v * stride..], &next_taps[v * stride..]);
+                done = from;
+                for i in a..b {
+                    tap[i] = fade(tap[i], next_tap[i], min(1.0, done / ctx.crossfade_length));
+                    done += 1.0;
+                }
             }
-            done += 1.0;
+        } else {
+            for i in a..b {
+                let share = min(1.0, done / ctx.crossfade_length);
+                s.a_left[i] = fade(s.a_left[i], s.b_left[i], share);
+                s.a_right[i] = fade(s.a_right[i], s.b_right[i], share);
+                s.a_center[i] = fade(s.a_center[i], s.b_center[i], share);
+                if split {
+                    s.a_mid_left[i] = fade(s.a_mid_left[i], s.b_mid_left[i], share);
+                    s.a_mid_right[i] = fade(s.a_mid_right[i], s.b_mid_right[i], share);
+                }
+                done += 1.0;
+            }
         }
         osc.crossfade = done;
         if done >= ctx.crossfade_length {
-            if osc.entry != EntryRef::Sine {
-                store.release(osc.entry);
-            }
-            // (a new mode on the same entry keeps its mixes: of its levels, not of the warp; a block takes one whose
-            // key its pitch still asks for)
-            if next != osc.entry {
-                release_mixes(osc, shared);
-            }
-            osc.entry = next;
-            osc.warp_mode = osc.next_mode;
-            osc.next = None;
-            osc.frame_fades[0] = osc.frame_fades[1];
-            // (its voices played it directly at their pitches)
-            osc.sources = [SourceFade::NONE; MAX_UNISON];
+            end_crossfade(osc, next, store, shared);
         }
     }
+    if taps {
+        return;
+    }
+    mix_channels(
+        &mut shared.scratch,
+        osc,
+        modulation,
+        a,
+        b,
+        (gain, blend, split),
+        (pan, pan_target),
+    );
+}
+
+// the knob of the warp at each point of render_osc (the last one past the block: its last sample; `at`: the knob at a
+// sample) through its one-pole, and the levels it moves the pitch of the voices up by: while they stay over the block
+// (Bend + reads none, a still knob) the voices may play their mix tables as without a warp (a map of the phase reads a
+// mix as it reads a level); `local`: a bend of a < 0 somewhere in the block (its levels sample by sample: its warped
+// mixes of a still knob alone)
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn knob_levels(
+    osc: &mut Osc,
+    points: &[i32],
+    warp_knobs: &mut [f64],
+    mode: u32,
+    a: usize,
+    b: usize,
+    constant_warp: bool,
+    warp_still: bool,
+    at: impl Fn(usize) -> f64,
+) -> (f64, bool, bool) {
+    let smoothed = warp::smoothed(mode);
+    let levels = |knob: f64| warp::wrap_levels(mode, warp::param(mode, knob));
+    let mut constant = true;
+    // (the knob through the one-pole: from the knob before at each point, its input a line from the knob there; a
+    // bend of a < 0 reads its levels sample by sample: no mixes)
+    let (mut y, mut x0) = (osc.warp_smooth, at(a));
+    let mut local = false;
+    for p in 0..points.len() {
+        let x = at((points[p] as usize).min(b - 1));
+        if !smoothed {
+            y = x;
+        } else if p > 0 && !constant_warp {
+            let length = (points[p] - points[p - 1]) as f64;
+            let pole = (length == SEGMENT as f64).then_some(osc.warp_pole);
+            y = warp::smooth(y, x0, x, length, osc.warp_tau, pole);
+        }
+        warp_knobs[p] = y;
+        local |= warp::local(mode, warp::param(mode, y));
+        x0 = x;
+        if p > 0 && mode != warp::OFF && !constant_warp {
+            constant &= levels(warp_knobs[p]) == levels(warp_knobs[0]);
+        }
+    }
+    // there once within 1e-7 of a still knob: still again (one segment, the mixes)
+    osc.warp_smooth = if warp_still && (y - x0).abs() < WARP_THERE {
+        x0
+    } else {
+        y
+    };
+    (
+        if mode == warp::OFF {
+            0.0
+        } else {
+            levels(warp_knobs[0])
+        },
+        constant && !local,
+        local,
+    )
+}
+
+// PD at the start of a block of render_osc: its depth through a one-pole of its own (from the depth of the knob at a,
+// but in a block that follows one of PD), settled with the knob (Fading: its depth to 0, still); whether it is at the
+// depth of the knob at a. Not inlined: PD alone calls it
+#[inline(never)]
+fn pd_start(osc: &mut Osc, block_frame: f64, warp_knob: &[f32], a: usize, b: usize, fading: bool) -> bool {
+    let depth = if fading {
+        0.0
+    } else {
+        warp::pd_depth(warp::knob_of(read(warp_knob, a) as f64))
+    };
+    osc.pd_kept = osc.pd_from == block_frame + a as f64;
+    osc.pd_from = block_frame + b as f64;
+    if !osc.pd_kept || osc.pd_smooth.is_nan() {
+        osc.pd_smooth = depth;
+    }
+    osc.pd_smooth == depth
+}
+
+// the levels of render_osc under PD (knob_levels): its depth through its one-pole at each point, as the knob through
+// its own, and the knob read between the points of its routes (its grid, on the frames of the node: read_sparse). Not
+// inlined: PD alone calls it
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn pd_levels(
+    osc: &mut Osc,
+    scratch: &mut Scratch,
+    count: usize,
+    mode: u32,
+    warp_knob: &[f32],
+    a: usize,
+    b: usize,
+    constant_warp: bool,
+    warp_still: bool,
+    fading: bool,
+) -> (f64, bool, bool) {
+    let warp_at = |s: usize| warp::knob_of(read_sparse(warp_knob, a, b, s) as f64);
+    let depth_at = |s: usize| if fading { 0.0 } else { warp::pd_depth(warp_at(s)) };
+    let Scratch {
+        points,
+        warp_knobs,
+        warp_depths,
+        ..
+    } = scratch;
+    let (mut y, mut x0) = (osc.pd_smooth, depth_at(a));
+    for p in 0..count {
+        let x = depth_at((points[p] as usize).min(b - 1));
+        if p > 0 && !constant_warp {
+            let length = (points[p] - points[p - 1]) as f64;
+            let pole = (length == SEGMENT as f64).then_some(osc.pd_pole);
+            y = warp::smooth(y, x0, x, length, osc.pd_tau, pole);
+        }
+        warp_depths[p] = y;
+        x0 = x;
+    }
+    osc.pd_smooth = if (warp_still || fading) && (y - x0).abs() < WARP_THERE {
+        x0
+    } else {
+        y
+    };
+    let (levels, constant, local) = knob_levels(
+        osc,
+        &points[..count],
+        warp_knobs,
+        mode,
+        a,
+        b,
+        constant_warp,
+        warp_still,
+        warp_at,
+    );
+    // (the depth of PD moves the levels of its samples: no mixes)
+    let moves = mode == warp::PD_OSC && warp_depths[..count].iter().any(|depth| *depth != 0.0);
+    (levels, constant && !moves, local)
+}
+
+// the pan of an oscillator over a..b of the block (its knob, its routes: pan_of) and the target of its routes; a knob
+// that holds the centre, no route on it: the centre at once (the voices of every oscillator that is not panned pay
+// nothing more a block)
+#[inline(always)]
+fn osc_pan(osc: &Osc, modulation: &Modulation, a: usize, b: usize) -> (Pan, usize) {
+    let pan_target = targets::target(OSC_PAN, osc.index, PAN_KNOB);
+    let pan = match modulation.moved(pan_target) {
+        None if osc.pan.constant && osc.pan_one[0] == 0.0 => Pan::Centre,
+        moved => pan_of(moved.unwrap_or(osc.pan_base(b)), a, b),
+    };
+    (pan, pan_target)
+}
+
+// the side of the channels of an oscillator a still pan at an end leaves silent (none with a width: it mixes the
+// sides)
+#[inline(always)]
+fn mute_of(osc: &Osc, pan: Pan) -> Option<usize> {
+    match pan {
+        Pan::Still(gl, gr) if osc.width.is_none() => {
+            if gl == 0.0 {
+                Some(0)
+            } else if gr == 0.0 {
+                Some(1)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+// the end of a crossfade of an oscillator into the version `next` (and its mode)
+fn end_crossfade(osc: &mut Osc, next: EntryRef, store: &mut Store, shared: &mut Shared) {
+    if osc.entry != EntryRef::Sine {
+        store.release(osc.entry);
+    }
+    // (a new mode on the same entry keeps its mixes: of its levels, not of the warp; a block takes one whose key its
+    // pitch still asks for)
+    if next != osc.entry {
+        release_mixes(osc, shared);
+    }
+    osc.entry = next;
+    osc.warp_mode = osc.next_mode;
+    osc.next = None;
+    osc.frame_fades[0] = osc.frame_fades[1];
+    // (its voices played it directly at their pitches)
+    osc.sources = [SourceFade::NONE; MAX_UNISON];
+}
+
+// the channels of an oscillator over a..b into those of the voice: × its gain of each sample, its blend while it
+// moves, its pan off the centre
+fn mix_channels(
+    s: &mut Scratch,
+    osc: &Osc,
+    modulation: &Modulation,
+    a: usize,
+    b: usize,
+    (gain, blend, split): (&[f32], &[f32], bool),
+    (pan, pan_target): (Pan, usize),
+) {
     // (a pan off the centre: the values of the block again, the voices rendered)
     let panned = match pan {
         Pan::Centre => None,
         _ => Some((pan, modulation.moved(pan_target).unwrap_or(osc.pan_base(b)))),
     };
     if split {
-        mix_blend(&mut shared.scratch, a, b, osc.width, blend, gain, panned);
+        mix_blend(s, a, b, osc.width, blend, gain, panned);
     } else if let Some((pan, values)) = panned {
-        mix_osc_panned(&mut shared.scratch, a, b, osc.width, gain, pan, values);
-    } else if constant_gain {
+        mix_osc_panned(s, a, b, osc.width, gain, pan, values);
+    } else if is_constant(gain) {
         let g = gain[0] as f64;
-        mix_osc(&mut shared.scratch, a, b, osc.width, |_| g);
+        mix_osc(s, a, b, osc.width, |_| g);
     } else {
         let gain = &gain[a..b];
-        mix_osc(&mut shared.scratch, a, b, osc.width, |i| gain[i] as f64);
+        mix_osc(s, a, b, osc.width, |i| gain[i] as f64);
     }
+}
+
+// version `version` of the channels of an oscillator (A, B) cleared over a..b, the mid ones too while its blend moves
+#[inline(always)]
+fn clear_channels(s: &mut Scratch, version: usize, split: bool, a: usize, b: usize) {
+    let [left, right, center, mid_left, mid_right] = if version == 0 {
+        [
+            &mut s.a_left,
+            &mut s.a_right,
+            &mut s.a_center,
+            &mut s.a_mid_left,
+            &mut s.a_mid_right,
+        ]
+    } else {
+        [
+            &mut s.b_left,
+            &mut s.b_right,
+            &mut s.b_center,
+            &mut s.b_mid_left,
+            &mut s.b_mid_right,
+        ]
+    };
+    left[a..b].fill(0.0);
+    right[a..b].fill(0.0);
+    center[a..b].fill(0.0);
+    if split {
+        mid_left[a..b].fill(0.0);
+        mid_right[a..b].fill(0.0);
+    }
+}
+
+// an oscillator whose voices are in the taps (render_osc of Pd::Taps) into the channels of the voice: each × its level
+// and its gain into its channel of the oscillator, then as render_osc mixes them (after the oscillator before it in the
+// voice: the sum of its bus in its order)
+fn mix_taps(cx: &RenderCx, osc: &Osc, shared: &mut Shared) {
+    let (modulation, params, a, b) = (cx.modulation, cx.params, cx.a, cx.b);
+    let gain = modulation
+        .moved(osc.target(GAIN))
+        .unwrap_or(params[osc.param(OSC_PARAM_GAIN)]);
+    let blend = modulation
+        .moved(osc.target(BLEND))
+        .unwrap_or(params[osc.param(OSC_PARAM_BLEND)]);
+    let split = osc.blends() && !is_constant(blend);
+    let (pan, pan_target) = osc_pan(osc, modulation, a, b);
+    let channels = Channels::A(mute_of(osc, pan));
+    let (voices, middle) = (osc.voices, middle_of(osc.voices));
+    let s = &mut shared.scratch;
+    clear_channels(s, 0, split, a, b);
+    let stride = s.tap_stride;
+    for v in 0..voices {
+        let channel = voice_channel(v, middle, split && middle < 0, voices);
+        let g = channels.gain::<true>(osc.level * osc.gains[v], channel);
+        if g == 0.0 {
+            continue;
+        }
+        let (out, _, _, _, _, taps) = channel_and_taps(s, channels, channel);
+        let (tap, gain, out) = (&taps[v * stride..], F32x4::splat(g as f32), &mut out[..b]);
+        let mut i = a;
+        while i < b {
+            add4(out, i, b, gain * F32x4::load(&tap[i..i + 4]));
+            i += 4;
+        }
+    }
+    mix_channels(s, osc, modulation, a, b, (gain, blend, split), (pan, pan_target));
 }
 
 // the gains of the sides of a pan off the centre at sample i of the block: still, or of its value there
@@ -5897,6 +6656,13 @@ impl Voice {
         self.slots.oscs[osc]
             .as_ref()
             .map_or(f64::NAN, |osc| osc.warp_smooth)
+    }
+
+    /// the depth of PD of oscillator `osc` through its one-pole, at the start of the next block (NaN: none)
+    pub(crate) fn pd_smoothed(&self, osc: usize) -> f64 {
+        self.slots.oscs[osc]
+            .as_ref()
+            .map_or(f64::NAN, |osc| osc.pd_smooth)
     }
 
     /// the drift of the slave of voice v of oscillator `osc` under Sync at the end of its last block (NaN: none)

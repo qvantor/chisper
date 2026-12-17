@@ -7,6 +7,7 @@ const options: ModeOption<number>[] = [
   { id: 0, label: 'Off', icon: <svg data-testid='icon-off' />, off: true },
   { id: 1, label: 'Bend +', icon: <svg data-testid='icon-up' /> },
   { id: 2, label: 'PWM', icon: <svg data-testid='icon-pwm' /> },
+  { id: 3, label: 'PD (OSC 2)', short: 'PD', icon: <svg data-testid='icon-pd' /> },
 ];
 
 const Stateful = ({
@@ -75,11 +76,29 @@ describe('ModePlate', () => {
     expect(list).not.toBeNull();
     expect(plate.getAttribute('aria-expanded')).toBe('true');
     const items = within(list as HTMLElement).getAllByRole('menuitemradio');
-    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Off', 'Bend +', 'PWM']);
-    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
+    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Off',
+      'Bend +',
+      'PWM',
+      'PD (OSC 2)',
+    ]);
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'true',
+      'false',
+      'false',
+    ]);
     expect(within(items[1]).queryByTestId('icon-up')).not.toBeNull();
-    expect(items.map((item) => item.textContent)).toEqual(['Off', 'Bend +', 'PWM']);
+    expect(items.map((item) => item.textContent)).toEqual(['Off', 'Bend +', 'PWM', 'PD (OSC 2)']);
     expect(within(list as HTMLElement).getByText('Warp mode')).toBeDefined();
+  });
+
+  it('shows the short name of a mode on the plate, its label in the menu and its header', async () => {
+    const { user, plate } = setup(3);
+    expect(plate.textContent).toBe('PD');
+    await user.click(plate);
+    // the value of the header and the item
+    expect(within(menu() as HTMLElement).getAllByText('PD (OSC 2)')).toHaveLength(2);
   });
 
   it('a mode chosen is set and closes the menu', async () => {

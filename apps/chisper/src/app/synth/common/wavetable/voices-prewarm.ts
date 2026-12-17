@@ -44,9 +44,9 @@ export type WarmVoicesFactory = (store: TableStoreWasm, shared: VoiceSharedWasm)
 // knobs still: the pass of the phases of each, the loops that read them, of one level and of two, the fades of the
 // frames, the mix; the second panned: its centre voice apart, then to the sides); then Quantize on both, a still knob
 // and one that moves (`WARM_QUANTIZED`: its steps smoothed); then Sync the same (`WARM_SYNCED`: its slave running
-// under the moving one); then PWM alone under a knob that
-// moves as its pitch sweeps (`WARM_CUT`: its levels cut), its pan moved by ENV 2 (the mix of a pan that moves); then
-// the same voice in a scope of voices, its params from events (a step, a target and
+// under the moving one); then PD of OSC 2 on OSC 1, its knob moved, OSC 2 warped (`WARM_PD`); then PWM alone under
+// a knob that moves as its pitch sweeps (`WARM_CUT`: its levels cut), its pan moved by ENV 2 (the mix of a pan that
+// moves); then the same voice in a scope of voices, its params from events (a step, a target and
 // ramps: the curves of the timelines), its velocity gliding to another one, bent (the pitch bend of the node,
 // gliding), its LFO switched into Env (`WARM_ENV`), stolen at its end. Its noise: a stereo loop of silence of two levels and the pair under Pitch Track, its
 // pitch moved by ENV 2 (the steps at the points, a change of kernel and of level crossfading), then in the scope a
@@ -103,6 +103,7 @@ const BEND_DOWN = 2;
 const PWM = 4;
 const QUANTIZE = 5;
 const SYNC = 6;
+const PD_OSC = 7;
 // the warp of the oscillators of the warm-up (in the scope): a bend whose levels stay (Bend +: its mixes play) and
 // PWM, at knobs that warp; then their knobs changed: both move through their one-pole (the edge of PWM a line), PWM
 // into Bend - (its levels sample by sample as its knob moves)
@@ -164,6 +165,19 @@ const WARM_SYNCED: VoiceOptions = {
     { warpMode: SYNC, warp: 0.6 },
     { warpMode: SYNC, warp: 0.3 },
   ].map((warp) => ({ table: 'warm', unison: 1, phase: 0, phaseRand: 0, ...warp })),
+};
+// a voice of PD of OSC 2 on OSC 1, its knob moved by ENV 2 (its depth through its one-pole: the voices of the other
+// one into the taps, the loop of the voices it moves, the phases and the levels of each sample, `pd_phases` of
+// warp.rs; the sound of OSC 2 mixed after it, `mix_taps` of voice.rs); OSC 2 on Bend +: its voices into the taps
+// through the instance of the loop of warped voices of their own (`render_voices_warped::<false, true>`; compiled on
+// the first note of PD under a warped oscillator otherwise, its first block 0.26 ms instead of 0.03 in Node)
+const WARM_PD: VoiceOptions = {
+  ...WARM_QUANTIZED,
+  osc: [
+    { warpMode: PD_OSC, warp: 0.5 },
+    { warpMode: BEND_UP, warp: 0.5 },
+  ].map((warp) => ({ table: 'warm', unison: 1, phase: 0, phaseRand: 0, ...warp })),
+  routes: [{ source: 1, param: 'warp1', amount: 0.3, min: 0, max: 1 }],
 };
 // a voice of PWM alone whose knob ENV 2 moves while its pitch sweeps four octaves a block: the levels of the warp
 // jump over more than one in a segment, cut where they leave a crossfade (`render_cuts_warped` of voice.rs; the
@@ -298,7 +312,7 @@ export const prewarmVoices = (
     }
     voice.end();
     // (the same through the warp, the positions of both oscillators)
-    for (const options of [WARM_WARPED, WARM_QUANTIZED, WARM_SYNCED]) {
+    for (const options of [WARM_WARPED, WARM_QUANTIZED, WARM_SYNCED, WARM_PD]) {
       const warped = createVoiceWasm(scope, sampleRate, options, warmStore, Math.random, warmShared);
       for (let block = 0; block < 10; block++) {
         params.frequency = Float32Array.of(pitches[Math.min(2, block >> 1)]);
