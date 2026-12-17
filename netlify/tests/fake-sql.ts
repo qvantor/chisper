@@ -78,14 +78,24 @@ export const createFakeSql = () => {
 
   const json = (json: unknown): JsonValue => ({ json });
   const tx = Object.assign(createTag(true), { json });
+  // the transactions running (their callbacks not settled): what a real one holds, its locks, is held until then
+  let open = 0;
   const sql = Object.assign(createTag(false), {
     json,
-    begin: <T>(callback: (sql: typeof tx) => Promise<T>) => callback(tx),
+    begin: async <T>(callback: (sql: typeof tx) => Promise<T>) => {
+      open += 1;
+      try {
+        return await callback(tx);
+      } finally {
+        open -= 1;
+      }
+    },
   });
 
   return {
     sql,
     queries,
+    inTransaction: () => open > 0,
     // the last registered matcher wins (tests override beforeEach defaults), unmatched queries return no rows
     respond: (matcher: RegExp, result: Result) => {
       handlers.unshift({ matcher, result });

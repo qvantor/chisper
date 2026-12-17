@@ -3,6 +3,7 @@ import { styled } from 'styled-components';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { GlobalStyle, theme, useIsMobile } from '@chisper/ui-kit';
 import { Toasts } from '../common/components';
+import { AccountProvider, SignInDialog } from '../account';
 import { AppProvider, useApp } from './modules';
 import {
   urlSnapshotPlugin,
@@ -48,9 +49,12 @@ export const App = ({ children }: React.PropsWithChildren) => {
   return (
     <QueryClientProvider client={queryClient}>
       <AppProvider initial={{}}>
-        <GlobalStyle />
-        <Root className={isMobile ? 'mobile' : undefined}>{children}</Root>
-        <Toasts />
+        <AccountProvider initial={undefined}>
+          <GlobalStyle />
+          <Root className={isMobile ? 'mobile' : undefined}>{children}</Root>
+          <SignInDialog />
+          <Toasts />
+        </AccountProvider>
       </AppProvider>
     </QueryClientProvider>
   );

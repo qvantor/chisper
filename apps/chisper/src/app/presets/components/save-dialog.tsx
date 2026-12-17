@@ -12,6 +12,7 @@ import { useBehaviorSubject, useObservable } from '@chisper/rxjs-react';
 import {
   categoryPath,
   Clip,
+  CLIP_NOT_FOUND,
   guessPresetInfo,
   nameKey,
   normalizePreset,
@@ -40,6 +41,7 @@ import {
 } from '../../common/components';
 import { useTrack } from '../../synth/track/modules/track';
 import { usePersistClip } from '../../synth/track/components/use-clip-saving';
+import { forgetClips } from '../../synth/track/services/clip-edit-tokens';
 import { CurrentPreset, usePresets, WrittenPreset } from '../modules/presets';
 import { useDebounced } from '../hooks/use-debounced';
 import {
@@ -226,7 +228,13 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   });
   const nameTaken = !isOwnName && debouncedKey === key && nameCheck.data?.available === false;
 
-  const onSaveError = (e: unknown) => {
+  // `clip`: the one it was sent with (the server has it no more: the track saves its clip anew at the next Save)
+  const onSaveError = (e: unknown, { clip }: { clip: PresetClip | null }) => {
+    if (clip && e instanceof ApiRequestError && e.status === 400 && e.message === CLIP_NOT_FOUND) {
+      forgetClips([clip.id]);
+      toast.error('Its clip is gone from the server. Save again to save it anew');
+      return;
+    }
     toast.error(e instanceof Error ? e.message : 'Saving failed');
     if (e instanceof ApiRequestError && e.status === 409)
       queryClient.invalidateQueries({ queryKey: ['presets', 'name-available'] });

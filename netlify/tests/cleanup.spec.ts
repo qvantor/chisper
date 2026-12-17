@@ -27,7 +27,7 @@ it('runs daily', () => {
 it('removes unqualified presets not saved, edited or opened by their author for 90 days (never featured or factory ones), old listeners and reports', async () => {
   await cleanup();
   const [presets, listens, reports] = mockSql.queries;
-  expect(mockSql.queries).toHaveLength(4);
+  expect(mockSql.queries).toHaveLength(7);
   expect(presets.text).toBe(
     'DELETE FROM presets WHERE GREATEST(created_at, updated_at, author_opened_at) ' +
       "< now() - interval '90 days' AND qualified_at IS NULL AND NOT featured AND NOT factory RETURNING id"
@@ -72,4 +72,32 @@ it('removes clips not saved, edited or opened by their link for 180 days, but th
       'AND NOT EXISTS (SELECT 1 FROM pack_items WHERE clip_id = clips.id)'
   );
   expect(clips[0].values).toEqual([]);
+});
+
+it('removes the expired sessions, the codes expired a day ago and the attempts the limits no longer count', async () => {
+  await cleanup();
+  expect(mockSql.queries.slice(4).map(({ text, values }) => [text, values])).toEqual([
+    ['DELETE FROM sessions WHERE expires_at < now()', []],
+    ["DELETE FROM verifications WHERE expires_at < now() - interval '1 day'", []],
+    ["DELETE FROM auth_attempts WHERE created_at < now() - interval '1 day'", []],
+  ]);
+});
+
+it('fails as it failed, told to Error Tracking with the context of the function', async () => {
+  process.env.NX_PUBLIC_ANALYTICS_KEY = 'phc_key';
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+  const failure = new Error('the DB is down');
+  mockSql.respond(/^DELETE FROM presets/, failure);
+  const context = {
+    deploy: { context: 'production', id: 'deploy-1', published: true },
+    waitUntil: jest.fn(),
+  };
+  await expect(cleanup(new Request('https://chisper.qvantor.org/'), context as never)).rejects.toBe(failure);
+  const [, init] = fetchMock.mock.calls[0];
+  const { batch } = JSON.parse(String(init?.body));
+  expect(batch[0].properties).toMatchObject({
+    fn: 'cleanup',
+    $exception_fingerprint: 'server:cleanup:Error',
+  });
+  delete process.env.NX_PUBLIC_ANALYTICS_KEY;
 });

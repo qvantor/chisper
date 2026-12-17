@@ -1,0 +1,135 @@
+---
+import '../styles/global.css';
+import { Font } from 'astro:assets';
+import { getEntry, render } from 'astro:content';
+import Footer from './Footer.astro';
+import Head from './Head.astro';
+import Header from './Header.astro';
+import Contact from './legal/Contact.astro';
+import { MESSAGES } from '../i18n';
+import { type Lang } from '../i18n/locales';
+import { PRIVACY_PATHS } from '../manual/pages';
+import { privacyJsonLd } from '../seo/legal-json-ld';
+
+interface Props {
+  lang: Lang;
+}
+
+// the Privacy Policy in a language (src/content/legal/<lang>/privacy.mdx: a language without it fails the build):
+// its title, the date of its last change, its text
+const { lang } = Astro.props;
+const m = MESSAGES[lang];
+const entry = await getEntry('legal', `${lang}/privacy`);
+if (!entry) throw new Error(`src/content/legal/${lang}/privacy.mdx is missing`);
+const { title, h1, description, updated } = entry.data;
+const { Content } = await render(entry);
+const path = PRIVACY_PATHS[lang];
+const date = updated.toISOString().slice(0, 10);
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <Head
+      lang={lang}
+      title={title}
+      description={description}
+      paths={PRIVACY_PATHS}
+      ogType='website'
+      ogImageAlt={m.meta.ogImageAlt}
+      structured={privacyJsonLd({ lang, path, name: h1, description, updated })}
+    />
+    <Font cssVariable='--font-inter-tight' preload />
+  </head>
+  <body>
+    <Header lang={lang} m={m} />
+    <main class='column legal'>
+      <article class='article'>
+        <header class='intro'>
+          <h1>{h1}</h1>
+          <p class='updated'>
+            {m.manual.updated}:{' '}
+            <time datetime={date}>
+              {new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone: 'UTC' }).format(updated)}
+            </time>
+          </p>
+        </header>
+        <div class='prose'>
+          <Content components={{ Contact }} />
+        </div>
+      </article>
+    </main>
+    <Footer lang={lang} m={m} paths={PRIVACY_PATHS} />
+  </body>
+</html>
+
+<style>
+  .legal {
+    padding-top: 40px;
+    padding-bottom: 72px;
+  }
+
+  .article {
+    max-width: 760px;
+  }
+
+  .intro {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 28px;
+  }
+
+  h1 {
+    font-size: 40px;
+    line-height: 1.1;
+  }
+
+  .updated {
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+
+  /* the text: its markdown, as the pages of the manual show theirs */
+  .prose {
+    font-size: 17px;
+    line-height: 1.65;
+  }
+
+  .prose :global(h2) {
+    margin: 40px 0 12px;
+    font-size: 26px;
+    line-height: 1.2;
+  }
+
+  .prose :global(p),
+  .prose :global(ul) {
+    margin: 0 0 14px;
+  }
+
+  .prose :global(ul) {
+    padding-left: 22px;
+  }
+
+  .prose :global(li + li) {
+    margin-top: 6px;
+  }
+
+  .prose :global(strong) {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .prose :global(code) {
+    padding: 1px 6px;
+    border-radius: var(--radius-s);
+    background: var(--surface-high);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.88em;
+  }
+
+  @media (max-width: 600px) {
+    h1 {
+      font-size: 32px;
+    }
+  }
+</style>

@@ -240,6 +240,36 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | game (what a sound effect is for)                   | el juego, el videojuego                    | das Spiel                                   | de: Game (but Game Over, Level-up, Retro-Spiel)                     |
 | role (of a preset in a pack: Bass, Lead…)           | el rol                                     | die Rolle                                   | es: papel                                                           |
 
+## Account and privacy
+
+| en                                                   | es                               | de                          | Not                                                           |
+| ---------------------------------------------------- | -------------------------------- | --------------------------- | ------------------------------------------------------------- |
+| account                                              | la cuenta                        | das Konto                   | es: el perfil; de: der Account, das Benutzerkonto             |
+| to sign in                                           | iniciar sesión                   | sich anmelden               | es: acceder, loguearse; de: sich einloggen                    |
+| to sign out                                          | cerrar sesión                    | sich abmelden               | es: salir; de: sich ausloggen                                 |
+| sign-in code (6 digits, by email)                    | el código de acceso              | der Anmeldecode             | es: código de verificación; de: Bestätigungscode, Einmalcode  |
+| email address                                        | la dirección de correo           | die E-Mail-Adresse          | es: el mail, el email; de: die Mail-Adresse                   |
+| email (a message)                                    | el correo                        | die E-Mail                  | es: el mail; de: die Mail                                     |
+| session (a sign-in on a browser)                     | la sesión                        | die Sitzung                 | de: die Session                                               |
+| account window (the key of the account in the synth) | la ventana de la cuenta          | das Kontofenster            | es: el menú de la cuenta; de: das Account-Menü                |
+| person (the key of the account in the header)        | el icono de persona              | das Personen-Icon           | es: la silueta; de: die Figur, das Personen-Symbol            |
+| initial (on the key, signed in)                      | la inicial                       | der Anfangsbuchstabe        | de: die Initiale                                              |
+| to delete (an account, a preset)                     | eliminar                         | löschen                     | es: borrar                                                    |
+| Privacy Policy                                       | la Política de privacidad        | die Datenschutzerklärung    | es: aviso de privacidad; de: Datenschutzrichtlinie            |
+| personal data                                        | los datos personales             | die personenbezogenen Daten | de: persönliche Daten                                         |
+| processor (a service that handles data for Chisper)  | el encargado del tratamiento     | der Auftragsverarbeiter     | es: el procesador; de: der Dienstleister alone                |
+| cookie                                               | la cookie                        | das Cookie                  | es: la galleta                                                |
+| storage of the browser (local storage)               | el almacenamiento del navegador  | der Speicher des Browsers   | es: la memoria; de: der Cache                                 |
+| hash (of an address, a code)                         | el hash                          | der Hash                    | es: el resumen; de: die Prüfsumme                             |
+| salted hash (of an IP address)                       | el hash con sal                  | der gesalzene Hash          | es: el hash salado                                            |
+| IP address                                           | la dirección IP                  | die IP-Adresse              |                                                               |
+| usage statistics (what PostHog counts)               | las estadísticas de uso          | die Nutzungsstatistik       | es: la analítica; de: das Tracking                            |
+| visit statistics (what Google Analytics counts)      | las estadísticas de visitas      | die Besucherstatistik       | es: la analítica web; de: das Tracking, die Webanalyse        |
+| opt-out add-on (of Google Analytics)                 | el complemento de inhabilitación | das Deaktivierungs-Add-on   | es: la extensión de exclusión; de: das Opt-out-Plugin         |
+| feedback button (Sleekplan, on every page)           | el botón de sugerencias          | die Feedback-Taste          | es: botón de feedback, de realimentación; de: Feedback-Button |
+| feedback board (what the feedback button opens)      | el tablón de sugerencias         | das Feedback-Board          | es: el foro, el portal; de: das Forum, die Pinnwand           |
+| bot check (Turnstile)                                | la comprobación contra bots      | die Bot-Prüfung             | es: el captcha; de: das Captcha                               |
+
 ## Playing
 
 | en                                              | es                             | de                                      | Not                                          |

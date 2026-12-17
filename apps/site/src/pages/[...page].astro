@@ -1,6 +1,7 @@
 ---
 import { getCollection } from 'astro:content';
 import Landing from '../components/Landing.astro';
+import PrivacyPage from '../components/PrivacyPage.astro';
 import ArticlePage from '../components/manual/ArticlePage.astro';
 import PackPage from '../components/packs/PackPage.astro';
 import PacksPage from '../components/packs/PacksPage.astro';
@@ -8,6 +9,7 @@ import { LANGS, LOCALES, type Lang } from '../i18n/locales';
 import { sectionEntries } from '../manual/entries';
 import {
   PACKS_BASE,
+  PRIVACY_PATHS,
   SECTIONS,
   SECTION_PAGES,
   isSitePage,
@@ -23,11 +25,14 @@ interface Props {
   // the list of the packs, or one of them (with all: the others are linked)
   packs?: SitePack[];
   pack?: SitePack;
+  // the Privacy Policy
+  privacy?: boolean;
 }
 
 // the landing per language at the path of its locale; every page of the manual and of Learn per language at its own
-// path; the packs (as the API of production has them as the site builds: src/packs/api.ts) and a page of each. A text
-// of no page or language, a page without its text in a language, or packs that can't be read fail the build
+// path; the packs (as the API of production has them as the site builds: src/packs/api.ts) and a page of each; the
+// Privacy Policy. A text of no page or language, a page without its text in a language, or packs that can't be read
+// fail the build
 export const getStaticPaths = async () => {
   for (const section of SECTIONS) {
     const ids = new Set((await getCollection(section)).map((entry) => entry.id));
@@ -38,6 +43,9 @@ export const getStaticPaths = async () => {
     }
     await Promise.all(LANGS.map((lang) => sectionEntries(section, lang)));
   }
+  for (const { id } of await getCollection('legal'))
+    if (!LANGS.some((lang) => id === `${lang}/privacy`))
+      throw new Error(`src/content/legal/${id}.mdx is no page of the site (its pages: <lang>/privacy.mdx)`);
   const articles = SECTIONS.flatMap((section) => SECTION_PAGES[section]).flatMap((page) =>
     LANGS.map((lang) => ({ params: { page: pagePath(page, lang).slice(1, -1) }, props: { lang, page } }))
   );
@@ -53,13 +61,19 @@ export const getStaticPaths = async () => {
     ...LANGS.map((lang) => ({ params: { page: LOCALES[lang].path.slice(1, -1) }, props: { lang } })),
     ...articles,
     ...packPages,
+    ...LANGS.map((lang) => ({
+      params: { page: PRIVACY_PATHS[lang].slice(1, -1) },
+      props: { lang, privacy: true },
+    })),
   ];
 };
 
-const { lang, page, packs, pack } = Astro.props;
+const { lang, page, packs, pack, privacy } = Astro.props;
 ---
 
-{page ? (
+{privacy ? (
+  <PrivacyPage lang={lang} />
+) : page ? (
   <ArticlePage lang={lang} page={page} />
 ) : pack && packs ? (
   <PackPage lang={lang} pack={pack} packs={packs} />

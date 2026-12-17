@@ -1,5 +1,6 @@
 // The texts of the manual and of Learn: a page per file, src/content/<section>/<lang>/<page id>.mdx (MDX: the
-// components of the manual in the text, components/manual/), its head in the frontmatter
+// components of the manual in the text, components/manual/), its head in the frontmatter; the Privacy Policy the same
+// way, src/content/legal/<lang>/privacy.mdx (PrivacyPage.astro)
 import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
@@ -27,4 +28,10 @@ const schema = z.object({
 const section = (name: string) =>
   defineCollection({ loader: glob({ pattern: '*/*.mdx', base: `./src/content/${name}` }), schema });
 
-export const collections = { manual: section('manual'), learn: section('learn') };
+// a page of no section (the Privacy Policy): no nav, no preset
+const legal = defineCollection({
+  loader: glob({ pattern: '*/*.mdx', base: './src/content/legal' }),
+  schema: schema.pick({ title: true, h1: true, description: true, updated: true }),
+});
+
+export const collections = { manual: section('manual'), learn: section('learn'), legal };

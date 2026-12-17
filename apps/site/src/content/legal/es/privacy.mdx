@@ -1,0 +1,95 @@
+---
+title: 'Política de privacidad de Chisper, el sintetizador online gratis'
+h1: 'Política de privacidad'
+description: 'Qué guarda Chisper de ti y por qué: la cuenta con un código por correo o Google, los presets que guardas, las estadísticas de uso y cómo eliminarlos.'
+updated: 2026-12-17
+---
+
+Chisper es un sintetizador gratis en tu navegador, hecho por Qvantor. Puedes tocarlo, guardar presets y compartirlos
+sin cuenta. Esta página dice qué guarda Chisper cuando lo usas, para qué, quién lo trata por Chisper, cuánto tiempo
+lo guarda y cómo pedir que lo elimine.
+
+## Sin cuenta
+
+- **En tu navegador.** Tus ajustes, las asignaciones de MIDI Learn, tus favoritos, los presets que abriste hace poco,
+  el clip del piano roll y las claves que te dejan editar los presets que guardaste se quedan en el almacenamiento
+  del navegador, en tu dispositivo. Una clave de edición solo llega a Chisper con un cambio de su preset.
+- **Los presets y clips que guardas.** Un preset o un clip que guardas es público: cualquiera con su enlace puede
+  abrirlo, y un preset aparece en la lista de presets. Chisper guarda con él un hash con sal de tu dirección IP (para
+  limitar cuántas veces se puede guardar) y un hash de su clave de edición. Un preset que no ha encontrado unos
+  cuantos oyentes que se quedan con él se elimina 90 días después de que su autor lo guardó, cambió o abrió por última
+  vez; un clip, 180 días después de que se guardó, cambió o abrió por última vez, salvo que un preset se abra con él.
+- **Escuchas y denuncias.** Para ordenar los presets por los oyentes que se quedan con ellos, Chisper cuenta las
+  escuchas por un hash con sal de la dirección IP, que guarda 60 días. Una denuncia de un preset se guarda con un hash
+  así hasta 180 días.
+- **Estadísticas de uso.** Chisper cuenta cómo se usan sus funciones y los errores que encuentra, en tu navegador y en
+  su propio servidor, con PostHog, en los servidores de PostHog en la UE: sin cookie, nada guardado en tu navegador,
+  sin dirección IP (PostHog la descarta), sin perfil de una persona. Una visita es una carga de la página. No se envía
+  nada de lo que escribes (nombres de presets, búsquedas); de la dirección de la página, solo su ruta y el preset, clip
+  o pack que abre; de la página de la que vienes, solo su dominio. Un informe de un error del servidor no nombra a
+  ningún visitante.
+- **Estadísticas de visitas.** Chisper cuenta además sus visitas con Google Analytics: las páginas que se abren (sus
+  direcciones, con el preset, clip o pack que abren), la página de la que vienes, cuánto tiempo te quedas, y tu
+  navegador, dispositivo, pantalla, idioma y país. Google recibe tu dirección IP para saber tu país y tu ciudad, y no
+  la guarda. Su script pone dos cookies de este sitio, `_ga` y `_ga_3DJ38LXW8M`, que reconocen tu navegador en una
+  visita posterior; cada una dura hasta dos años desde tu última visita. Chisper usa estas cifras solo para saber
+  cuánta gente lo visita y desde dónde, nunca para publicidad. Google guarda los datos de un visitante como mucho 14
+  meses. Para quedar fuera, bloquea las cookies de este sitio en tu navegador o instala el
+  [complemento de inhabilitación](https://tools.google.com/dlpage/gaoptout) de Google.
+- **Sugerencias.** El botón de sugerencias de cada página abre el tablón de sugerencias de Sleekplan, donde puedes leer
+  ideas para Chisper, publicar las tuyas y votarlas. Su script pone una cookie de este sitio, `_sleek_session`, durante
+  90 días, y guarda en el almacenamiento del navegador qué anuncios suyos has visto. Sleekplan recibe tu dirección IP
+  (para una ubicación aproximada), tu navegador y tu dispositivo, y tus clics en el tablón. Lo que envías allí (ideas,
+  comentarios, votos, y tu nombre y tu dirección de correo si los das) lo guarda Sleekplan hasta que se elimina; las
+  ideas y los comentarios se ven en el tablón para todos.
+- **Comprobación contra bots.** Guardar un preset o un clip, denunciar un preset, y enviar y comprobar un código de
+  acceso pasan por Cloudflare Turnstile, que comprueba que los envió una persona y no un bot.
+
+## Tu cuenta
+
+La cuenta es opcional. Inicias sesión con un código que llega a tu dirección de correo o con Google.
+
+- **Qué contiene:** tu dirección de correo, tu nombre si iniciaste sesión con Google (no su foto), cuándo se creó la
+  cuenta y cómo iniciaste sesión, y los presets y clips que guardas con la sesión iniciada. Los presets que guardaste
+  antes de iniciar sesión no forman parte de la cuenta.
+- **Códigos de acceso.** Un código tiene 6 cifras y sirve 10 minutos, 3 intentos como mucho. Chisper guarda un hash
+  con clave de él, nunca el código, y lo elimina en cuanto se usa o un día después de caducar. El correo con el código
+  lo envía Mailtrap.
+- **Límites.** Contra el abuso, Chisper guarda durante un día un hash con clave de cada dirección a la que va un
+  código y un hash con sal de la dirección IP de cada intento de iniciar sesión.
+- **Google.** Cuando sigues con Google, Google le dice a Chisper tu dirección de correo, si Google la verificó, tu
+  nombre y tu foto. Chisper no pide nada más, guarda la dirección y el nombre, y no guarda ningún token de acceso a tu
+  cuenta de Google.
+- **La sesión.** Iniciar sesión pone una cookie, solo de este sitio y fuera del alcance de sus scripts, que mantiene
+  la sesión iniciada 30 días, renovada como mucho una vez al día mientras usas Chisper. Chisper guarda un hash de su
+  token, no la dirección IP ni el navegador de la sesión. Cerrar sesión termina la sesión y la elimina. El
+  sintetizador anota además en el almacenamiento del navegador que tienes la sesión iniciada.
+- **Sin contraseñas.** Chisper no tiene ninguna que guardar.
+
+## Eliminar tu cuenta
+
+**Delete account** en la ventana de la cuenta (la tecla arriba a la derecha del sintetizador) elimina al momento y
+para siempre tu cuenta, sus sesiones y códigos de acceso, y cada preset y clip que guardaste con la sesión iniciada en
+ella: sus enlaces dejan de funcionar para todos. Un preset o un clip que también es un sonido de un pack del sitio se
+queda, sin dueño, igual que un clip con el que se abre un preset que no guardaste en tu cuenta. Las copias en las
+copias de seguridad de la base de datos desaparecen cuando caducan esas copias.
+
+## Quién trata los datos por Chisper
+
+- **Netlify** aloja el sitio y ejecuta sus funciones de servidor: recibe las peticiones de tu navegador, como
+  cualquier alojamiento.
+- **Aiven** aloja la base de datos de presets, clips y cuentas.
+- **Cloudflare** guarda los archivos del sintetizador (wavetables, samples de ruido, portadas y previews de los
+  packs) y hace la comprobación contra bots (Turnstile).
+- **Mailtrap** envía los correos con los códigos de acceso.
+- **Google** te deja iniciar sesión si eliges Google y cuenta las visitas (Google Analytics), quizá en sus servidores
+  de Estados Unidos (bajo el Marco de Privacidad de Datos UE-EE. UU.); el sintetizador además carga su fuente de
+  Google Fonts.
+- **PostHog** cuenta las estadísticas de uso, en sus servidores de la UE.
+- **Sleekplan** (Múnich) lleva el tablón de sugerencias, en sus servidores de la UE.
+
+## Tus derechos
+
+Puedes preguntar qué guarda Chisper de ti, pedir que lo corrija o lo elimine, o pedir una copia: escribe a
+<Contact />. También puedes reclamar ante la autoridad de protección de datos de tu país. Cuando esta política cambia,
+cambia también su fecha de arriba.

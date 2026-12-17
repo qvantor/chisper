@@ -1,4 +1,5 @@
 import { purgeCache } from '@netlify/functions';
+import { causeOf, reportError } from './report';
 
 // answers kept by the CDN in its shared (durable) cache a day, a deploy clears them; the browser asks the CDN every
 // time. The free plan has 125k invocations a month: the lists of tables and noises (asked by every start of the synth)
@@ -47,6 +48,8 @@ export const purgeTags = async (tags: string[]) => {
     ]);
   } catch (error) {
     console.error('Cache purge failed', tags, error);
+    // awaited: the purge is the work a request hands to waitUntil
+    await reportError(error, { fn: 'cdn', fingerprint: `server:cdn:purge:${causeOf(error)}` });
   } finally {
     clearTimeout(timer);
   }

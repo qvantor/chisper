@@ -4,7 +4,7 @@ import SocialIcon from './SocialIcon.astro';
 import type { Messages } from '../i18n';
 import { LANGS, LINKS, LOCALES, type Lang } from '../i18n/locales';
 import { sectionNav } from '../manual/entries';
-import { PACKS_BASE, SECTIONS } from '../manual/pages';
+import { PACKS_BASE, PRIVACY_PATHS, SECTIONS } from '../manual/pages';
 
 interface Props {
   lang: Lang;
@@ -94,6 +94,14 @@ const SOCIAL = [
           <a class='with-icon' href={LINKS.github} rel='noopener'>
             <SocialIcon name='github' />
             {m.footer.source}
+          </a>
+        </li>
+        <li>
+          <a
+            href={PRIVACY_PATHS[lang]}
+            aria-current={Astro.url.pathname === PRIVACY_PATHS[lang] ? 'page' : undefined}
+          >
+            {m.footer.privacy}
           </a>
         </li>
       </ul>

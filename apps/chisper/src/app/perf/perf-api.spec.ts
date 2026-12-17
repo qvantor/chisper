@@ -18,6 +18,7 @@ jest.mock('../synth/track/export', () => ({ exportWav: jest.fn() }));
 const exportMock = exportWav as jest.MockedFunction<typeof exportWav>;
 
 jest.mock('../presets/services', () => ({
+  $presetTokensRemoved: new (jest.requireActual('rxjs').Subject)(),
   clearUrlPresetId: jest.fn(),
   editTokenIds: jest.fn(() => []),
   getEditToken: jest.fn(),

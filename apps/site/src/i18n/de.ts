@@ -326,6 +326,7 @@ export const de: Messages = {
     source: 'Quellcode auf GitHub',
     follow: 'Folgen',
     languages: 'Sprachen',
+    privacy: 'Datenschutzerklärung',
   },
   og: 'Kostenloser Wavetable-Synthesizer',
 };

@@ -1,6 +1,7 @@
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { client } from '../utils';
 import { BROWSER_REVALIDATE, LIST_CDN_CACHE } from '../utils/cdn-cache';
+import { reportError } from '../utils/report';
 import handler from '../functions/get-wavetables-list.mjs';
 import { caller } from './helpers';
 
@@ -8,6 +9,8 @@ jest.mock('../utils', () => ({
   ...jest.requireActual('../utils'),
   client: { send: jest.fn() },
 }));
+jest.mock('../utils/report', () => ({ ...jest.requireActual('../utils/report'), reportError: jest.fn() }));
+const reportErrorMock = reportError as jest.Mock;
 
 const send = client.send as jest.Mock;
 const call = caller(handler);
@@ -148,7 +151,7 @@ it.each([
   ]);
 });
 
-it('answers 500 without the error when the bucket fails, and logs it', async () => {
+it('answers 500 without the error when the bucket fails, logs it and tells Error Tracking', async () => {
   const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   const failure = new Error('No bucket');
   send.mockRejectedValue(failure);
@@ -160,5 +163,8 @@ it('answers 500 without the error when the bucket fails, and logs it', async () 
   expect(headers.get('Netlify-CDN-Cache-Control')).toBeNull();
   expect(tree).toEqual({ error: 'Internal error' });
   expect(error).toHaveBeenCalledWith(failure);
+  expect(reportErrorMock.mock.calls).toEqual([
+    [failure, { fn: 'wavetables-list', fingerprint: 'server:wavetables-list:Error' }],
+  ]);
   error.mockRestore();
 });

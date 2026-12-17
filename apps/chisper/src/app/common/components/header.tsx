@@ -46,6 +46,8 @@ export const ABOUT_PATH = '/wavetable-synth/';
 export const ABOUT_TITLE = 'About Chisper';
 // its manual, the English Getting started (the hub of the manual of apps/site), in a new tab too
 export const MANUAL_PATH = '/manual/getting-started/';
+// the Privacy Policy of the site, in English: what an account keeps (a new tab from the sign-in and the account)
+export const PRIVACY_PATH = '/privacy/';
 
 // a full-height header section, divided from the previous one by a line
 export const HeaderSection = styled.div`

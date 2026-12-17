@@ -10,6 +10,6 @@ export default async () => {
   try {
     return listResponse(await bucketTree(process.env.R2_NOISES_BUCKET));
   } catch (error) {
-    return serverError(error);
+    return serverError(error, 'noises-list');
   }
 };

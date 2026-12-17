@@ -34,7 +34,7 @@ export default async (req: Request, context: Context) => {
       }`;
     return empty();
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, 'usage');
   }
 };
 

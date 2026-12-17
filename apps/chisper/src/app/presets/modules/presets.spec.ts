@@ -27,6 +27,7 @@ import type { SoundSwitchModule } from '../../synth/common/modules/sound-switch'
 import { recordAnalytics } from '../../../test-utils/analytics';
 import { listItem as presetListItem } from '../../../test-utils/presets-fixtures';
 import {
+  $presetTokensRemoved,
   clearUrlPresetId,
   editTokenIds,
   getEditToken,
@@ -41,6 +42,7 @@ import {
 import { CurrentPreset, HeardSound, INIT_NAME, keepOrder, presets, RECENT_MAX } from './presets';
 
 jest.mock('../services', () => ({
+  $presetTokensRemoved: new (jest.requireActual('rxjs').Subject)(),
   clearUrlPresetId: jest.fn(),
   editTokenIds: jest.fn(() => []),
   getEditToken: jest.fn(),
@@ -1559,6 +1561,15 @@ describe('presets model', () => {
       setSaved({ id: 'm1', name: 'Updated' });
       expect(setEditToken).toHaveBeenCalledTimes(1);
       expect($mine.value).toEqual(['m2', 'm1']);
+    });
+
+    it('leaves out of Mine the presets whose tokens are gone (their account deleted)', () => {
+      jest.mocked(editTokenIds).mockReturnValueOnce(['m1', 'm2', 'm3']);
+      const {
+        model: [{ $mine }],
+      } = setup();
+      $presetTokensRemoved.next(['m2', 'x']);
+      expect($mine.value).toEqual(['m1', 'm3']);
     });
 
     it('stars a preset into Favorites (the last first) and out of it, kept by the browser', () => {

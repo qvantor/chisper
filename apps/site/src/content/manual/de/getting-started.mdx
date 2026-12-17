@@ -3,7 +3,7 @@ title: 'Chisper benutzen: Anleitung zum Online-Synthesizer für Anfänger'
 h1: 'Erste Schritte mit Chisper'
 description: 'Spiel den kostenlosen Online-Synthesizer mit Computertastatur, MIDI-Keyboard oder Touch, lade Presets, lerne die Oberfläche kennen, teile Sounds ohne Konto.'
 nav: 'Erste Schritte'
-updated: 2026-12-15
+updated: 2026-12-16
 preset: biting-brass-keys
 image: synth-map
 ---
@@ -11,7 +11,7 @@ image: synth-map
 Chisper ist ein Wavetable-Synthesizer, der direkt in deinem Browser läuft. Öffne [chisper.qvantor.org](/), klick
 irgendwohin und spiel auf den Buchstabentasten deiner Computertastatur: <kbd>Y</kbd> ist C3, <kbd>Q</kbd> ist C4.
 Ein beliebtes Preset ist schon geladen; dreh an einem beliebigen Regler, um es zu verändern, und speichere das
-Ergebnis als Preset mit einem Link, den jeder öffnen kann. Kein Download, kein Konto.
+Ergebnis als Preset mit einem Link, den jeder öffnen kann. Kein Download, und ein Konto brauchst du nicht.
 
 Diese Seite führt dich durch die ersten zehn Minuten: den Sound starten, ihn spielen, Presets finden, die Bereiche
 des Bildschirms kennenlernen, an den ersten Reglern drehen und einen eigenen Sound speichern.
@@ -277,8 +277,9 @@ der Presets.
    [Effekten](/de/anleitung/effekte-reverb-delay-chorus/) um (Distortion, Filter, Chorus, Delay, Kompressor, Reverb
    und EQ, in der Reihenfolge, in die du sie ziehst).
 4. **Presets**: der Name, ◀ ▶ und der Kreispfeil von *Init*; darunter **Save**, **Share**, **Midi** (dein
-   [MIDI-Keyboard](/de/anleitung/midi-keyboard/)) und das Zahnrad (die Latenz des Sounds, das Ende des Masters, diese
-   Anleitung).
+   [MIDI-Keyboard](/de/anleitung/midi-keyboard/)), das Zahnrad (die Latenz des Sounds, das Ende des Masters, diese
+   Anleitung) und das Personen-Icon ([dein Konto](#wie-melde-ich-mich-an-und-wozu-ist-das-konto-da), wenn du eins
+   willst).
 5. **Master**: die Lautstärke von allem, −40 bis +12 dB, mit einer Pegelanzeige daneben. Ein Limiter dahinter
    bewahrt die Spitzen vor dem Übersteuern; im Zahnrad tritt **Soft clip** an seine Stelle: Der Sound kommt 2,3 ms
    früher, und laute Spitzen gehen in die Sättigung (bei +12 dB stark).
@@ -384,11 +385,12 @@ Wer den Link öffnet, hört deinen Sound: jeden Regler, jede Modulation und jede
 kopiert den Link des Presets später noch einmal. Er spielt den Sound so, wie er gespeichert wurde: Speichere also
 erneut, bevor du eine Änderung teilst.
 
-Ein Konto gibt es nicht: Der Browser, in dem du gespeichert hast, behält einen Schlüssel zum Preset, und dieser
+Ein Konto brauchst du nicht: Der Browser, in dem du gespeichert hast, behält einen Schlüssel zum Preset, und dieser
 Browser kann es später überschreiben (**Save** bietet dann **Save** und **Save as new** an). Ein anderer Browser,
 ein anderes Gerät oder gelöschte Websitedaten können es nicht überschreiben, nur ein neues speichern. Auf der Karte
 seiner Presets hat dieser Browser außerdem **EDIT INFO**: Es ändert ihre Kategorie, ihre Tags und ihre Beschreibung,
-ohne den Sound neu zu speichern.
+ohne den Sound neu zu speichern. Speicherst du [angemeldet](#wie-melde-ich-mich-an-und-wozu-ist-das-konto-da),
+gehört das Preset auch zu deinem Konto: Löschst du das Konto, wird es mitgelöscht.
 
 Ist derselbe Sound schon gespeichert, sagt der Dialog das und gibt seinen Link: Dieses Preset behält seinen Namen,
 seinen Clip, seine Kategorie und seine Tags.
@@ -402,6 +404,27 @@ Ein Preset wird 90 Tage nachdem du es zuletzt gespeichert oder geöffnet hast ge
 mindestens zwei Leute es je eine Minute gespielt. Ab dann bleibt es.
 
 </Note>
+
+## Wie melde ich mich an, und wozu ist das Konto da?
+
+Das Konto ist freiwillig: Alles andere auf dieser Seite geht auch ohne. Das Personen-Icon neben dem Zahnrad in der
+Kopfzeile öffnet den Dialog **Sign in**; der Synth spielt währenddessen weiter.
+
+1. Gib deine E-Mail-Adresse ein und drück **Continue with email**. Chisper schickt dir eine E-Mail mit einem
+   Anmeldecode aus 6 Ziffern.
+2. Tipp den Code ein oder füg ihn ein: Die letzte Ziffer meldet dich an. Ein Code gilt 10 Minuten und 3 Versuche;
+   **Resend code** schickt nach einer Minute einen neuen, **Use another email** geht zurück.
+3. Oder drück **Continue with Google** und wähl dein Google-Konto in dem Fenster, das sich öffnet. Wo der Dialog
+   stattdessen einen Link zu chisper.qvantor.org zeigt, klappt das Anmelden mit Google dort.
+
+Angemeldet zeigt die Taste deinen Anfangsbuchstaben mit einem grünen Punkt. Sie öffnet das Kontofenster: wie du dich
+angemeldet hast, deine E-Mail-Adresse, **Sign out**, die **Privacy Policy** und **Delete account**. Der Browser bleibt
+30 Tage angemeldet, länger, solange du ihn weiter nutzt.
+
+**Delete account** fragt zuerst und löscht dann endgültig das Konto und jedes Preset und jeden Clip, die du darin
+angemeldet gespeichert hast: Ihre Links funktionieren für niemanden mehr. Dafür braucht es eine Anmeldung der letzten
+24 Stunden: Ist sie älter, zuerst **Sign in again**. Was Chisper speichert und wozu, steht in der
+[Datenschutzerklärung](/de/datenschutz/).
 
 ## Wie exportiere ich einen Clip als WAV?
 

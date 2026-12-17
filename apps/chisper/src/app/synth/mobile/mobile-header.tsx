@@ -5,6 +5,7 @@ import { MdKeyboard, MdTune } from 'react-icons/md';
 import { PanelButton, TapeSwitch, theme } from '@chisper/ui-kit';
 import { ABOUT_PATH, ABOUT_TITLE, HeaderSection } from '../../common/components';
 import { PresetSection } from '../../presets';
+import { AccountKey } from '../../account';
 import { MidiInput, SettingsButton } from '../settings';
 import { MasterHandle } from '../synth/components';
 import { CLIP_SCREEN, MOBILE_SCREENS, SYNTH_SCREENS, SynthScreen } from '../screens';
@@ -123,6 +124,7 @@ export const MobileHeader = ({ portrait, mode, onModeChange, screen, onScreenCha
         <>
           <MidiInput />
           <SettingsButton />
+          <AccountKey compact />
         </>
       }
     />

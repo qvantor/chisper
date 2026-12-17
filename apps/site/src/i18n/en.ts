@@ -345,6 +345,7 @@ export const en = {
     source: 'Source on GitHub',
     follow: 'Follow',
     languages: 'Languages',
+    privacy: 'Privacy Policy',
   },
   // the line of the Open Graph image (scripts/site/og.mjs)
   og: 'Free wavetable synth',

@@ -38,6 +38,7 @@ import { captureLoadError, featureUsed } from '../../common/services/analytics';
 import type { SoundSwitchModule } from '../../synth/common/modules/sound-switch';
 import type { TrackModule } from '../../synth/track/modules/track';
 import {
+  $presetTokensRemoved,
   clearUrlPresetId,
   editTokenIds,
   getEditToken,
@@ -920,6 +921,10 @@ export const presets = ({
           }),
         // a reload within the debounce, while a knob is dragged
         fromEvent(window, 'pagehide').subscribe(() => saveTabState()),
+        // presets of this browser gone (its account deleted): Mine without them
+        $presetTokensRemoved.subscribe((ids) =>
+          model.$mine.next(model.$mine.value.filter((id) => !ids.includes(id)))
+        ),
         // another tab changed a list of this browser (null: the storage cleared): this one shows it
         fromEvent<StorageEvent>(window, 'storage').subscribe(({ key }) => {
           if (key === null || key === FAVORITES_KEY) $favorites.next(readIds(FAVORITES_KEY));

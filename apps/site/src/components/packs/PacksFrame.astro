@@ -60,9 +60,11 @@ const { lang, m, title, description, paths, structured, crumbs, image, imageAlt 
     </main>
     <Footer lang={lang} m={m} paths={paths} />
     <script>
+      import { watchCovers } from '../../scripts/covers';
       import { initDock } from '../../scripts/dock';
       import { initPlayers } from '../../scripts/player';
 
+      watchCovers();
       const players = initPlayers();
       const dock = document.querySelector<HTMLElement>('[data-dock]');
       if (dock) initDock(dock, players);

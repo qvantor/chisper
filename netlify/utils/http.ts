@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { isIPv6, SocketAddress } from 'node:net';
 import type { Context } from '@netlify/functions';
 import { env } from './env';
+import { causeOf, reportError } from './report';
 
 export class HttpError extends Error {
   constructor(
@@ -21,9 +22,11 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
 export const empty = (status = 204) =>
   new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 
-export const errorResponse = (error: unknown) => {
+// the answer of an error of a function (`fn`): ours as it says, another one a 500, logged and in Error Tracking
+export const errorResponse = (error: unknown, fn: string) => {
   if (error instanceof HttpError) return json({ error: error.message }, error.status);
   console.error(error);
+  void reportError(error, { fn, fingerprint: `server:${fn}:${causeOf(error)}` });
   return json({ error: 'Internal error' }, 500);
 };
 

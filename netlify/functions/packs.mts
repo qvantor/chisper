@@ -199,7 +199,7 @@ export default async (req: Request) => {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
     return slug ? await getPack(slug) : await listPacks();
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, 'packs');
   }
 };
 

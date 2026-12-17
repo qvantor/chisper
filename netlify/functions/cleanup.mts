@@ -1,14 +1,17 @@
 import type { Config } from '@netlify/functions';
 import { presetTag, purgeTags } from '../utils/cdn-cache';
 import { db } from '../utils/db';
+import { scheduled } from '../utils/report';
 
 // removes presets that never passed quarantine 90 days after they were saved, edited or opened by their author
 // (GREATEST skips NULLs; never the featured ones nor those of the synth, factory), listeners who didn't play a preset during the 60 days of the scores, and reports of hidden
 // presets (they did their job, a preset shown again counts from 0) or older than 180 days: REPORT_HIDE_THRESHOLD
 // reports in half a year hide a preset, not those of years; and clips not saved, edited or opened by their link for
 // 180 days, but those a preset opens with or a row of a pack plays (they live as long as they are named). The CDN
-// would answer a deleted preset until its day is over: their tags are purged in one request
-export default async () => {
+// would answer a deleted preset until its day is over: their tags are purged in one request. Of the accounts: the
+// sessions expired, the codes expired a day ago (Better Auth deletes one as it is taken or tried too often) and the
+// attempts the limits no longer count (a day). A failure is in Error Tracking (`scheduled`)
+export default scheduled('cleanup', async () => {
   const sql = db();
   const deleted = await sql<{ id: string }[]>`
     DELETE FROM presets
@@ -26,7 +29,10 @@ export default async () => {
     WHERE GREATEST(created_at, updated_at, opened_at) < now() - interval '180 days'
       AND NOT EXISTS (SELECT 1 FROM presets WHERE clip_id = clips.id)
       AND NOT EXISTS (SELECT 1 FROM pack_items WHERE clip_id = clips.id)`;
-};
+  await sql`DELETE FROM sessions WHERE expires_at < now()`;
+  await sql`DELETE FROM verifications WHERE expires_at < now() - interval '1 day'`;
+  await sql`DELETE FROM auth_attempts WHERE created_at < now() - interval '1 day'`;
+});
 
 export const config: Config = {
   schedule: '@daily',

@@ -95,6 +95,10 @@ export const clipNameSchema = z.string().transform(normalizeName).pipe(z.string(
 
 export const CLIP_NAME_REFUSED = 'Please choose another name';
 
+// the error of a clip the server has no more (its link, its edit, a preset saved with it): the client saves its own
+// anew
+export const CLIP_NOT_FOUND = 'Clip not found';
+
 // a name a clip can be saved under (none: yes): not one the profanity filter refuses
 export const clipNameAllowed = (name?: string) => !name || !isProfane(normalizeName(name));
 

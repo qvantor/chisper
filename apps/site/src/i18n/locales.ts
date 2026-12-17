@@ -31,6 +31,9 @@ export const SYNTH_URL = absolute('/');
 
 export const presetUrl = (presetId: string) => `/?preset=${presetId}`;
 
+// the address for questions on the data Chisper keeps (the Privacy Policy, Contact.astro)
+export const PRIVACY_EMAIL = 'privacy@qvantor.org';
+
 export const LINKS = {
   github: 'https://github.com/qvantor/chisper',
   instagram: 'https://www.instagram.com/chispersound/',

@@ -28,7 +28,17 @@ const graphOf = (document) => {
 
 // the names of the synth a page keeps in English in every language (knobs, sections, keys)
 const GLOSSARY = {
-  'getting-started': ['Wave', 'Detune', 'Cutoff', 'Osc 1', 'Save', 'Share', 'Keys'],
+  'getting-started': [
+    'Wave',
+    'Detune',
+    'Cutoff',
+    'Osc 1',
+    'Save',
+    'Share',
+    'Keys',
+    'Sign in',
+    'Delete account',
+  ],
   'wavetable-synthesis': ['Wave', 'Detune', 'Blend', 'Unison', 'ENV 2', 'LFO 1', 'Osc 1', 'Basic Shapes'],
   modulation: ['ENV 2', 'LFO 1', 'VELO', 'Cutoff', 'Uni', 'Bi', 'Pump', 'Retrig', 'Free', 'BPM', 'Amp'],
   wavetables: ['Wave', 'W Count', 'Size', 'Grid X', 'Audio file', 'CHOOSE A FILE', 'ANOTHER FILE'],

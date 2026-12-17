@@ -1,6 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import type { z } from 'zod';
 import {
+  CLIP_NOT_FOUND,
   clipIdSchema,
   normalizeClip,
   normalizedClipHash,
@@ -13,6 +14,8 @@ import { db } from '../utils/db';
 import { matchesEditToken, newEditToken } from '../utils/edit-token';
 import { errorResponse, getIpHash, HttpError, json, readJson } from '../utils/http';
 import { clipOfRow, countLastHour, isUniqueViolation } from '../utils/queries';
+import { causeOf, reportError } from '../utils/report';
+import { sessionUserId } from '../utils/session';
 import { verifyTurnstile } from '../utils/turnstile';
 
 // clips of the track: opened only by their links (`?clip=<id>`), no list, no search, no scores
@@ -50,12 +53,17 @@ const parseId = (id: string) => {
 };
 
 const saveClip = async (req: Request, context: Context) => {
+  // the account of a session saves it as its own (a deletion of the account deletes it)
+  const ownerId = await sessionUserId(req);
   const { turnstileToken, name, data, hash } = await parseClipBody(req, saveClipRequestSchema);
 
   const sql = db();
   const ipHash = getIpHash(context);
   const [existing, count] = await Promise.all([findByHash(hash), countLastHour('clips', ipHash)]);
-  // the same notes are returned without spending the captcha, without a token: they may be someone else's
+  // the same notes are returned without spending the captcha, without a token: they may be someone else's, and stay
+  // theirs. A clip is saved once, by its notes, and a save never takes it from its account (anyone reads a clip and
+  // may save its notes again): a deletion of the account takes it, but where a pack or a preset of someone else opens
+  // with it (utils/auth.ts)
   if (existing) return json({ id: existing.id, existed: true } as SaveClipResponse);
   if (count >= SAVES_PER_HOUR) throw new HttpError(429, 'Too many clips saved, try again later');
 
@@ -65,8 +73,8 @@ const saveClip = async (req: Request, context: Context) => {
   // the author gets the token once, only its hash is stored
   const { token: editToken, hash: editTokenHash } = newEditToken();
   const [inserted] = await sql<{ id: string }[]>`
-    INSERT INTO clips (hash, name, data, ip_hash, edit_token_hash)
-    VALUES (${hash}, ${name}, ${sql.json(data)}, ${ipHash}, ${editTokenHash})
+    INSERT INTO clips (hash, name, data, ip_hash, edit_token_hash, owner_id)
+    VALUES (${hash}, ${name}, ${sql.json(data)}, ${ipHash}, ${editTokenHash}, ${ownerId})
     ON CONFLICT (hash) DO NOTHING
     RETURNING id`;
   if (inserted) return json({ id: inserted.id, existed: false, editToken } as SaveClipResponse, 201);
@@ -89,7 +97,7 @@ const updateClip = async (id: string, req: Request, context: Context) => {
     SELECT edit_token_hash AS "editTokenHash",
       COALESCE(updated_at > now() - make_interval(secs => ${UPDATE_INTERVAL_SECONDS}), false) AS throttled
     FROM clips WHERE id = ${clipId}`;
-  if (!clip) throw new HttpError(404, 'Clip not found');
+  if (!clip) throw new HttpError(404, CLIP_NOT_FOUND);
   if (!matchesEditToken(clip.editTokenHash, editToken))
     throw new HttpError(403, 'You can only edit clips saved from this browser');
   if (clip.throttled) throw new HttpError(429, 'Too many updates, try again in a few seconds');
@@ -105,7 +113,7 @@ const updateClip = async (id: string, req: Request, context: Context) => {
     // the same notes of this clip are its own row, they never conflict
     if (!isUniqueViolation(error, 'clips_hash_key')) throw error;
     const existing = await findByHash(hash);
-    return json({ error: 'These notes are already saved as another clip', ...existing }, 409);
+    return json({ error: 'These notes are already saved as another clip', id: existing?.id }, 409);
   }
   context.waitUntil(purgeTags([clipTag(clipId), ...packIds.map(packTag)]));
   return json({ id: clipId } as UpdateClipResponse);
@@ -119,6 +127,7 @@ const markOpened = async (clipId: string) => {
       WHERE id = ${clipId} AND (opened_at IS NULL OR opened_at < now() - interval '1 day')`;
   } catch (error) {
     console.error(error);
+    void reportError(error, { fn: 'clips', fingerprint: `server:clips:opened:${causeOf(error)}` });
   }
 };
 
@@ -130,7 +139,7 @@ const getClip = async (id: string) => {
       SELECT id, name, data, created_at AS "createdAt" FROM clips WHERE id = ${clipId}`,
     markOpened(clipId),
   ]);
-  if (!row) throw new HttpError(404, 'Clip not found');
+  if (!row) throw new HttpError(404, CLIP_NOT_FOUND);
 
   const { name, data, createdAt } = row;
   // not cached: the author can overwrite the clip
@@ -155,7 +164,7 @@ export default async (req: Request, context: Context) => {
     }
     throw new HttpError(405, 'Method not allowed');
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, 'clips');
   }
 };
 

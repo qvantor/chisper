@@ -1,0 +1,97 @@
+---
+title: 'Datenschutzerklärung von Chisper, dem kostenlosen Online-Synth'
+h1: 'Datenschutzerklärung'
+description: 'Was Chisper über dich speichert und warum: das Konto per E-Mail-Code oder Google, deine Presets, die Nutzungsstatistik und wie du sie löschen lässt.'
+updated: 2026-12-17
+---
+
+Chisper ist ein kostenloser Synthesizer in deinem Browser, gemacht von Qvantor. Du kannst ihn spielen, Presets
+speichern und teilen, ohne Konto. Diese Seite sagt, was Chisper speichert, wenn du ihn nutzt, wozu, wer es für Chisper
+verarbeitet, wie lange es bleibt und wie du es löschen lässt.
+
+## Ohne Konto
+
+- **In deinem Browser.** Deine Einstellungen, die Zuweisungen von MIDI Learn, deine Favoriten, die Presets, die du
+  zuletzt geöffnet hast, der Clip der Piano Roll und die Schlüssel, mit denen du deine gespeicherten Presets
+  bearbeitest, bleiben im Speicher des Browsers, auf deinem Gerät. Ein Bearbeitungsschlüssel geht nur mit einer
+  Änderung seines Presets an Chisper.
+- **Presets und Clips, die du speicherst.** Ein Preset oder ein Clip, den du speicherst, ist öffentlich: Jeder mit
+  seinem Link kann ihn öffnen, und ein Preset erscheint in der Liste der Presets. Chisper speichert dazu einen
+  gesalzenen Hash deiner IP-Adresse (um zu begrenzen, wie oft man speichern kann) und einen Hash seines
+  Bearbeitungsschlüssels. Ein Preset, das keine paar Zuhörer gefunden hat, die bei ihm bleiben, wird 90 Tage
+  gelöscht, nachdem sein Autor es zuletzt gespeichert, geändert oder geöffnet hat; ein Clip 180 Tage, nachdem er
+  zuletzt gespeichert, geändert oder geöffnet wurde, außer ein Preset öffnet sich mit ihm.
+- **Hörvorgänge und Meldungen.** Um die Presets nach den Zuhörern zu ordnen, die bei ihnen bleiben, zählt Chisper die
+  Hörvorgänge über einen gesalzenen Hash der IP-Adresse, 60 Tage lang gespeichert. Eine Meldung eines Presets bleibt
+  mit so einem Hash bis zu 180 Tage.
+- **Nutzungsstatistik.** Chisper zählt mit PostHog, auf dessen Servern in der EU, wie seine Funktionen genutzt werden
+  und welche Fehler auftreten, in deinem Browser und auf seinem eigenen Server: kein Cookie, nichts im Browser
+  gespeichert, keine IP-Adresse (PostHog verwirft sie), kein Profil einer Person. Ein Besuch ist ein Laden der Seite.
+  Nichts, was du schreibst, wird gesendet (Namen von Presets, Suchen); von der Adresse der Seite nur ihr Pfad und das
+  Preset, der Clip oder das Pack, das sie öffnet, von der Seite, von der du kommst, nur ihre Domain. Ein Bericht über
+  einen Fehler des Servers nennt keinen Besucher.
+- **Besucherstatistik.** Chisper zählt seine Besuche außerdem mit Google Analytics: die geöffneten Seiten (ihre
+  Adressen, mit dem Preset, dem Clip oder dem Pack, das sie öffnen), die Seite, von der du kommst, wie lange du
+  bleibst, und deinen Browser, dein Gerät, deinen Bildschirm, deine Sprache und dein Land. Google bekommt deine
+  IP-Adresse, um dein Land und deine Stadt zu bestimmen, und speichert sie nicht. Sein Skript setzt zwei Cookies dieser
+  Seite, `_ga` und `_ga_3DJ38LXW8M`, die deinen Browser bei einem späteren Besuch wiedererkennen; jedes bleibt bis zu
+  zwei Jahre nach deinem letzten Besuch. Chisper nutzt diese Zahlen nur, um zu wissen, wie viele Leute ihn besuchen
+  und woher, für keine Werbung. Google speichert die Daten eines Besuchers höchstens 14 Monate. Um nicht mitgezählt zu
+  werden, blockiere die Cookies dieser Seite in deinem Browser oder installiere das
+  [Deaktivierungs-Add-on](https://tools.google.com/dlpage/gaoptout) von Google.
+- **Feedback.** Die Feedback-Taste auf jeder Seite öffnet das Feedback-Board von Sleekplan, wo du Ideen für Chisper
+  lesen, eigene einreichen und für sie abstimmen kannst. Sein Skript setzt ein Cookie dieser Seite, `_sleek_session`,
+  für 90 Tage und speichert im Speicher des Browsers, welche seiner Ankündigungen du gesehen hast. Sleekplan bekommt
+  deine IP-Adresse (für einen ungefähren Standort), deinen Browser und dein Gerät und deine Klicks im Board. Was du dort
+  sendest (Ideen, Kommentare, Stimmen und deinen Namen und deine E-Mail-Adresse, wenn du sie angibst), speichert
+  Sleekplan, bis es gelöscht wird; Ideen und Kommentare sieht im Board jeder.
+- **Bot-Prüfung.** Ein Preset oder einen Clip speichern, ein Preset melden und einen Anmeldecode senden und prüfen
+  geht durch Cloudflare Turnstile, das prüft, dass ein Mensch und kein Bot sie gesendet hat.
+
+## Dein Konto
+
+Das Konto ist freiwillig. Du meldest dich mit einem Code an, der an deine E-Mail-Adresse geht, oder mit Google.
+
+- **Was es enthält:** deine E-Mail-Adresse, deinen Namen, wenn du dich mit Google angemeldet hast (nicht sein Bild),
+  wann das Konto angelegt wurde und wie du dich angemeldet hast, und die Presets und Clips, die du angemeldet
+  speicherst. Presets, die du vor der Anmeldung gespeichert hast, gehören nicht zum Konto.
+- **Anmeldecodes.** Ein Code hat 6 Ziffern und gilt 10 Minuten, höchstens 3 Versuche. Chisper speichert einen Hash mit
+  Schlüssel von ihm, nie den Code, und löscht ihn, sobald er benutzt ist, oder einen Tag, nachdem er abgelaufen ist. Die
+  E-Mail mit dem Code versendet Mailtrap.
+- **Grenzen.** Gegen Missbrauch speichert Chisper einen Tag lang einen Hash mit Schlüssel jeder Adresse, an die ein
+  Code geht, und einen gesalzenen Hash der IP-Adresse jedes Anmeldeversuchs.
+- **Google.** Wenn du mit Google weitermachst, teilt Google Chisper deine E-Mail-Adresse mit, ob Google sie geprüft
+  hat, deinen Namen und dein Bild. Chisper fragt nach nichts weiter, speichert die Adresse und den Namen und kein Token
+  für den Zugriff auf dein Google-Konto.
+- **Die Sitzung.** Die Anmeldung setzt ein Cookie, nur für diese Seite und für ihre Skripte unerreichbar, das dich 30
+  Tage angemeldet hält, höchstens einmal am Tag verlängert, während du Chisper nutzt. Chisper speichert einen Hash
+  seines Tokens, nicht die IP-Adresse und nicht den Browser der Sitzung. Abmelden beendet die Sitzung und löscht sie.
+  Der Synth vermerkt außerdem im Speicher des Browsers, dass du angemeldet bist.
+- **Keine Passwörter.** Chisper hat keine zu speichern.
+
+## Dein Konto löschen
+
+**Delete account** im Kontofenster (die Taste oben rechts im Synth) löscht sofort und endgültig dein Konto, seine
+Sitzungen und Anmeldecodes und jedes Preset und jeden Clip, die du darin angemeldet gespeichert hast: Ihre Links
+funktionieren für niemanden mehr. Ein Preset oder ein Clip, der auch ein Sound eines Packs der Seite ist, bleibt, ohne
+Besitzer, ebenso ein Clip, mit dem sich ein Preset öffnet, das nicht in deinem Konto gespeichert ist. Kopien in den
+Sicherungen der Datenbank verschwinden, wenn diese Sicherungen ablaufen.
+
+## Wer die Daten für Chisper verarbeitet
+
+- **Netlify** hostet die Seite und führt ihre Serverfunktionen aus: Es empfängt die Anfragen deines Browsers, wie
+  jeder Hoster.
+- **Aiven** hostet die Datenbank der Presets, Clips und Konten.
+- **Cloudflare** speichert die Dateien des Synths (Wavetables, Rausch-Samples, Cover und Vorschauen der Packs) und
+  macht die Bot-Prüfung (Turnstile).
+- **Mailtrap** versendet die E-Mails mit den Anmeldecodes.
+- **Google** meldet dich an, wenn du Google wählst, und zählt die Besuche (Google Analytics), womöglich auf seinen
+  Servern in den USA (unter dem EU-US-Datenschutzrahmen); der Synth lädt außerdem seine Schrift von Google Fonts.
+- **PostHog** zählt die Nutzungsstatistik, auf seinen Servern in der EU.
+- **Sleekplan** (München) betreibt das Feedback-Board, auf seinen Servern in der EU.
+
+## Deine Rechte
+
+Du kannst fragen, was Chisper über dich speichert, es berichtigen oder löschen lassen oder eine Kopie verlangen:
+Schreib an <Contact />. Du kannst dich auch bei der Datenschutzbehörde deines Landes beschweren. Wenn sich diese
+Erklärung ändert, ändert sich auch ihr Datum oben.

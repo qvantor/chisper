@@ -1,3 +1,4 @@
+import { Subject } from 'rxjs';
 import { readStored, writeStored } from '../../common/services';
 
 type Tokens = Record<string, string>;
@@ -11,6 +12,16 @@ export const editTokenStore = (key: string) => {
   return {
     get: (id: string): string | undefined => readTokens()[id],
     set: (id: string, token: string) => writeStored('localStorage', key, { ...readTokens(), [id]: token }),
+    // those of what is gone (an account deleted with its presets)
+    remove: (ids: readonly string[]) => {
+      const tokens = readTokens();
+      if (!ids.some((id) => id in tokens)) return;
+      writeStored(
+        'localStorage',
+        key,
+        Object.fromEntries(Object.entries(tokens).filter(([id]) => !ids.includes(id)))
+      );
+    },
     // the ids of all of them, the newest last
     ids: (): string[] => Object.keys(readTokens()),
   };
@@ -21,6 +32,14 @@ const presetTokens = editTokenStore('presetEditTokens');
 export const getEditToken = presetTokens.get;
 
 export const setEditToken = presetTokens.set;
+
+// the presets whose tokens were forgotten (Mine of the presets model leaves them)
+export const $presetTokensRemoved = new Subject<readonly string[]>();
+
+export const removeEditTokens = (ids: readonly string[]) => {
+  presetTokens.remove(ids);
+  $presetTokensRemoved.next(ids);
+};
 
 // the presets saved from this browser (Mine), the newest first
 export const editTokenIds = () => presetTokens.ids().reverse();

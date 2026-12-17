@@ -329,6 +329,7 @@ export const es: Messages = {
     source: 'Código en GitHub',
     follow: 'Síguenos',
     languages: 'Idiomas',
+    privacy: 'Política de privacidad',
   },
   og: 'Sintetizador wavetable gratis',
 };
