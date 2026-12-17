@@ -9,6 +9,6 @@ export default async () => {
   try {
     return listResponse(await bucketTree(process.env.R2_BUCKET));
   } catch (error) {
-    return serverError(error);
+    return serverError(error, 'wavetables-list');
   }
 };

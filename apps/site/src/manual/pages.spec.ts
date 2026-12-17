@@ -3,6 +3,7 @@ import {
   HUBS,
   MANUAL_PAGES,
   PAGE_GROUPS,
+  PRIVACY_PATHS,
   SECTIONS,
   SECTION_BASE,
   SECTION_PAGES,
@@ -61,8 +62,14 @@ describe('the pages of the manual and of Learn', () => {
     expect(neighbours('wavetable-synthesis')).toEqual({ prev: undefined, next: undefined });
   });
 
-  it('are grouped with their translations, as the landing is', () => {
-    expect(PAGE_GROUPS).toHaveLength(1 + MANUAL_PAGES.length + SECTION_PAGES.learn.length);
+  it('are grouped with their translations, as the landing and the Privacy Policy are', () => {
+    expect(PAGE_GROUPS).toHaveLength(1 + MANUAL_PAGES.length + SECTION_PAGES.learn.length + 1);
+    expect(PAGE_GROUPS[PAGE_GROUPS.length - 1]).toBe(PRIVACY_PATHS);
+    expect(alternatesOf('https://chisper.qvantor.org/de/datenschutz/')).toEqual({
+      en: 'https://chisper.qvantor.org/privacy/',
+      es: 'https://chisper.qvantor.org/es/privacidad/',
+      de: 'https://chisper.qvantor.org/de/datenschutz/',
+    });
     expect(PAGE_GROUPS[0]).toEqual({
       en: '/wavetable-synth/',
       es: '/es/sintetizador-wavetable/',

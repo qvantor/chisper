@@ -1,4 +1,4 @@
-const { readFileSync } = require('fs');
+const { existsSync, readFileSync } = require('fs');
 const { join } = require('path');
 const { NxAppWebpackPlugin } = require('@nx/webpack/app-plugin');
 const { NxReactWebpackPlugin } = require('@nx/react/webpack-plugin');
@@ -69,6 +69,15 @@ const build = {
   },
 };
 
+// the dev server over HTTPS with the certificates of `npm run certs` (those of `netlify dev`, `[dev.https]` of
+// netlify.toml): the sign-in with Google comes back to https://localhost:4200 (BETTER_AUTH_URL of a dev server), and
+// the `__Host-` cookies of a session want a secure origin. Without them, HTTP
+const CERTS = join(__dirname, '../../.certs');
+const certs = ['cert.pem', 'key.pem'].map((file) => join(CERTS, file));
+const https = certs.every((file) => existsSync(file))
+  ? { server: { type: 'https', options: { cert: readFileSync(certs[0]), key: readFileSync(certs[1]) } } }
+  : {};
+
 const serve = {
   default: {
     port: 4200,
@@ -82,7 +91,10 @@ const serve = {
     },
   },
   // the functions of `netlify dev` (`npm start`)
-  development: { proxy: JSON.parse(readFileSync(join(__dirname, '../../proxy.conf.json'), 'utf8')) },
+  development: {
+    ...https,
+    proxy: JSON.parse(readFileSync(join(__dirname, '../../proxy.conf.json'), 'utf8')),
+  },
   production: { hot: false },
 };
 

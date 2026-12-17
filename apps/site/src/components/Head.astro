@@ -56,3 +56,9 @@ const json = JSON.stringify(structured).replace(/</g, '\\u003c');
 <meta name='twitter:image:alt' content={ogImageAlt} />
 
 <script type='application/ld+json' set:html={json} />
+<!-- Google Analytics and the feedback button of Sleekplan: a file of the site, never a script in the markup (the CSP) -->
+<script>
+  import { initTags } from '../scripts/tags';
+
+  initTags();
+</script>

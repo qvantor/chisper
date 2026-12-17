@@ -4,8 +4,9 @@ import toast from 'react-hot-toast';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { Clip, CLIP_NAME_REFUSED, clipHash, clipNameAllowed } from '@chisper/preset-schema';
 import { shareClip, TURNSTILE_SITE_KEY, useCaptchaTimeout } from '../../../presets/services';
+import { ApiRequestError } from '../../../presets/services/api';
 import { useTrack } from '../modules/track';
-import { getClipEditToken, setClipEditToken } from '../services/clip-edit-tokens';
+import { forgetClips, getClipEditToken, setClipEditToken } from '../services/clip-edit-tokens';
 import { saveClip, updateClip } from '../services/clips-api';
 
 // save: the clip saved from this browser overwritten, another one saved anew; new: a new link whatever it is
@@ -38,8 +39,8 @@ const Captcha = styled.div`
 `;
 
 // the clip of the track saved quietly: a new clip with a Turnstile token of its own (`captcha`, its widget made for it
-// and removed once it gave one, where the caller puts it), one of this browser overwritten by its edit token. A save
-// gives the clip saved (null: it failed, a toast told why)
+// and removed once it gave one, where the caller puts it), one of this browser overwritten by its edit token (one the
+// server has no more saved as a new one). A save gives the clip saved (null: it failed, a toast told why)
 export const usePersistClip = () => {
   const [{ $clip, $id, $savedHash }, { setSaved }] = useTrack();
   const [busy, setBusy] = React.useState(false);
@@ -56,9 +57,15 @@ export const usePersistClip = () => {
           if (clipHash(clip) === $savedHash.value) return { id, clip, existed: false };
           const editToken = getClipEditToken(id);
           if (editToken) {
-            await updateClip(id, clip, editToken);
-            setSaved(id, clip);
-            return { id, clip, existed: false };
+            try {
+              await updateClip(id, clip, editToken);
+              setSaved(id, clip);
+              return { id, clip, existed: false };
+            } catch (e) {
+              // the server has it no more (its account deleted it): saved anew
+              if (!(e instanceof ApiRequestError && e.status === 404)) throw e;
+              forgetClips([id]);
+            }
           }
         }
         if (!turnstileToken) {

@@ -2,7 +2,7 @@
 // version, the links between them, the structured data, the sitemap, robots.txt of the synth and every file a
 // page refers to.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
@@ -14,6 +14,7 @@ import {
   MANUAL_PAGES,
   PACKS,
   PAGES,
+  PRIVACY,
   ROOT,
   SITE,
   attr,
@@ -430,6 +431,7 @@ describe('the build', () => {
       ...Object.values(LEARN),
       PACKS,
       ...packs.map((slug) => Object.fromEntries(LANGS.map((lang) => [lang, `${PACKS[lang]}${slug}`]))),
+      PRIVACY,
     ];
     assert.deepEqual(
       urls.map((url) => url.getElementsByTagName('loc')[0].textContent).sort(),
@@ -443,6 +445,86 @@ describe('the build', () => {
       ]);
       const group = groups.find((paths) => LANGS.some((lang) => `${SITE}${paths[lang]}` === loc));
       assert.deepEqual(links, group ? LANGS.map((lang) => [lang, `${SITE}${group[lang]}`]) : [], loc);
+    }
+  });
+});
+
+// every page the build wrote
+const htmlFiles = () =>
+  readdirSync(DIST, { recursive: true })
+    .filter((file) => file.endsWith('.html'))
+    .map((file) => join(DIST, file));
+
+describe('the Content-Security-Policy of the site (netlify.toml)', () => {
+  const toml = readFileSync(join(ROOT, 'netlify.toml'), 'utf8');
+  // (its lines joined: a backslash at the end of a line of TOML takes the line break and the spaces after it)
+  const policy = toml
+    .match(/Content-Security-Policy = """\\([\s\S]*?)"""/)?.[1]
+    .replace(/\\\n\s*/g, '')
+    .trim();
+
+  it('runs no script but files: of the site, of Turnstile, of Google Analytics and of Sleekplan', () => {
+    const scripts = policy?.match(/script-src ([^;]*)/)?.[1].trim();
+    assert.equal(
+      scripts,
+      "'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://www.googletagmanager.com " +
+        'https://client.sleekplan.com https://api-client.sleekplan.com https://dataplane.sleekplan.com'
+    );
+    assert.match(policy, /frame-ancestors 'none'/);
+    assert.match(policy, /object-src 'none'/);
+  });
+
+  // the tags of others (Google Analytics, Sleekplan): a file of the synth and one of the site add their scripts
+  it('lets the tags of the synth and of the site in, the same on both', () => {
+    const scripts = policy
+      ?.match(/script-src ([^;]*)/)?.[1]
+      .trim()
+      .split(/\s+/);
+    const tagsOf = (file) => {
+      const source = readFileSync(join(ROOT, file), 'utf8');
+      return {
+        ga: source.match(/GA_ID = '([^']+)'/)?.[1],
+        sleek: source.match(/SLEEK_PRODUCT_ID = (\d+)/)?.[1],
+        scripts: [...source.matchAll(/addScript\(`?'?(https:\/\/[^`'?]+)/g)].map(([, url]) => url),
+      };
+    };
+    const synth = tagsOf('apps/chisper/src/app/common/services/tags.ts');
+    const site = tagsOf('apps/site/src/scripts/tags.ts');
+    assert.deepEqual(site, synth);
+    assert.match(synth.ga, /^G-[A-Z0-9]+$/);
+    assert.match(synth.sleek, /^\d+$/);
+    assert.equal(synth.scripts.length, 2);
+    for (const url of synth.scripts) assert.ok(scripts.includes(new URL(url).origin), url);
+  });
+
+  // the elements of a page as a browser parses it, those of its templates too (the rows of a pack keep theirs)
+  const elementsOf = (root) =>
+    [...root.querySelectorAll('*')].flatMap((element) =>
+      element.localName === 'template' ? [element, ...elementsOf(element.content)] : [element]
+    );
+
+  it('is kept by every page: no script in the markup, no handler of an attribute', () => {
+    const files = htmlFiles();
+    assert.ok(files.length > 50, `${files.length} pages`);
+    for (const file of files) {
+      const { window } = new JSDOM(readFileSync(file, 'utf8'));
+      const elements = elementsOf(window.document);
+      const inline = elements
+        .filter(
+          (element) =>
+            element.localName === 'script' &&
+            !element.hasAttribute('src') &&
+            element.getAttribute('type')?.toLowerCase() !== 'application/ld+json'
+        )
+        .map((element) => element.outerHTML.slice(0, 120));
+      assert.deepEqual(inline, [], file);
+      const handlers = elements.flatMap((element) =>
+        [...element.attributes]
+          .filter(({ name }) => name.startsWith('on'))
+          .map(({ name }) => `<${element.localName} ${name}>`)
+      );
+      assert.deepEqual(handlers, [], file);
+      window.close();
     }
   });
 });

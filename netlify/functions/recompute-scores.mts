@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions';
 import { db } from '../utils/db';
 import { envNumber } from '../utils/env';
+import { scheduled } from '../utils/report';
 
 // the score is the share of listeners who stayed: a listener is an IP (an IPv6 /64, see ipKey) that played the preset
 // for USAGE_LISTEN_SECONDS, a stay is playing it for USAGE_STAY_SECONDS, both without switching to another one (see
@@ -27,7 +28,8 @@ import { envNumber } from '../utils/env';
 // yet (no listens at all): none, a pack ranks with the share of its kind as presets.mts ranks a new preset
 const HALF_LIFE_DAYS = 30;
 
-export default async () => {
+// a failure is in Error Tracking (`scheduled`)
+export default scheduled('recompute-scores', async () => {
   const minUniqueUsers = envNumber('MIN_UNIQUE_USERS', 2);
   const popularMinUsers = envNumber('POPULAR_MIN_USERS', 10);
   const prior = envNumber('SCORE_PRIOR_LISTENERS', 30);
@@ -109,7 +111,7 @@ export default async () => {
       FROM posteriors s
       WHERE s.id = pk.id`;
   });
-};
+});
 
 // the weights change once a day, the interval only delays new listens (and leaving quarantine);
 // changing it requires a deploy

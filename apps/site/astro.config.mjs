@@ -32,8 +32,13 @@ export default defineConfig({
       fallbacks: ['sans-serif'],
     },
   ],
-  // the dev server as the site on Netlify (/files/*), the pages of the packs with the previews of the last dry run
-  vite: { plugins: [devFiles()] },
+  // the dev server as the site on Netlify (/files/*), the pages of the packs with the previews of the last dry run.
+  // A script is never inlined into the page (Astro does a small one, scripts/tags.ts: the CSP refuses it), other
+  // assets as Vite has them
+  vite: {
+    plugins: [devFiles()],
+    build: { assetsInlineLimit: (file) => (file.endsWith('.js') ? false : undefined) },
+  },
   integrations: [
     // the texts of the manual (src/content/manual) with its components
     mdx(),

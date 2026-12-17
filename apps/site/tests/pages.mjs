@@ -56,6 +56,9 @@ export const LEARN_PAGES = Object.keys(LEARN);
 // built: tests/packs.test.mjs reads them from the list as built)
 export const PACKS = { en: '/packs/', es: '/es/packs/', de: '/de/packs/' };
 
+// the Privacy Policy in each language (the synth links the English one: its sign-in dialog, its account window)
+export const PRIVACY = { en: '/privacy/', es: '/es/privacidad/', de: '/de/datenschutz/' };
+
 // the sections: their pages, and the hub each opens at its folder
 export const SECTIONS = { manual: MANUAL, learn: LEARN };
 export const HUBS = { manual: 'getting-started', learn: 'wavetable-synthesis' };

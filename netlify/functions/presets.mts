@@ -2,6 +2,7 @@ import type { Config, Context } from '@netlify/functions';
 import type postgres from 'postgres';
 import { z } from 'zod';
 import {
+  CLIP_NOT_FOUND,
   DATA_FEATURES,
   countPresets,
   EMPTY_PRESET_INFO,
@@ -52,6 +53,7 @@ import { matchesEditToken, newEditToken } from '../utils/edit-token';
 import { envNumber } from '../utils/env';
 import { empty, errorResponse, getIpHash, HttpError, json, readJson, sha256 } from '../utils/http';
 import { clipOfRow, countLastHour, isForeignKeyViolation, isUniqueViolation } from '../utils/queries';
+import { sessionUserId } from '../utils/session';
 import { verifyTurnstile } from '../utils/turnstile';
 
 const MAX_BODY_BYTES = 20 * 1024;
@@ -63,7 +65,7 @@ const UPDATE_INTERVAL_SECONDS = 5;
 
 const nameTakenError = (name: string) => new HttpError(409, `Name “${name}” is already taken`);
 // the clip a preset is saved with is gone (deleted by the cleanup) or never was
-const clipNotFoundError = () => new HttpError(400, 'Clip not found');
+const clipNotFoundError = () => new HttpError(400, CLIP_NOT_FOUND);
 
 // names are unique case-insensitively, hidden presets keep their names too
 const isNameTaken = async (name: string) =>
@@ -151,6 +153,8 @@ const parseId = (id: string) => {
 };
 
 const savePreset = async (req: Request, context: Context) => {
+  // the account of a session saves it as its own (a deletion of the account deletes it)
+  const ownerId = await sessionUserId(req);
   const {
     name,
     turnstileToken,
@@ -180,10 +184,10 @@ const savePreset = async (req: Request, context: Context) => {
   try {
     const [inserted] = await sql<{ id: string; name: string; clipId: string | null }[]>`
       INSERT INTO presets (hash, name, data, ip_hash, edit_token_hash, clip_id,
-        category, subcategory, description, tags, features)
+        category, subcategory, description, tags, features, owner_id)
       VALUES (${hash}, ${name}, ${sql.json(data)}, ${ipHash}, ${editTokenHash}, ${clipId},
         ${info.category}, ${info.subcategory}, ${info.description}, ${info.tags}::text[],
-        ${presetFeatures(data)}::text[])
+        ${presetFeatures(data)}::text[], ${ownerId})
       ON CONFLICT (hash) DO NOTHING
       RETURNING id, name, clip_id AS "clipId"`;
     if (inserted) return json({ ...inserted, info, existed: false, editToken } as SavePresetResponse, 201);
@@ -577,7 +581,7 @@ export default async (req: Request, context: Context) => {
     } else throw new HttpError(404, 'Not found');
     throw new HttpError(405, 'Method not allowed');
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, 'presets');
   }
 };
 

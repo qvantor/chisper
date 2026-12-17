@@ -13,6 +13,7 @@ import {
   useBrowserClosing,
 } from '../presets';
 import { PerfHook } from '../perf/perf-hook';
+import { AccountKey } from '../account';
 import {
   SynthProvider,
   useSynth,
@@ -450,6 +451,7 @@ const HeaderInternal = ({ screen, onScreenChange }: ScreenProps) => (
           <>
             <MidiInput />
             <SettingsButton />
+            <AccountKey />
           </>
         }
       />

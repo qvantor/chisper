@@ -10,18 +10,33 @@ import {
   MACROS,
 } from '../../libs/preset-schema/src';
 import { sha256 } from '../utils/http';
+import { reportError } from '../utils/report';
 import { verifyTurnstile } from '../utils/turnstile';
 import handler, { config } from '../functions/clips.mjs';
 import { createFakeSql, JsonValue, pgError } from './fake-sql';
-import { caller, context, ID, IP_HASH, IP_SALT, OTHER_ID, request } from './helpers';
+import {
+  caller,
+  context,
+  ID,
+  IP_HASH,
+  IP_SALT,
+  OTHER_ID,
+  request,
+  SESSION_QUERY,
+  sessionRequest,
+  signedIn,
+  USER_ID,
+} from './helpers';
 
 const mockSql = createFakeSql();
 jest.mock('../utils/db', () => ({ db: () => mockSql.sql }));
 jest.mock('../utils/turnstile', () => ({ verifyTurnstile: jest.fn() }));
 jest.mock('@netlify/functions', () => ({ purgeCache: jest.fn() }));
+jest.mock('../utils/report', () => ({ ...jest.requireActual('../utils/report'), reportError: jest.fn() }));
 
 const verifyTurnstileMock = verifyTurnstile as jest.Mock;
 const purgeCacheMock = purgeCache as jest.Mock;
+const reportErrorMock = reportError as jest.Mock;
 
 // unsorted, a duplicate and a note past the end of the loop, a tempo off the grid: the stored clip is normalized
 const clip = {
@@ -46,6 +61,7 @@ const EDIT_TOKEN = 'e'.repeat(43);
 
 const Q = {
   findByHash: /^SELECT id FROM clips WHERE hash =/,
+  disown: /^UPDATE clips SET owner_id/,
   count: /^SELECT count\(\*\)::int AS count FROM "clips" WHERE ip_hash/,
   insert: /^INSERT INTO clips/,
   editable: /^SELECT edit_token_hash/,
@@ -62,6 +78,8 @@ beforeEach(() => {
   verifyTurnstileMock.mockReset().mockResolvedValue(true);
   purgeCacheMock.mockReset().mockResolvedValue(undefined);
   process.env.IP_HASH_SALT = IP_SALT;
+  delete process.env.BETTER_AUTH_SECRET;
+  delete process.env.BETTER_AUTH_URL;
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -126,8 +144,10 @@ describe('POST /api/clips', () => {
 
     const [insert] = mockSql.find(Q.insert);
     expect(insert.text).toContain('ON CONFLICT (hash) DO NOTHING');
-    const [hash, name, stored, ipHash, editTokenHash] = insert.values;
+    const [hash, name, stored, ipHash, editTokenHash, ownerId] = insert.values;
     expect(hash).toBe(clipHash(clip));
+    // no account: no owner
+    expect(ownerId).toBeNull();
     expect(name).toBe('My Loop');
     // the name is a column of its own, not in the data
     expect((stored as JsonValue).json).toEqual(normalized);
@@ -135,6 +155,46 @@ describe('POST /api/clips', () => {
     expect(editTokenHash).toBe(sha256(body.editToken));
     expect(insert.values).not.toContain(body.editToken);
     expect(insert.values).not.toContain('1.2.3.4');
+  });
+
+  describe('of an account', () => {
+    const saveAs = async (origin?: string | null) => {
+      const response = await handler(
+        sessionRequest('POST', '/api/clips', { clip, turnstileToken: 't' }, origin),
+        context
+      );
+      return { status: response.status, body: await response.json() };
+    };
+
+    beforeEach(() => {
+      signedIn();
+      mockSql.respond(Q.insert, [{ id: ID }]);
+    });
+
+    it('saves the clip as its own', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      expect((await saveAs()).status).toBe(201);
+      expect(mockSql.find(Q.insert)[0].values.slice(-1)[0]).toBe(USER_ID);
+    });
+
+    it('leaves a clip it saves again, its own or of another account, to its owner', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID }]);
+      expect(await saveAs()).toEqual({ status: 200, body: { id: OTHER_ID, existed: true } });
+      expect(mockSql.find(Q.insert)).toHaveLength(0);
+      expect(mockSql.find(Q.disown)).toHaveLength(0);
+    });
+
+    it('refuses the cookie of a session from a page of another site with 403, before anything', async () => {
+      expect(await saveAs('https://evil.example')).toEqual({ status: 403, body: { error: 'Forbidden' } });
+      expect(mockSql.queries).toEqual([]);
+    });
+
+    it('never looks a session up for an answer the CDN keeps', async () => {
+      mockSql.respond(Q.get, []);
+      await handler(sessionRequest('GET', `/api/clips/${ID}`), context);
+      expect(mockSql.find(SESSION_QUERY)).toEqual([]);
+    });
   });
 
   it.each([
@@ -163,6 +223,15 @@ describe('POST /api/clips', () => {
     expect(mockSql.find(Q.findByHash)[0].values).toEqual([clipHash(clip)]);
     expect(verifyTurnstileMock).not.toHaveBeenCalled();
     expect(mockSql.find(Q.insert)).toHaveLength(0);
+  });
+
+  // anyone reads a clip and may save its notes again: no one takes it from its account that way (its deletion takes it)
+  it('leaves the clip of an account that someone else saves again to that account, writing nothing', async () => {
+    mockSql.respond(Q.findByHash, [{ id: OTHER_ID }]);
+    const { status, body } = await save();
+    expect(status).toBe(200);
+    expect(body).toEqual({ id: OTHER_ID, existed: true });
+    expect(mockSql.queries.filter(({ text }) => /^(UPDATE|INSERT|DELETE)/.test(text))).toEqual([]);
   });
 
   it('returns the existing clip even over the limit', async () => {
@@ -202,6 +271,7 @@ describe('POST /api/clips', () => {
     expect(status).toBe(200);
     expect(body).toEqual({ id: OTHER_ID, existed: true });
     expect(mockSql.find(Q.insert)).toHaveLength(1);
+    expect(mockSql.find(Q.disown)).toHaveLength(0);
   });
 
   it('fails with 500 when the conflicting clip is gone', async () => {
@@ -504,11 +574,16 @@ describe('GET /api/clips/:id', () => {
 
   it('returns the clip when marking it as opened fails', async () => {
     mockSql.respond(Q.get, [row]);
-    mockSql.respond(Q.opened, new Error('read-only transaction'));
+    reportErrorMock.mockClear();
+    const failure = new Error('read-only transaction');
+    mockSql.respond(Q.opened, failure);
     const { status, body } = await call('GET', `/api/clips/${ID}`);
     expect(status).toBe(200);
     expect(body.id).toBe(ID);
     expect(console.error).toHaveBeenCalled();
+    expect(reportErrorMock.mock.calls).toEqual([
+      [failure, { fn: 'clips', fingerprint: 'server:clips:opened:Error' }],
+    ]);
   });
 
   it('returns 404 for a missing clip', async () => {

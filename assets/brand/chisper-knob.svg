@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 60 392 392" width="392" height="392">
+  <!-- The knob of the logo of Chisper (its app icon without the tile): the knob of the synth at 77 % of its travel
+       (-150° to +150°, the green arc up to the mark), its shadow on whatever it lies on. The box is the circle of the
+       arc, a hair around it: its center is the knob's, its edges are the knob's edges (the shadow fades out inside) -->
+  <defs>
+    <radialGradient id="face" cx="256" cy="256" r="146.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0.7" stop-color="#ecf0f1" />
+      <stop offset="1" stop-color="#d9ddde" />
+    </radialGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="12" />
+    </filter>
+  </defs>
+  <circle cx="256" cy="270" r="150" fill="#000" fill-opacity="0.26" filter="url(#blur)" />
+  <path d="M159.75 422.71 A192.5 192.5 0 1 1 446.13 225.89 L427.36 228.86 A173.5 173.5 0 1 0 169.25 406.25 Z" fill="#2ecc71" />
+  <path d="M446.13 225.89 A192.5 192.5 0 0 1 352.25 422.71 L342.75 406.25 A173.5 173.5 0 0 0 427.36 228.86 Z" fill="#727e7f" />
+  <circle cx="256" cy="256" r="155" fill="#95a5a6" />
+  <circle cx="256" cy="256" r="146.5" fill="url(#face)" />
+  <circle cx="372.7" cy="236.5" r="9.2" fill="#2c3e50" />
+</svg>

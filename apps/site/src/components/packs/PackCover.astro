@@ -17,9 +17,7 @@ interface Props {
 
 // the cover of a pack as the synth shows it: its picture from the bucket of the covers (through the site where the
 // domain fails), drawn under it (its color, its notes, its title) where it has none or it loads from neither (the
-// picture hides). The handler is on the picture: a load that fails before any script runs is taken too
-const FAILED =
-  'if (this.dataset.fallback) { this.src = this.dataset.fallback; delete this.dataset.fallback } else this.hidden = true';
+// picture hides: watchCovers of the script of the page, scripts/covers.ts)
 const { pack, count, m, alt = '', eager = false } = Astro.props;
 const [source, fallback] = coverSources(pack);
 const drawn = drawnCover(pack);
@@ -56,7 +54,6 @@ const contents = counted(pack.kind === 'sfx' ? m.packs.sounds : m.packs.loops, c
       height='600'
       loading={eager ? 'eager' : 'lazy'}
       decoding='async'
-      onerror={FAILED}
     />
   )}
 </span>

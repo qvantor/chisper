@@ -1,6 +1,10 @@
 import type { Context } from '@netlify/functions';
 import { request } from '../tests/helpers';
 import { empty, errorResponse, getIpHash, HttpError, ipKey, json, readJson, sha256 } from './http';
+import { reportError } from './report';
+
+jest.mock('./report', () => ({ ...jest.requireActual('./report'), reportError: jest.fn() }));
+const reportErrorMock = reportError as jest.Mock;
 
 const post = (body: string) => request('POST', '/', body);
 
@@ -35,19 +39,25 @@ describe('empty', () => {
 });
 
 describe('errorResponse', () => {
-  it('returns the status and message of an HttpError', async () => {
-    const response = errorResponse(new HttpError(429, 'Slow down'));
+  beforeEach(() => reportErrorMock.mockClear());
+
+  it('returns the status and message of an HttpError, reporting nothing', async () => {
+    const response = errorResponse(new HttpError(429, 'Slow down'), 'presets');
     expect(response.status).toBe(429);
     expect(await response.json()).toEqual({ error: 'Slow down' });
+    expect(reportErrorMock).not.toHaveBeenCalled();
   });
 
-  it('hides other errors behind 500 and logs them', async () => {
+  it('hides other errors behind 500, logs them and reports them by the function and their cause', async () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const error = new Error('connection refused');
-    const response = errorResponse(error);
+    const error = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' });
+    const response = errorResponse(error, 'presets');
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Internal error' });
     expect(log).toHaveBeenCalledWith(error);
+    expect(reportErrorMock.mock.calls).toEqual([
+      [error, { fn: 'presets', fingerprint: 'server:presets:Error:ECONNREFUSED' }],
+    ]);
     log.mockRestore();
   });
 });

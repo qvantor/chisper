@@ -61,7 +61,11 @@ export type Feature =
   | 'midi_learn'
   | 'latency'
   | 'master_stage'
-  | 'export';
+  | 'export'
+  // an account: the way of a sign-in and its outcome (email_ok, google_canceled...), never who
+  | 'sign_in'
+  | 'sign_out'
+  | 'delete_account';
 
 const EVENTS = [
   'session_start',
@@ -90,7 +94,7 @@ const ALWAYS: readonly AnalyticsEvent[] = [
 type Value = string | number | boolean | null;
 export type AnalyticsProps = Record<string, Value | Record<string, number>>;
 
-export type ErrorSource = 'window' | 'rejection' | 'react' | 'worker' | 'engine' | 'load';
+export type ErrorSource = 'window' | 'rejection' | 'react' | 'worker' | 'engine' | 'load' | 'account';
 export interface ErrorContext {
   source: ErrorSource;
   // what groups the error in Error Tracking and in the limits of a session (none: its type and message)
@@ -233,17 +237,19 @@ export const captureLoadError = (error: unknown, what: string, file: string | nu
   captureError(error, { source: 'load', what, file, fingerprint: `load:${what}:${name}` });
 };
 
-// the route of a path of the API: no query (a search), no id (`/api/presets/:id/opened`)
+// the route of a path of the API: no query (a search), no id (`/api/presets/:id/opened`; the routes of an account
+// have none)
 const API_WORDS = ['top', 'counts', 'name-available'];
-export const apiRoute = (path: string) =>
-  path
-    .split('?')[0]
-    .split('/')
-    .map((part, index) => (index === 3 && !API_WORDS.includes(part) ? ':id' : part))
+export const apiRoute = (path: string) => {
+  const parts = path.split('?')[0].split('/');
+  return parts
+    .map((part, index) => (index === 3 && parts[2] !== 'auth' && !API_WORDS.includes(part) ? ':id' : part))
     .join('/');
+};
 
-// an answer of the API with an error: its status, the route and the method (not its message: it may name a preset)
-export const captureApiError = (path: string, method: string, status: number) => {
+// an answer of the API with an error: its status, the route and the method (not its message: it may name a preset),
+// and the code of the server where its answer has one of a closed list (EMAIL_NOT_SENT, FAILED_TO_GET_SESSION…)
+export const captureApiError = (path: string, method: string, status: number, code?: string) => {
   const route = apiRoute(path);
   captureError(named('ApiError', `${method} ${route} answered ${status}`), {
     source: 'load',
@@ -251,9 +257,19 @@ export const captureApiError = (path: string, method: string, status: number) =>
     route,
     method,
     status,
+    code: code !== undefined && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) ? code : undefined,
     fingerprint: `load:api:${method} ${route}:${status}`,
   });
 };
+
+// a sign-in the server said yes to that left no session here (its cookie refused, a session gone at once): the user
+// is told, nothing in the server's answers shows it
+export const captureNoSession = (method: string) =>
+  captureError(named('SignInError', `A sign-in by ${method} left no session`), {
+    source: 'account',
+    method,
+    fingerprint: `account:no_session:${method}`,
+  });
 
 // an error of a worker's script: its message, its place as a frame (the source maps unfold it)
 export const captureWorkerError = (event: Event | undefined, worker: string) => {
@@ -447,8 +463,11 @@ export interface AnalyticsEnv {
 }
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
-export const analyticsEnabled = ({ key, perf, production, host }: AnalyticsEnv) =>
-  key !== '' && !perf && production && !host.endsWith('.netlify.app') && !LOCAL_HOSTS.includes(host);
+// the synth as its users have it: the production build on a domain of its own (the tags of tags.ts too)
+export const liveSite = ({ perf, production, host }: Omit<AnalyticsEnv, 'key'>) =>
+  !perf && production && !host.endsWith('.netlify.app') && !LOCAL_HOSTS.includes(host);
+
+export const analyticsEnabled = (env: AnalyticsEnv) => env.key !== '' && liveSite(env);
 
 // at the start of the page, before React (its errors are a session's too): `start`, what session_start tells
 export const initAnalytics = (

@@ -42,8 +42,9 @@ Deployed to Netlify at chisper.qvantor.org (`waveform.qvantor.org` is an old ali
 
 Dev and build:
 
-- `npm start` — `netlify dev --filter chisper` (functions, :8888) + Nx dev server (:4200, proxies `/.netlify/*`,
-  `/api/*` and `/files/*`). Needs `npm run certs` once (mkcert into `.certs/`; `mkcert -install` trusts the CA).
+- `npm start` — `netlify dev --filter chisper` (functions, :8888) + Nx dev server (https://localhost:4200 by the
+  certificates of `.certs/`, else HTTP; proxies `/.netlify/*`, `/api/*`, `/auth/*` and `/files/*`). Needs
+  `npm run certs` once (mkcert into `.certs/`; `mkcert -install` trusts the CA).
 - `npm run client:start` — frontend only (lists of tables/noises and presets fail).
 - `npm run build` — production build into `dist/apps/chisper` (wasm, minified worklets, the release of the build:
   in Netlify's production the version of the tag of its commit, `scripts/release/resolve.mjs`; the source maps of the
@@ -124,8 +125,11 @@ Manual benches and stands (Playwright isn't a dependency: `npx -y -p playwright@
 
 Env vars: `.env.example` (R2 buckets of tables and noises, `DATABASE_URL`, Turnstile, score thresholds, the
 analytics: `NX_PUBLIC_ANALYTICS_KEY`, `NX_PUBLIC_RELEASE`: in production the version of the tag of the commit, else
-from `COMMIT_REF` by `webpack.config.js`, the secrets of the source maps `POSTHOG_CLI_API_KEY`/`POSTHOG_CLI_PROJECT_ID`). The client gets only `NX_PUBLIC_*` vars (inlined at build
-time).
+from `COMMIT_REF` by `webpack.config.js`, the secrets of the source maps `POSTHOG_CLI_API_KEY`/`POSTHOG_CLI_PROJECT_ID`;
+the accounts: `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `MAILTRAP_API_TOKEN`,
+in the Production context of Netlify alone, none: no accounts). The client gets only `NX_PUBLIC_*` vars (inlined at
+build time). A dev server never gets the `BETTER_AUTH_*` of a `.env` with a real `MAILTRAP_API_TOKEN`: a code would go
+out as a real email.
 
 ## Rules that are easy to break
 
@@ -195,7 +199,13 @@ time).
   messages of the API), nor where a link came from (`before_send` keeps of the URL its path, `preset` and `clip`, of
   the referrer its domain). Main thread only: a worklet module or a worker never imports it (a node tells what
   failed in its report: `EngineFaultReport`). Off without its key, in the perf build and the specs, out of
-  production, on `*.netlify.app` and localhost.
+  production, on `*.netlify.app` and localhost. The errors of the server: `reportError` of `netlify/utils/report.ts`
+  (an `$exception` by a fetch to the capture API of the EU, the same key read at run time, off out of the production
+  context of a deploy and so in the specs, which mock it to see its calls; nothing of a user in it, `scrub`; a
+  fingerprint `server:<fn>:…`, 5 in 10 minutes at most an instance): every 500 (`errorResponse`/`serverError` name
+  their function), an email not sent (by its status) and the codes of the day (a warning at 80 %, an error at their
+  end), Turnstile refusing our request, the sign-in with Google, a purge, a scheduled function (`scheduled`). The
+  client tells what the server can't see: an answer with the code of the server, a sign-in that left no session.
 - **Releases** (`release.config.mjs`, `.github/workflows/release.yml`): every push to main runs semantic-release:
   the version out of the commits since the last tag `v*` (a `feat` a minor, any other type a patch; in 0.x a breaking
   change, `!` or `BREAKING CHANGE`, a minor too: 1.0.0 only on purpose; a merge with no commit of the format none),
@@ -213,7 +223,18 @@ time).
   Netlify doesn't typecheck functions: `npm run typecheck` does. `GET /api/presets/:id` is kept a day (and a minute
   stale) by the CDN under the tags `preset-<id>`/`clip-<id>` (`utils/cdn-cache.ts`): a new write that changes or
   deletes that answer purges its tag (`context.waitUntil(purgeTags(…))`, a scheduled function awaits it); presets
-  changed by hand in the DB need `netlify api purgeCache`.
+  changed by hand in the DB need `netlify api purgeCache`. The `config` of a function is read without running it:
+  literals only, no name nor template (a deploy fails; `function-config.spec.ts`). The specs mock
+  `utils/auth-instance.ts` (postgres.js reads `import.meta`); the Jest of `netlify` transforms `.cjs` too.
+- **CSP** (`[[headers]]` of `netlify.toml`, every page of the synth and the site): no script in the markup and no
+  handler of an attribute (a script of the site is a file: `scripts/covers.ts` in place of an `onerror`;
+  `dist.test.mjs` checks every page as built), no eval (`zod-jitless.ts`, the first import of `main.tsx`: zod probes
+  `new Function` as it builds a schema of an object), wasm by `'wasm-unsafe-eval'`. A new origin the browser loads
+  from (a bucket, a font, a script, a frame) goes into it, else it is refused. Google Analytics and the feedback
+  button of Sleekplan are added by files of ours, `tags.ts` of the synth (`common/services`, on the live synth alone:
+  `liveSite` of the analytics) and of the site (`scripts/tags.ts`, in `Head.astro`), the same ids (`dist.test.mjs`),
+  never by a snippet of Netlify (inline: refused); the Privacy Policy tells them. The answers of the functions have
+  headers of their own (`/auth/done`: a CSP of its own, its script a file).
 
 ## Specs
 
@@ -940,6 +961,21 @@ an oscillator) are read, never written.
   until `MIN_UNIQUE_USERS` stayed, the listens only lower it), `cleanup.mts` (daily).
 - Client: the `presets` model (current preset, dirty flag by hash, `?preset=<id>`, applied through the sound
   switch); a start without `?preset=` opens a random popular preset as `auto`; sessionStorage keeps an edited state.
+- Accounts (Better Auth: `netlify/utils/auth.ts`, `functions/auth.mts`; `db/migrations/011_auth.sql`), optional: a
+  6-digit code by email (Mailtrap; Turnstile before a send and a check; 10 minutes, 3 tries) or Google (on
+  chisper.qvantor.org alone, the redirect of its OAuth client; waveform.playtronica.com by email, its dialog a link to
+  chisper.qvantor.org in place of the key: `auth-origins.ts`, `availability.ts` of the client). Nothing in the DB lets one in: a session is the sha256 of its token (`auth-adapter.ts`; a `__Secure-`
+  cookie of `/api` alone, `SESSION_COOKIE_PATH`: at `/` the proxies of `netlify.toml` passed it to PostHog and the
+  buckets; 30 days, renewed once a day), a code and the address of a code their HMAC by `BETTER_AUTH_SECRET`, a
+  session keeps no IP nor user agent, an account no token of Google, the limits count salted hashes
+  (`auth-limits.ts`, `auth_attempts`); a request about a session only from an Origin of ours (403). `presets.mts` and
+  `clips.mts` read the session by SQL (`session.ts`): a save signed in is its user's (`owner_id`), deleted with the
+  account (a sign-in of the last day, `freshAge`; one transaction of ours before Better Auth's, the user locked, then
+  its clips: `deleteAccountRows`; their CDN tags purged; a clip of a pack or of a preset of another
+  stays, no owner). Not in a deploy preview (no keys: 503). The client, `app/account/`: the model `account` (`/api/me`
+  only while localStorage `signedIn` says so), the key of the header, the sign-in dialog, the account window; Google in
+  a window of its own, whose `/auth/done` tells the tab by BroadcastChannel `chisper-auth`. Everyone out at once (a
+  leaked secret or dump): the head of `011_auth.sql`. Favorites and Mine of an account: not yet (edit tokens stay the right to edit).
 - Loading shows: a preset opening shows its name at once (`$opening`) over a bar (`$loadProgress`: its request,
   then `$progress` of the sound switch — the fade, then the downloads of its tables/noise and their store,
   `load-share.ts`); the table and noise selectors show their own loads. Both draw `LoadProgress` (ui-kit, a canvas).
@@ -1053,6 +1089,11 @@ places of the parts of the synth; `--only=editor --url=…` for a change of the 
 besides the clips' in `src/manual/presets.ts` (`check-presets.mjs`). Every fact is the code's: a change of what the
 synth shows or does updates the manual in the three languages in the same PR. `tests/manual.test.mjs` checks the
 pages as built.
+
+The Privacy Policy (`src/content/legal/<lang>/privacy.mdx`, `PrivacyPage.astro`, its paths `PRIVACY_PATHS` of
+`src/manual/pages.ts`, in the footer; the synth links the English one, `PRIVACY_PATH` of its header; one address,
+`PRIVACY_EMAIL` of `locales.ts`): what Chisper keeps, why, how long, who handles it. A change of what is kept, of a
+processor or of a time updates it in the three languages in the same PR (`tests/privacy.test.mjs`).
 
 ### Libs
 

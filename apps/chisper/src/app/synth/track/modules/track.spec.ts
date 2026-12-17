@@ -16,6 +16,7 @@ import { voiceEvents } from '../../../../test-utils/voice-events';
 import { NoteOff, NoteOn, NoteSource } from '../../common/modules/input-controller';
 import { getFq, midiToNote, noteToString, stringToNote } from '../../services';
 import { writeMidiFile } from '../midi-file';
+import { forgetClips } from '../services/clip-edit-tokens';
 import { flush } from '../../../../test-utils/flush';
 import { TRACK_LEAD } from './track';
 
@@ -1208,6 +1209,26 @@ describe('track', () => {
       expect(model.$clip.value.notes).toEqual([]);
     });
 
+    it('a clip the server has no more (its account deleted it) is the user’s, not saved: out of the url and the tab', async () => {
+      const { actions, model } = await setup();
+      actions.setNotes([note(0, 1)]);
+      actions.setSaved('c1', model.$clip.value);
+      expect(window.location.search).toBe('?clip=c1');
+      forgetClips(['other']);
+      expect(model.$id.value).toBe('c1');
+      forgetClips(['c1']);
+      expect(model.$clip.value.notes).toEqual([note(0, 1)]);
+      expect(model.$id.value).toBeNull();
+      expect(model.$savedHash.value).toBeNull();
+      expect(window.location.search).toBe('');
+      expect(JSON.parse(sessionStorage.getItem('trackState') ?? 'null')).toMatchObject({
+        id: null,
+        hash: null,
+      });
+      await wait(150);
+      expect(model.$dirty.value).toBe(true);
+    });
+
     it('keeps nothing for an empty clip of no id', async () => {
       const { actions } = await setup();
       actions.setNotes([note(0, 1)]);
@@ -1428,6 +1449,23 @@ describe('track', () => {
       expect(model.$clip.value).toEqual(bass);
       actions.endAudition();
       expect(model.$clip.value).toBe(before);
+    });
+
+    it('the clip of the user aside that the server has no more comes back not saved', async () => {
+      const { actions, model } = await withMine();
+      const before = model.$clip.value;
+      actions.auditionClip(ofPreset('c1', riff));
+      forgetClips(['c0']);
+      expect(window.location.search).toBe('');
+      expect(model.$id.value).toBe('c1');
+      expect(JSON.parse(sessionStorage.getItem('trackState') ?? 'null')).toMatchObject({
+        id: null,
+        hash: null,
+      });
+      actions.endAudition();
+      expect(model.$clip.value).toBe(before);
+      expect(model.$id.value).toBeNull();
+      expect(model.$savedHash.value).toBeNull();
     });
 
     it('the tab keeps the clip of the user meanwhile: a reload has it', async () => {

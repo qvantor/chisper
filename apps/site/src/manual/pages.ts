@@ -78,10 +78,20 @@ export const neighbours = (page: SitePage) => {
   return { prev: pages[index - 1], next: pages[index + 1] };
 };
 
-// the versions of every page of the site, each a path per language: the landing, then the pages of the sections
+// the Privacy Policy (src/content/legal/<lang>/privacy.mdx, PrivacyPage.astro), a page of no section: the footer
+// links it, the synth its English one (PRIVACY_PATH of its header.tsx: the sign-in dialog, the account window)
+export const PRIVACY_PATHS: Record<Lang, string> = {
+  en: '/privacy/',
+  es: '/es/privacidad/',
+  de: '/de/datenschutz/',
+};
+
+// the versions of every page of the site, each a path per language: the landing, the pages of the sections, the
+// Privacy Policy
 export const PAGE_GROUPS: Record<Lang, string>[] = [
   LANDING_PATHS,
   ...SECTIONS.flatMap((section) => SECTION_PAGES[section].map(pagePaths)),
+  PRIVACY_PATHS,
 ];
 
 // the pages of the packs (src/packs/): their list and a page each, under the folder of the packs of each language

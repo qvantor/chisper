@@ -1,22 +1,6 @@
 [
   {
-    "context": [
-      "/.netlify"
-    ],
-    "target": "https://localhost:8888/",
-    "secure": false
-  },
-  {
-    "context": [
-      "/api"
-    ],
-    "target": "https://localhost:8888/",
-    "secure": false
-  },
-  {
-    "context": [
-      "/files"
-    ],
+    "context": ["/.netlify", "/api", "/auth", "/files"],
     "target": "https://localhost:8888/",
     "secure": false
   }

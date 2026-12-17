@@ -5,6 +5,7 @@ import { InfiniteData } from '@tanstack/react-query';
 import {
   Clip,
   CLIP_BAR,
+  CLIP_NOT_FOUND,
   clipHash,
   EMPTY_PRESET_INFO,
   Preset,
@@ -17,7 +18,7 @@ import { cssColor } from '@chisper/ui-kit/test-utils';
 import { fakeTrack } from '../../../test-utils/models';
 import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
-import { getClipEditToken, setClipEditToken } from '../../synth/track/services/clip-edit-tokens';
+import { $clipsGone, getClipEditToken, setClipEditToken } from '../../synth/track/services/clip-edit-tokens';
 import { saveClip, updateClip } from '../../synth/track/services/clips-api';
 import type { CurrentPreset } from '../modules/presets';
 import {
@@ -639,6 +640,51 @@ describe('SaveDialog', () => {
       );
       expect(updateClipMock).toHaveBeenCalledWith('c1', riff, 'clip-secret');
       expect(saveClipMock).not.toHaveBeenCalled();
+    });
+
+    it('saves anew a clip of this browser the server has no more (its account deleted it)', async () => {
+      setClipEditToken('c1', 'clip-secret');
+      updateClipMock.mockRejectedValue(new ApiRequestError(404, CLIP_NOT_FOUND));
+      saveClipMock.mockResolvedValue({ id: 'c2', existed: false, editToken: 'clip-secret-2' });
+      savePresetMock.mockResolvedValue({
+        id: 'p1',
+        name: 'Bright pad',
+        existed: false,
+        clipId: 'c2',
+        info: EMPTY_PRESET_INFO,
+      });
+      const { user, track } = renderWith(trackWith(riff, 'c1', false));
+      await user.click(clipBox() as HTMLElement);
+      await submit(user);
+      // (the update refused: then the captcha of a new clip)
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Pass captcha' })).toHaveLength(2));
+      await passClipCaptcha(user);
+
+      expect(await screen.findByText('“Bright pad” has been saved.')).toBeInTheDocument();
+      expect(updateClipMock).toHaveBeenCalledWith('c1', riff, 'clip-secret');
+      expect(getClipEditToken('c1')).toBeUndefined();
+      expect(saveClipMock).toHaveBeenCalledWith(riff, 'captcha-token');
+      expect(track[1].setSaved).toHaveBeenCalledWith('c2', riff);
+      expect(savePresetMock).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'c2' }));
+    });
+
+    it('forgets a saved clip the server has no more: the next Save saves it anew', async () => {
+      setClipEditToken('c1', 'clip-secret');
+      savePresetMock.mockRejectedValue(new ApiRequestError(400, CLIP_NOT_FOUND));
+      const gone: (readonly string[])[] = [];
+      const subscription = $clipsGone.subscribe((ids) => gone.push(ids));
+      const { user } = renderWith(trackWith(riff, 'c1'));
+      await user.click(clipBox() as HTMLElement);
+      await submit(user);
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          'Its clip is gone from the server. Save again to save it anew'
+        )
+      );
+      expect(gone).toEqual([['c1']]);
+      expect(getClipEditToken('c1')).toBeUndefined();
+      subscription.unsubscribe();
     });
 
     it('does not save the preset when the clip is not saved', async () => {

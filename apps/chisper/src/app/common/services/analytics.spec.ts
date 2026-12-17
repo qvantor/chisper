@@ -9,6 +9,7 @@ import {
   apiRoute,
   beforeSend,
   captureApiError,
+  captureNoSession,
   captureEngineFailure,
   captureError,
   captureLoadError,
@@ -512,6 +513,34 @@ describe('analytics', () => {
       expect(apiRoute('/api/presets/name-available?name=Mine')).toBe('/api/presets/name-available');
       expect(apiRoute('/api/clips/xyz')).toBe('/api/clips/:id');
       expect(apiRoute('/api/usage')).toBe('/api/usage');
+      expect(apiRoute('/api/auth/email-otp/send-verification-otp')).toBe(
+        '/api/auth/email-otp/send-verification-otp'
+      );
+      expect(apiRoute('/api/me')).toBe('/api/me');
+    });
+
+    it('an answer of the API with the code of the server, of a closed list (none of another shape)', () => {
+      const { errors } = recordAnalytics();
+      captureApiError('/api/auth/email-otp/send-verification-otp', 'POST', 502, 'EMAIL_NOT_SENT');
+      captureApiError('/api/me', 'GET', 500, 'a message, not a code');
+      expect(errors.map(({ properties }) => properties['code'])).toEqual(['EMAIL_NOT_SENT', undefined]);
+      expect(errors[0].properties['$exception_fingerprint']).toBe(
+        'load:api:POST /api/auth/email-otp/send-verification-otp:502'
+      );
+    });
+
+    it('a sign-in that left no session, by its way', () => {
+      const { errors } = recordAnalytics();
+      captureNoSession('google');
+      expect(errors[0].error).toMatchObject({
+        name: 'SignInError',
+        message: 'A sign-in by google left no session',
+      });
+      expect(errors[0].properties).toEqual({
+        source: 'account',
+        method: 'google',
+        $exception_fingerprint: 'account:no_session:google',
+      });
     });
 
     it('the handlers of the root of React: the error with its component stack, still logged', () => {

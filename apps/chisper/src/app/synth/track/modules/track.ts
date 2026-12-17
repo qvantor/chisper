@@ -90,6 +90,7 @@ import { finishNote, HeldNote, insertNotes, loopLength, withLength } from '../tr
 import { MidiImport, MidiPart, parseMidiFile } from '../midi-file';
 import { automatePlan, macroNameOf } from '../automate-knob';
 import { fetchClip } from '../services/clips-api';
+import { $clipsGone } from '../services/clip-edit-tokens';
 
 // seconds: a note of the track goes to the synth this long before its time, in the order of their times (a note of
 // the keys meanwhile doesn't mix up its phrase, its legato or the stack of mono): a step of currentTime (a device
@@ -984,6 +985,16 @@ export const track = ({
           setSavedAs(id, clipHash(clip));
           setUrlClipId(id);
         },
+        // clips the server has no more (an account deleted with them, one not found): the clip of the track among
+        // them, or the one aside while the clip of a preset is heard, is the user's, not saved (a Save makes a new
+        // link), out of the url
+        clipsGone: (ids: readonly string[]) => {
+          const gone = (id: string | null) => id !== null && ids.includes(id);
+          const { stash } = audition;
+          if (stash && gone(stash.id)) audition.stash = { ...stash, id: null, hash: null, byPreset: false };
+          if (gone($id.value)) setSavedAs(null, null);
+          if (gone(getUrlClipId())) setUrlClipId(null);
+        },
         // the clip of a link: loaded, its tempo taken
         loadById: async (id: string) => {
           origin.linkLoading = true;
@@ -1327,6 +1338,10 @@ export const track = ({
         merge($clip, $id, $savedHash).pipe(skip(1), debounceTime(200)).subscribe(saveTabState),
         // a reload within the debounce
         fromEvent(window, 'pagehide').subscribe(saveTabState),
+        $clipsGone.subscribe((ids) => {
+          actions.clipsGone(ids);
+          saveTabState();
+        }),
         // it plays while Play is on and the transport plays
         combineLatest([$armed, $transportPlaying])
           .pipe(

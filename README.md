@@ -149,7 +149,7 @@ for f in db/migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
 npm start
 ```
 
-This builds the Rust core and the worklet bundles (and rebuilds them on every change), then starts `netlify dev` (functions on `https://localhost:8888`) and the dev server on [http://localhost:4200](http://localhost:4200). The dev server proxies `/api/*`, `/.netlify/*` and `/files/*` to the functions. `netlify dev` doesn't start without the certificate from `npm run certs`; rerun it when your LAN IP changes.
+This builds the Rust core and the worklet bundles (and rebuilds them on every change), then starts `netlify dev` (functions on `https://localhost:8888`) and the dev server on [https://localhost:4200](https://localhost:4200) (over the same certificate; plain HTTP without it). The dev server proxies `/api/*`, `/.netlify/*` and `/files/*` to the functions. `netlify dev` doesn't start without the certificate from `npm run certs`; rerun it when your LAN IP changes.
 
 To run only the frontend use `npm run client:start`. The lists of the wavetables and noise samples and the
 presets won't load in that mode (the tables of the patch do: they come from the domain of their bucket).

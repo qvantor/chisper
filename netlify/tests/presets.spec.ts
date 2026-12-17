@@ -11,7 +11,20 @@ import { sha256 } from '../utils/http';
 import { verifyTurnstile } from '../utils/turnstile';
 import handler, { config } from '../functions/presets.mjs';
 import { createFakeSql, JsonValue, pgError } from './fake-sql';
-import { caller, context, ID, IP_HASH, IP_SALT, OTHER_ID, request } from './helpers';
+import {
+  caller,
+  context,
+  ID,
+  IP_HASH,
+  IP_SALT,
+  OTHER_ID,
+  request,
+  SESSION_QUERY,
+  SESSION_TOKEN_HASH,
+  sessionRequest,
+  signedIn,
+  USER_ID,
+} from './helpers';
 
 const mockSql = createFakeSql();
 jest.mock('../utils/db', () => ({ db: () => mockSql.sql }));
@@ -94,6 +107,8 @@ beforeEach(() => {
   verifyTurnstileMock.mockReset().mockResolvedValue(true);
   purgeCacheMock.mockReset().mockResolvedValue(undefined);
   process.env.IP_HASH_SALT = IP_SALT;
+  delete process.env.BETTER_AUTH_SECRET;
+  delete process.env.BETTER_AUTH_URL;
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -175,10 +190,54 @@ describe('POST /api/presets', () => {
     expect(editTokenHash).toBe(sha256(body.editToken));
     // no clip: it opens without one
     expect(clipId).toBeNull();
-    // no info, nothing it does: a preset of All and of the search only
-    expect(info).toEqual([null, null, null, [], []]);
+    // no info, nothing it does: a preset of All and of the search only; no account: no owner
+    expect(info).toEqual([null, null, null, [], [], null]);
     expect(insert.values).not.toContain(body.editToken);
     expect(insert.values).not.toContain('1.2.3.4');
+  });
+
+  describe('of an account', () => {
+    const saveAs = async (origin?: string | null) => {
+      const response = await handler(
+        sessionRequest('POST', '/api/presets', { name: 'My Pad', data, turnstileToken: 't' }, origin),
+        context
+      );
+      return { status: response.status, body: await response.json() };
+    };
+
+    beforeEach(() => {
+      signedIn();
+      mockSql.respond(Q.insert, [{ id: ID, name: 'My Pad', clipId: null }]);
+    });
+
+    it('saves the preset as its own: the user of the session, looked up by the hash of its token', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      expect((await saveAs()).status).toBe(201);
+      const [session] = mockSql.find(SESSION_QUERY);
+      expect(session.text).toContain('AND expires_at > now()');
+      expect(session.values).toEqual([SESSION_TOKEN_HASH]);
+      expect(mockSql.find(Q.insert)[0].values.slice(-1)[0]).toBe(USER_ID);
+    });
+
+    it('saves it as no one\u2019s under a session that is gone', async () => {
+      expect((await saveAs()).status).toBe(201);
+      expect(mockSql.find(Q.insert)[0].values.slice(-1)[0]).toBeNull();
+    });
+
+    it.each([null, 'https://evil.example'])(
+      'refuses the cookie of a session from a page of another site (%s) with 403, before anything',
+      async (origin) => {
+        expect(await saveAs(origin)).toEqual({ status: 403, body: { error: 'Forbidden' } });
+        expect(mockSql.queries).toEqual([]);
+      }
+    );
+
+    it('never looks a session up for an answer the CDN keeps', async () => {
+      mockSql.respond(Q.get, []);
+      await handler(sessionRequest('GET', `/api/presets/${ID}`), context);
+      await handler(sessionRequest('GET', '/api/presets?sort=new'), context);
+      expect(mockSql.find(SESSION_QUERY)).toEqual([]);
+    });
   });
 
   it('saves the clip the preset opens with', async () => {
@@ -233,14 +292,15 @@ describe('POST /api/presets', () => {
     };
     expect(body.info).toEqual(saved);
     const [insert] = mockSql.find(Q.insert);
-    expect(insert.text).toContain('category, subcategory, description, tags, features)');
-    expect(insert.text).toContain('$7, $8, $9, $10::text[], $11::text[])');
+    expect(insert.text).toContain('category, subcategory, description, tags, features, owner_id)');
+    expect(insert.text).toContain('$7, $8, $9, $10::text[], $11::text[], $12)');
     expect(insert.values.slice(6)).toEqual([
       'bass',
       'sub',
       'Deep and round',
       ['dark', 'warm'],
       ['mono', 'glide'],
+      null,
     ]);
   });
 

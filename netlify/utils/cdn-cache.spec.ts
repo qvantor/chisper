@@ -7,13 +7,17 @@ import {
   PURGE_TIMEOUT_MS,
   purgeTags,
 } from './cdn-cache';
+import { reportError } from './report';
 
 jest.mock('@netlify/functions', () => ({ purgeCache: jest.fn() }));
+jest.mock('./report', () => ({ ...jest.requireActual('./report'), reportError: jest.fn() }));
 
 const purgeCacheMock = purgeCache as jest.Mock;
+const reportErrorMock = reportError as jest.Mock;
 
 beforeEach(() => {
   purgeCacheMock.mockReset().mockResolvedValue(undefined);
+  reportErrorMock.mockReset().mockResolvedValue(undefined);
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -45,6 +49,7 @@ describe('purgeTags', () => {
     expect(purgeCacheMock).toHaveBeenCalledTimes(1);
     expect(purgeCacheMock).toHaveBeenCalledWith({ tags: ['preset-1', 'clip-2'] });
     expect(console.error).not.toHaveBeenCalled();
+    expect(reportErrorMock).not.toHaveBeenCalled();
   });
 
   it('sends no request without tags', async () => {
@@ -57,6 +62,21 @@ describe('purgeTags', () => {
     purgeCacheMock.mockRejectedValue(error);
     await expect(purgeTags(['preset-1'])).resolves.toBeUndefined();
     expect(console.error).toHaveBeenCalledWith('Cache purge failed', ['preset-1'], error);
+    expect(reportErrorMock.mock.calls).toEqual([
+      [error, { fn: 'cdn', fingerprint: 'server:cdn:purge:Error' }],
+    ]);
+  });
+
+  it('waits for its report (the purge is the work of waitUntil)', async () => {
+    purgeCacheMock.mockRejectedValue(new Error('down'));
+    let reported = false;
+    reportErrorMock.mockReturnValue(
+      new Promise<void>((resolve) => setTimeout(resolve, 10)).then(() => {
+        reported = true;
+      })
+    );
+    await purgeTags(['preset-1']);
+    expect(reported).toBe(true);
   });
 
   it('stops waiting for a hung purge after its timeout, logging it', async () => {
