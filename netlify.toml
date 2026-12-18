@@ -18,9 +18,10 @@
 
 # Every page of the site, the synth and the promo pages: no script but our own files (and those of Turnstile, Google
 # Analytics and Sleekplan, which our files add: common/services/tags.ts of the synth, scripts/tags.ts of the site), wasm
-# compiled by the worklet, the buckets of the files, Turnstile's frame; no page frames the site, no form posts
-# elsewhere. Styles inline (styled-components, antd, the styles of Astro in its pages), the font of the synth from
-# Google. Google Analytics: its script, its requests (img-src: its pixel where a fetch fails). Sleekplan: its scripts
+# compiled by the worklet, the buckets of the files, Turnstile's frame; no page frames the site but the catalog of
+# Playtronica (synth.playtronica.com/waveform/ shows waveform.playtronica.com in a frame), no form posts elsewhere.
+# Styles inline (styled-components, antd, the styles of Astro in its pages), the font of the synth from Google. Google
+# Analytics: its script, its requests (img-src: its pixel where a fetch fails). Sleekplan: its scripts
 # (its answers are scripts too, api-client), its styles, the pictures of its board, its requests. The answers of the
 # functions have headers of their own (auth.mts: `/auth/done` a CSP of its own, no script but its file)
 [[headers]]
@@ -41,7 +42,7 @@
         https://api-client.sleekplan.com https://ingest.sleekplan.com https://dataplane.sleekplan.com; \
       worker-src 'self' blob:; \
       frame-src https://challenges.cloudflare.com; \
-      frame-ancestors 'none'; \
+      frame-ancestors 'self' https://synth.playtronica.com; \
       base-uri 'self'; \
       form-action 'self'; \
       object-src 'none'\
