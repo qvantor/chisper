@@ -230,7 +230,9 @@ out as a real email.
   handler of an attribute (a script of the site is a file: `scripts/covers.ts` in place of an `onerror`;
   `dist.test.mjs` checks every page as built), no eval (`zod-jitless.ts`, the first import of `main.tsx`: zod probes
   `new Function` as it builds a schema of an object), wasm by `'wasm-unsafe-eval'`. A new origin the browser loads
-  from (a bucket, a font, a script, a frame) goes into it, else it is refused. Google Analytics and the feedback
+  from (a bucket, a font, a script, a frame) goes into it, else it is refused; so does a page that shows the synth in
+  a frame (`frame-ancestors`: the catalog of Playtronica, synth.playtronica.com/waveform/, frames
+  waveform.playtronica.com; `'none'` there left it blank). Google Analytics and the feedback
   button of Sleekplan are added by files of ours, `tags.ts` of the synth (`common/services`, on the live synth alone:
   `liveSite` of the analytics) and of the site (`scripts/tags.ts`, in `Head.astro`), the same ids (`dist.test.mjs`),
   never by a snippet of Netlify (inline: refused); the Privacy Policy tells them. The answers of the functions have

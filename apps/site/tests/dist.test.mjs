@@ -470,7 +470,11 @@ describe('the Content-Security-Policy of the site (netlify.toml)', () => {
       "'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://www.googletagmanager.com " +
         'https://client.sleekplan.com https://api-client.sleekplan.com https://dataplane.sleekplan.com'
     );
-    assert.match(policy, /frame-ancestors 'none'/);
+    // framed by no page but the catalog of Playtronica (synth.playtronica.com/waveform/)
+    assert.equal(
+      policy?.match(/frame-ancestors ([^;]*)/)?.[1].trim(),
+      "'self' https://synth.playtronica.com"
+    );
     assert.match(policy, /object-src 'none'/);
   });
 
