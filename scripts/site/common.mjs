@@ -5,8 +5,12 @@ import { execFileSync } from 'node:child_process';
 const { SITE, presetUrl } = await import('../../apps/site/src/i18n/locales.ts');
 const { DEMOS } = await import('../../apps/site/src/data/demos.ts');
 const { MANUAL_PRESETS } = await import('../../apps/site/src/manual/presets.ts');
+const { LEARN_ARTICLES } = await import('../../apps/site/src/content/learn/articles.ts');
+const { SOUND_ARTICLES } = await import('../../apps/site/src/content/sounds/articles.ts');
+// the presets the articles of Learn and of Sound design open (apps/site/src/content/<section>/articles.ts)
+const ARTICLE_PRESETS = [...LEARN_ARTICLES, ...SOUND_ARTICLES].flatMap((article) => article.presets);
 
-export { DEMOS, MANUAL_PRESETS, SITE };
+export { ARTICLE_PRESETS, DEMOS, MANUAL_PRESETS, SITE };
 
 // the preset of a clip (data/demos.ts)
 export const presetOf = (slug) => {

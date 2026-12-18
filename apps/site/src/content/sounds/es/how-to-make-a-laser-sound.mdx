@@ -1,0 +1,152 @@
+---
+title: 'Cómo hacer un sonido láser: 5 recetas de sintetizador gratis'
+h1: 'Cómo hacer un efecto de sonido láser, paso a paso'
+description: 'Un sonido láser es una altura que cae rápido. Crea un disparo, un blaster, una carga y un rayo en un sintetizador gratis en el navegador y guárdalos en WAV.'
+nav: 'Cómo hacer un sonido láser'
+updated: 2026-12-18
+preset: laser-zing-shot
+cover:
+  src: ../covers/how-to-make-a-laser-sound.webp
+  alt: 'La altura de cuatro láseres como líneas de luz: un zing y un blaster caen en picado, una carga sube cruzándolos, un rayo se mantiene, sus armónicos tenues encima'
+---
+Un efecto de sonido láser es un tono brillante cuya altura cae rápido: la nota suele empezar dos o tres octavas por encima
+de donde termina y baja en una fracción de segundo, mientras su volumen arranca de golpe y se apaga enseguida. La
+caída de la altura es el «piu». Un sintetizador lo hace con dos envolventes: una baja la altura y la otra hace que la
+nota dure poco. Cuánto cae la altura y lo rápido que cae son dos perillas distintas, y juntas dan forma al disparo.
+
+Esta página arma esa receta paso a paso y luego la convierte en un blaster, una ráfaga, una carga y un rayo. Cada
+ejemplo se abre como preset en Chisper, un sintetizador gratis que funciona en el navegador sin instalar nada, y los
+cinco se pueden escuchar antes en la página de su [pack gratis](/es/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+Luego puedes guardar el sonido en WAV.
+
+## La receta del láser en un minuto
+
+1. **Una onda brillante.** Una sierra o una cuadrada tienen muchos armónicos, así que la caída se oye bien. Una
+   senoidal sola suena suave.
+2. **Una envolvente de la altura.** La altura empieza arriba y cae hasta la nota. La cantidad de la envolvente decide
+   cuánto cae (24 semitonos son dos octavas), y su **Decay**, lo rápido que cae.
+3. **Una envolvente corta del volumen.** Arranca de golpe (**Attack** cerca de 0), sin **Sustain**, y se apaga
+   durante **Decay**, un poco más largo que la caída.
+4. **Un filtro para el color.** Un filtro de banda con algo de resonancia da al disparo su tono estrecho y metálico.
+5. **Un poco de espacio.** Un delay corto y algo de reverb hacen que un pitido seco suene como si ocurriera en una
+   sala.
+
+## Qué hace cada perilla con un láser
+
+| Quieres | Cambia esto | En los presets de abajo |
+|---|---|---|
+| Un disparo más grande y largo | La cantidad de la envolvente de la altura | +50 % son 2 octavas, +75 % son 3 |
+| Un disparo más rápido | **Decay** de la envolvente de la altura (ENV 2) | 0,06 s en la ráfaga, 0,32 s en el disparo |
+| Una cola más corta o más larga | **Decay** de ENV 1, el volumen, con **Sustain** a 0 | de 75 ms a 0,45 s |
+| Un tono metálico que resuena | El tipo de filtro **Biquad BP**, con su **Q** más alto | de 440 a 500 Hz, Q de 1,5 a 2 |
+| Un golpe de ruido al principio | **Noise**, abierto un instante por ENV 3 | 20 ms |
+| Un sonido más grueso | **Unison** y **Detune** del oscilador | 3 voces, Detune 15 |
+| Espacio alrededor | La mezcla de **Delay** y **Reverb** | del 15 al 20 % |
+
+Conviene conocer un límite. Una envolvente de la altura mueve la perilla **Semi** de un oscilador, que va de −24 a
++24 semitonos, y la suma de la perilla y su envolvente no sale de ese rango. Para caer tres octavas, los presets de
+abajo ponen primero **Semi** en −24 (o −12), y así dejan sitio para que la envolvente suba el principio de la nota.
+
+## Cinco láseres, cinco presets
+
+Los cinco son del pack [Sonidos láser y de armas sci-fi gratis](/es/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+Las cifras son los ajustes de cada preset.
+
+| Láser | Qué se mueve | Las cifras |
+|---|---|---|
+| <OpenPreset preset='laser-zing-shot' inline />, un disparo | La altura cae en dos osciladores, una sierra y una senoidal una octava más arriba, a través de un filtro de banda | Cae 3 octavas en 0,32 s, se apaga en 0,45 s, filtro de banda en 500 Hz |
+| <OpenPreset preset='blaster-shot' inline /> | Una caída del mismo tamaño, más rápida, en una senoidal bajo una sierra una octava más arriba, con un golpe de ruido blanco brillante al principio | Cae 3 octavas en 0,14 s, ruido durante 20 ms, filtro de banda en 440 Hz |
+| <OpenPreset preset='rapid-fire-laser' inline />, un disparo de estilo 8 bits | Una onda cuadrada, con una senoidal más suave debajo, cae tan rápido que el disparo es un pitido corto | Cae 30 semitonos en 0,06 s, la nota dura 75 ms |
+| <OpenPreset preset='weapon-charge-up' inline /> | La altura sube y se queda arriba mientras un LFO sacude el volumen cada vez más rápido | Sube 3 octavas en 1,5 s y se mantiene mientras pulsas la tecla |
+| <OpenPreset preset='laser-beam-continuous' inline /> | Un zumbido que dura mientras mantienes la tecla: un disparo corto y luego seis voces desafinadas, un temblor muy rápido de la altura que zumba, ruido y un filtro paso bajo resonante | Un disparo de 23 semitonos en 70 ms y luego estable |
+
+## Crea un láser desde Init
+
+<Try title='Un disparo desde cero' preset='laser-zing-shot'>
+
+1. Carga *Init* (la flecha circular junto al nombre del preset). Haz clic en la pestaña **ENV 1**, baja **Hold** y
+   **Sustain** a 0 y sube **Decay** hasta unos 0,3 s. Pulsa la <kbd>Q</kbd>: una sierra corta y seca.
+2. Arrastra la pestaña **ENV 2** al recuadro **Semi** de Osc 1. La ruta aparece al +50 %, que son 24 semitonos.
+3. Pulsa la <kbd>Q</kbd> varias veces, luego haz clic en la pestaña **ENV 2** y baja su **Decay** de 0,5 s a unos
+   0,15 s. Vuelve a tocar.
+4. Toca teclas más agudas y más graves.
+5. Enciende el filtro con un clic en su título, haz clic en el nombre de su tipo y elige **Biquad BP** en **Band
+   Pass**. Pon **Cutoff** en unos 500 Hz y **Q** en unos 1,5, y vuelve a tocar.
+
+Deberías oír cada nota empezar dos octavas más arriba y caer hasta su propia altura: un disparo láser. Con un
+**Decay** más corto en ENV 2 el disparo es más rápido y seco, y el filtro de banda lo vuelve más estrecho y metálico,
+con un timbre que resuena hacia los 500 Hz.
+El preset de abajo cae tres octavas, añade una senoidal
+una octava por encima de la sierra, barre también su filtro de banda con ENV 2 y añade un chorus y ecos cortos.
+
+</Try>
+
+<Try title='Convierte el disparo en una carga' preset='weapon-charge-up'>
+
+1. Parte del disparo del ejercicio anterior. El botón al final de este ejercicio abre el preset terminado.
+2. En **ENV 2**, sube **Attack** hasta unos 1,5 s y **Sustain** hasta 100.
+3. En **ENV 1**, vuelve a subir **Sustain** hasta 100.
+4. Mantén pulsada la <kbd>Q</kbd> dos segundos y luego suéltala.
+
+Deberías oír la altura subir durante segundo y medio, dos octavas, y quedarse arriba hasta que sueltas la tecla: la
+envolvente ahora sube donde antes caía. El preset de abajo sube tres octavas y añade un LFO que sacude el volumen;
+ENV 2 también acelera ese LFO, así que el temblor va más rápido a medida que crece la carga.
+
+</Try>
+
+<Try title='Añade un golpe de ruido: el blaster' preset='blaster-shot'>
+
+1. Abre *Blaster Shot* con el botón al final de este ejercicio y pulsa la <kbd>Q</kbd> varias veces.
+2. Haz clic en el título de **Noise** para apagarlo y vuelve a tocar. Luego enciéndelo otra vez.
+3. Haz clic en la pestaña **ENV 1** y sube **Decay** de 0,22 s a unos 0,5 s, para que la nota dure más.
+4. Haz clic en la pestaña **ENV 2** y sube **Decay** de 0,14 s a unos 0,4 s, luego bájalo a unos 0,05 s, tocando una
+   nota con cada ajuste.
+
+Deberías oír que el disparo pierde su golpe inicial sin el ruido: ENV 3 abre el ruido solo 20 ms al principio de cada
+nota. Con un **Decay** más largo en ENV 2 el blaster se vuelve un disparo de ciencia ficción más lento, y con uno más
+corto, un disparo muy breve.
+
+</Try>
+
+## Cómo guardar un láser en WAV
+
+Cada uno de los cinco presets trae un clip corto. Abre el preset y haz clic en **.wav** en la cabecera del piano
+roll (en un ordenador, la ficha del preset en la ventana Presets también tiene uno). El archivo es el clip tocado con el sonido tal como está ahora, así que incluye los cambios que hiciste en las perillas. En el diálogo de exportación eliges
+16 bits, 24 bits o 32 bits float, 44,1 o 48 kHz, y si conservas la cola de los ecos (**Clip + tail**). Todos los
+pasos están en [el manual](/es/manual/primeros-pasos/#cómo-exporto-un-clip-como-wav).
+
+## Preguntas frecuentes
+
+### ¿Puedo usar estos sonidos láser en mi juego o mi vídeo?
+
+Sí. Los sonidos de los packs son gratis y libres de derechos con licencia CC0: puedes usarlos en videojuegos, vídeos
+y apps, también comerciales, sin citar al autor.
+
+### ¿Cómo hago un sonido láser de 8 bits?
+
+Usa una onda cuadrada y una caída muy rápida. *Rapid Fire Laser* toca el frame 5 de *Basic Shapes*, una cuadrada, y
+su altura cae 30 semitonos en 0,06 s, así que cada nota es un pitido de 75 ms. Tócalo con un ritmo rápido para una
+ráfaga. Las recetas de los otros sonidos clásicos de 8 bits, de una moneda a una explosión, están en
+[Cómo hacer sonidos de 8 bits](/es/diseno-de-sonido/como-hacer-sonidos-de-8-bits/).
+
+### ¿Necesito instalar un plugin o comprar un sintetizador?
+
+No. Chisper funciona en Chrome, Edge, Firefox o Safari (16.4 o posterior), en un ordenador, un Chromebook o un
+móvil. No necesita cuenta para tocar, cambiar y exportar un sonido.
+
+### ¿Por qué mi láser suena como una sirena?
+
+Una sirena es una altura que se mueve despacio y va y viene. Un láser cae una vez y rápido. Acorta **Decay** en la
+envolvente de la altura, deja **Sustain** en 0 y comprueba que ningún LFO mueva la altura.
+
+## ¿Y ahora qué?
+
+- Cómo funcionan las envolventes, los LFO y las rutas, con más ejercicios:
+  [Modulación](/es/manual/modulacion-envolventes-lfo/).
+- Qué son las ondas de un oscilador y cómo una tabla cambia el sonido:
+  [¿Qué es la síntesis wavetable?](/es/aprende/que-es-la-sintesis-wavetable/)
+- Escucha todos los sonidos del pack y abre el que te guste:
+  [Sonidos láser y de armas sci-fi gratis](/es/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+- Los demás sonidos que necesita un juego, evento por evento, con un sonido gratis para cada uno: [Sonidos para
+  videojuegos](/es/diseno-de-sonido/sonidos-para-videojuegos/).
+- O [abre Chisper](/?ref=seo-how-to-make-a-laser-sound) y empieza desde *Init*.

@@ -1,0 +1,149 @@
+---
+title: 'How to Make a Laser Sound Effect: 5 Free Synth Recipes'
+h1: 'How to make a laser sound effect, step by step'
+description: 'A laser sound is a pitch that falls fast. Build a pew, a blaster, a charge-up and a beam on a free browser synth, then save each one as a WAV.'
+nav: 'How to make a laser sound'
+updated: 2026-12-18
+preset: laser-zing-shot
+cover:
+  src: ../covers/how-to-make-a-laser-sound.webp
+  alt: 'The pitch of four lasers as lines of light: a zing and a blaster fall steeply, a charge-up rises across them, a beam holds still, their harmonics faint above'
+---
+A laser sound effect is a bright tone whose pitch falls fast: the note often starts two or three octaves above where it
+ends and drops in a fraction of a second, while its volume starts at once and fades quickly. The falling pitch is the
+"pew". A synth does this with two envelopes: one moves the pitch down, and the other makes the note short. How far
+the pitch falls and how fast it falls are two separate knobs, and together they shape the shot.
+
+This page builds that recipe step by step and then changes it into a blaster, a burst of rapid fire, a charge-up and
+a beam. Every example opens as a preset in Chisper, a free synth that runs in the browser with nothing to install,
+and all five can be heard first on the page of their
+[free pack](/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/). You can then save the sound as a WAV.
+
+## The laser recipe in one minute
+
+1. **A bright wave.** A saw or a square has many harmonics, so the fall is easy to hear. A sine alone sounds soft.
+2. **An envelope on the pitch.** The pitch starts high and falls to the note. The amount of the envelope sets how
+   far the pitch falls (24 semitones is two octaves), and its **Decay** sets how fast.
+3. **A short envelope on the volume.** It starts at once (**Attack** near 0), has no **Sustain**, and fades over
+   **Decay**, a little longer than the fall.
+4. **A filter for color.** A band pass filter with some resonance gives the shot its narrow, ringing tone.
+5. **A little space.** A short delay and some reverb make a dry beep sound as if it were played in a room.
+
+## What each knob does to a laser
+
+| You want | Change this | In the presets below |
+|---|---|---|
+| A bigger, longer zap | The amount of the envelope on the pitch | +50% is 2 octaves, +75% is 3 |
+| A faster shot | **Decay** of the pitch envelope (ENV 2) | 0.06 s for rapid fire, 0.32 s for a pew |
+| A shorter or longer tail | **Decay** of ENV 1, the volume, with **Sustain** at 0 | 75 ms to 0.45 s |
+| A ringing, metallic tone | Filter type **Biquad BP**, its **Q** raised | 440 to 500 Hz, Q 1.5 to 2 |
+| A crack at the start | **Noise**, opened for a moment by ENV 3 | 20 ms |
+| A thicker sound | **Unison** and **Detune** of the oscillator | 3 voices, Detune 15 |
+| Space around it | The mix of **Delay** and **Reverb** | 15 to 20% |
+
+One limit is worth knowing. An envelope on the pitch moves the **Semi** knob of an oscillator, which goes from −24 to
++24 semitones, and the sum of the knob and its envelope stays inside that range. To fall three octaves, the presets
+below set **Semi** to −24 (or −12) first, which leaves room for the envelope to lift the start of the note.
+
+## Five lasers, five presets
+
+All five come from the free pack [Free Laser & Sci Fi Weapon Sound Effects](/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+The numbers are each preset's own settings.
+
+| Laser | What moves | The numbers |
+|---|---|---|
+| <OpenPreset preset='laser-zing-shot' inline />, a pew | The pitch falls on two oscillators, a saw and a sine an octave above it, through a band pass filter | Falls 3 octaves in 0.32 s, fades in 0.45 s, band pass at 500 Hz |
+| <OpenPreset preset='blaster-shot' inline /> | A fall of the same size, faster, on a sine under a saw an octave up, with a burst of bright white noise at the start | Falls 3 octaves in 0.14 s, noise for 20 ms, band pass at 440 Hz |
+| <OpenPreset preset='rapid-fire-laser' inline />, an 8-bit style shot | A square wave, with a quieter sine under it, falls so fast that the shot is a short blip | Falls 30 semitones in 0.06 s, the note lasts 75 ms |
+| <OpenPreset preset='weapon-charge-up' inline /> | The pitch rises and stays up while an LFO shakes the volume faster and faster | Rises 3 octaves in 1.5 s, holds while the key is down |
+| <OpenPreset preset='laser-beam-continuous' inline /> | A hum that lasts while you hold the key: a short zap, then six detuned voices, a very fast shake of the pitch that buzzes, noise and a resonant low pass filter | Zap of 23 semitones in 70 ms, then steady |
+
+## Build a laser from Init
+
+<Try title='A pew from scratch' preset='laser-zing-shot'>
+
+1. Load *Init* (the circular arrow by the preset name). Click the **ENV 1** tab, turn **Hold** and **Sustain** down
+   to 0 and **Decay** up to about 0.3 s. Press <kbd>Q</kbd>: a short, plucked saw.
+2. Drag the **ENV 2** tab onto the **Semi** box of Osc 1. The route lands at +50%, which is 24 semitones.
+3. Press <kbd>Q</kbd> a few times, then click the **ENV 2** tab and turn its **Decay** down from 0.5 s to about
+   0.15 s. Play again.
+4. Play higher and lower keys.
+5. Switch the Filter on with a click on its title, click the name of its type and pick **Biquad BP** under **Band
+   Pass**. Turn **Cutoff** to about 500 Hz and **Q** to about 1.5, and play again.
+
+You should hear every note start two octaves up and drop to its own pitch: a pew. With a shorter **Decay** on ENV 2
+the shot is faster and snappier, and the band pass filter makes it narrower and more metallic,
+ringing around 500 Hz. The preset below falls three octaves,
+adds a sine an octave above the saw, sweeps its band pass filter with ENV 2 as well, and adds a chorus and short
+echoes.
+
+</Try>
+
+<Try title='Turn the pew into a charge-up' preset='weapon-charge-up'>
+
+1. Start from the pew of the exercise above. The button at the end of this box opens the finished preset instead.
+2. On **ENV 2**, turn **Attack** up to about 1.5 s and **Sustain** up to 100.
+3. On **ENV 1**, turn **Sustain** back up to 100.
+4. Hold <kbd>Q</kbd> for two seconds, then let go.
+
+You should hear the pitch rise for a second and a half, two octaves up, and stay there until you let go: the
+envelope now climbs where it used to fall. The preset below rises three octaves and adds an LFO that shakes the
+volume, with ENV 2 also turning up the speed of the LFO, so the shaking gets faster as the charge builds.
+
+</Try>
+
+<Try title='Add a crack: the blaster' preset='blaster-shot'>
+
+1. Open *Blaster Shot* with the button at the end of this box and press <kbd>Q</kbd> a few times.
+2. Click the title of **Noise** to switch it off, and play again. Then switch it back on.
+3. Click the **ENV 1** tab and turn **Decay** up from 0.22 s to about 0.5 s, so that the note lasts longer.
+4. Click the **ENV 2** tab and turn **Decay** from 0.14 s up to about 0.4 s, then down to about 0.05 s, playing a
+   note at each setting.
+
+You should hear the shot lose its crack when the noise is off: ENV 3 opens the noise for only 20 ms at the start of
+each note. With a longer **Decay** on ENV 2 the blaster turns into a slower, sci-fi pew, and with a shorter one it
+becomes a short zap.
+
+</Try>
+
+## How to save a laser as a WAV
+
+Each of the five presets comes with a short clip. Open the preset, then click **.wav** in the header of the piano
+roll (on a computer, the card of the preset in the Presets window has one too). The file is the clip played by the
+sound as it is now, so the knobs you changed are in it. The export dialog lets you choose 16-bit, 24-bit or 32-bit
+float, 44.1 or 48 kHz, and whether to keep the tail of the echoes (**Clip + tail**). All the steps are in
+[the manual](/manual/getting-started/#how-do-i-export-a-clip-as-a-wav).
+
+## Questions people ask
+
+### Can I use these laser sounds in my game or video?
+
+Yes. The sounds of the packs are free and royalty free under CC0: you can use them in games, videos and apps,
+commercial ones included, with no credit needed.
+
+### How do I make an 8-bit laser sound?
+
+Use a square wave and a very fast fall. *Rapid Fire Laser* plays frame 5 of *Basic Shapes*, a square, and its pitch
+falls 30 semitones in 0.06 s, so each note is a 75 ms blip. Play it in a fast rhythm for a burst of fire. The
+recipes of the other classic 8-bit sounds, from a coin to an explosion, are in
+[How to make 8-bit sound effects](/sound-design/how-to-make-8-bit-sound-effects/).
+
+### Do I need to install a plugin or buy a synth?
+
+No. Chisper runs in Chrome, Edge, Firefox or Safari (16.4 or later), on a computer, a Chromebook or a phone. It needs
+no account to play, change and export a sound.
+
+### Why does my laser sound like a siren?
+
+A siren is a pitch that moves slowly and goes back and forth. A laser falls once and fast. Shorten **Decay** on the
+envelope of the pitch, keep **Sustain** at 0, and make sure no LFO moves the pitch.
+
+## Next steps
+
+- How envelopes, LFOs and routes work, with more exercises: [Modulation](/manual/modulation-envelopes-lfo/).
+- What the waves of an oscillator are and how a table changes the sound:
+  [What is wavetable synthesis?](/learn/what-is-wavetable-synthesis/)
+- Hear every sound of the pack and open the one you like: [Free Laser & Sci Fi Weapon Sound Effects](/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+- The other sounds a game needs, event by event, with a free sound for each: [Sound effects for
+  games](/sound-design/sound-effects-for-games/).
+- Or [open Chisper](/?ref=seo-how-to-make-a-laser-sound) and start from *Init*.

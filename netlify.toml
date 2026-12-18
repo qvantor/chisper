@@ -109,9 +109,9 @@
   status = 200
   force = true
 
-# the folders of the manual and of Learn (apps/site) have no page of their own: each opens its hub, the Getting
-# started of the manual and the first article of Learn, in its language (Netlify takes a path with and without its
-# trailing slash alike)
+# the folders of the manual, of Learn and of Sound design (apps/site) have no page of their own: each opens its hub,
+# the Getting started of the manual and the first article of the others, in its language (Netlify takes a path with
+# and without its trailing slash alike)
 [[redirects]]
   from = "/manual/"
   to = "/manual/getting-started/"
@@ -140,4 +140,19 @@
 [[redirects]]
   from = "/de/lernen/"
   to = "/de/lernen/was-ist-wavetable-synthese/"
+  status = 301
+
+[[redirects]]
+  from = "/sound-design/"
+  to = "/sound-design/sound-effects-for-games/"
+  status = 301
+
+[[redirects]]
+  from = "/es/diseno-de-sonido/"
+  to = "/es/diseno-de-sonido/sonidos-para-videojuegos/"
+  status = 301
+
+[[redirects]]
+  from = "/de/sounddesign/"
+  to = "/de/sounddesign/game-sounds/"
   status = 301

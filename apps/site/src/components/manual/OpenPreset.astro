@@ -1,26 +1,65 @@
 ---
-import { MESSAGES } from '../../i18n';
+import { MESSAGES, fill } from '../../i18n';
 import { presetUrl } from '../../i18n/locales';
 import { presetOf, type PresetKey } from '../../manual/open-preset';
 import { langOf } from '../../manual/pages';
 
 interface Props {
-  // a preset of a clip of the landing or of the manual's list
+  // a preset of a clip of the landing, of the manual's list or of an article's
   preset: PresetKey;
+  // in a row of a table that names it: the name of the preset as a small key, in place of its name in the text
+  inline?: boolean;
 }
 
 // the synth on a preset where what the text is about can be heard
 const m = MESSAGES[langOf(Astro.url.pathname)];
 const preset = presetOf(Astro.props.preset);
+const label = fill(m.packs.openSound, { name: preset.name });
 ---
 
-<a class='key key-ghost open-preset' href={presetUrl(preset.presetId)}>
-  {m.card.open}: {preset.name}
-</a>
+{Astro.props.inline ? (
+  <a
+    class='key key-ghost open-preset inline'
+    href={presetUrl(preset.presetId)}
+    aria-label={label}
+    title={label}
+  >
+    {preset.name}
+    <span class='arrow' aria-hidden='true'>
+      →
+    </span>
+  </a>
+) : (
+  <a class='key key-ghost open-preset' href={presetUrl(preset.presetId)}>
+    {m.card.open}: {preset.name}
+  </a>
+)}
 
 <style>
   .open-preset {
     min-height: 40px;
     font-size: 12px;
+  }
+
+  /* a key in the line of a cell: the name as the text has it, not the caps of a key */
+  .inline {
+    gap: 6px;
+    min-height: 28px;
+    margin: 2px 0;
+    padding: 0 10px;
+    font-size: 14px;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    vertical-align: middle;
+    color: var(--text);
+  }
+
+  .inline:hover {
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .arrow {
+    color: var(--accent);
   }
 </style>

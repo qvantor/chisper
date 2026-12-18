@@ -39,7 +39,9 @@ export const getStaticPaths = async () => {
     for (const id of ids) {
       const [lang, page] = id.split('/');
       if (!(LANGS as readonly string[]).includes(lang) || !page || !isSitePage(section, page))
-        throw new Error(`src/content/${section}/${id}.mdx is no page of the section (src/manual/pages.ts)`);
+        throw new Error(
+          `src/content/${section}/${id}.mdx is no page of the section (src/manual/pages.ts, src/content/<section>/articles.ts)`
+        );
     }
     await Promise.all(LANGS.map((lang) => sectionEntries(section, lang)));
   }
