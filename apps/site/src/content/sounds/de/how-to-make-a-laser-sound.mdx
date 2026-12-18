@@ -1,0 +1,156 @@
+---
+title: 'Laser-Sound erstellen: 5 Rezepte mit einem kostenlosen Synth'
+h1: 'Laser-Soundeffekt erstellen, Schritt für Schritt'
+description: 'Ein Laser-Sound ist eine Tonhöhe, die schnell fällt. Bau Schuss, Blaster, Aufladesound und Strahl im kostenlosen Browser-Synth und speichere sie als WAV.'
+nav: 'Laser-Sound erstellen'
+updated: 2026-12-18
+preset: laser-zing-shot
+cover:
+  src: ../covers/how-to-make-a-laser-sound.webp
+  alt: 'Die Tonhöhe von vier Lasern als Lichtlinien: ein Zing und ein Blaster fallen steil, ein Aufladesound steigt quer durch sie, ein Strahl bleibt stehen, ihre Teiltöne schwach darüber'
+---
+Ein Laser-Soundeffekt ist ein heller Ton, dessen Tonhöhe schnell fällt: Die Note beginnt oft zwei oder drei Oktaven über
+ihrem Ende und fällt in einem Bruchteil einer Sekunde, während ihre Lautstärke sofort einsetzt und schnell
+verklingt. Die fallende Tonhöhe ist das „Piu“. Ein Synthesizer macht das mit zwei Hüllkurven: Eine zieht die
+Tonhöhe nach unten, die andere macht die Note kurz. Wie weit die Tonhöhe fällt und wie schnell, sind zwei getrennte
+Regler, und zusammen formen sie den Schuss.
+
+Diese Seite baut das Rezept Schritt für Schritt auf und macht daraus dann einen Blaster, eine Salve, einen
+Aufladesound und einen Strahl. Jedes Beispiel öffnet sich als Preset in Chisper, einem kostenlosen Synth, der im
+Browser läuft, ohne Installation, und alle fünf kannst du vorher auf der Seite ihres
+[kostenlosen Packs](/de/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/) anhören. Danach kannst du den
+Sound als WAV speichern.
+
+## Das Laser-Rezept in einer Minute
+
+1. **Eine helle Welle.** Ein Sägezahn oder ein Rechteck hat viele Teiltöne, daher ist der Abfall der Tonhöhe gut zu hören. Ein
+   Sinus allein klingt weich.
+2. **Eine Hüllkurve für die Tonhöhe.** Die Tonhöhe beginnt oben und fällt bis zur Note. Die Stärke der Hüllkurve
+   bestimmt, wie weit sie fällt (24 Halbtöne sind zwei Oktaven), ihr **Decay**, wie schnell.
+3. **Eine kurze Hüllkurve für die Lautstärke.** Sie setzt sofort ein (**Attack** nahe 0), hat kein **Sustain** und
+   verklingt über **Decay**, etwas länger als der Abfall der Tonhöhe.
+4. **Ein Filter für die Farbe.** Ein Bandfilter mit etwas Resonanz gibt dem Schuss seinen engen, metallischen Ton.
+5. **Etwas Raum.** Ein kurzes Delay und etwas Reverb lassen einen trockenen Piepton klingen, als käme er aus einem
+   Raum.
+
+## Was jeder Regler mit einem Laser macht
+
+| Du willst | Ändere das | In den Presets unten |
+|---|---|---|
+| Einen größeren, längeren Schuss | Die Stärke der Hüllkurve für die Tonhöhe | +50 % sind 2 Oktaven, +75 % sind 3 |
+| Einen schnelleren Schuss | **Decay** der Hüllkurve der Tonhöhe (ENV 2) | 0,06 s bei der Salve, 0,32 s beim Schuss |
+| Einen kürzeren oder längeren Ausklang | **Decay** von ENV 1, der Lautstärke, mit **Sustain** auf 0 | 75 ms bis 0,45 s |
+| Einen klingenden, metallischen Ton | Filtertyp **Biquad BP**, sein **Q** höher | 440 bis 500 Hz, Q 1,5 bis 2 |
+| Einen Knacks am Anfang | **Noise**, von ENV 3 kurz geöffnet | 20 ms |
+| Einen dickeren Sound | **Unison** und **Detune** des Oszillators | 3 Stimmen, Detune 15 |
+| Raum drumherum | Der Anteil von **Delay** und **Reverb** | 15 bis 20 % |
+
+Eine Grenze solltest du kennen. Eine Hüllkurve für die Tonhöhe bewegt den Regler **Semi** eines Oszillators, der von
+−24 bis +24 Halbtönen reicht, und die Summe aus Regler und Hüllkurve bleibt in diesem Bereich. Um drei Oktaven zu
+fallen, stellen die Presets unten **Semi** zuerst auf −24 (oder −12): So bleibt Platz, damit die Hüllkurve den
+Anfang der Note anheben kann.
+
+## Fünf Laser, fünf Presets
+
+Alle fünf stammen aus dem kostenlosen Pack [Laser-Sounds: kostenlose Sci-Fi-Waffen-Soundeffekte](/de/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+Die Zahlen sind die Einstellungen des jeweiligen Presets.
+
+| Laser | Was sich bewegt | Die Zahlen |
+|---|---|---|
+| <OpenPreset preset='laser-zing-shot' inline />, ein Schuss | Die Tonhöhe fällt auf zwei Oszillatoren, einem Sägezahn und einem Sinus eine Oktave darüber, durch ein Bandfilter | Fällt 3 Oktaven in 0,32 s, verklingt in 0,45 s, Bandfilter bei 500 Hz |
+| <OpenPreset preset='blaster-shot' inline /> | Ein gleich großer Abfall, schneller, auf einem Sinus unter einem Sägezahn eine Oktave höher, mit einem Stoß hellen weißen Rauschens am Anfang | Fällt 3 Oktaven in 0,14 s, Rauschen für 20 ms, Bandfilter bei 440 Hz |
+| <OpenPreset preset='rapid-fire-laser' inline />, ein Schuss im 8-Bit-Stil | Ein Rechteck, mit einem leiseren Sinus darunter, fällt so schnell ab, dass der Schuss ein kurzer Piepton ist | Fällt 30 Halbtöne in 0,06 s, die Note dauert 75 ms |
+| <OpenPreset preset='weapon-charge-up' inline /> | Die Tonhöhe steigt und bleibt oben, während ein LFO die Lautstärke immer schneller schüttelt | Steigt 3 Oktaven in 1,5 s, hält, solange die Taste gedrückt ist |
+| <OpenPreset preset='laser-beam-continuous' inline /> | Ein Brummen, solange du die Taste hältst: ein kurzer Schuss, dann sechs verstimmte Stimmen, ein sehr schnelles Zittern der Tonhöhe, das brummt, Rauschen und ein resonanter Tiefpassfilter | Ein Schuss von 23 Halbtönen in 70 ms, dann gleichmäßig |
+
+## Einen Laser aus Init bauen
+
+<Try title='Ein Schuss von Grund auf' preset='laser-zing-shot'>
+
+1. Lade *Init* (der Kreispfeil neben dem Preset-Namen). Klick auf den Tab **ENV 1**, dreh **Hold** und
+   **Sustain** auf 0 und **Decay** auf etwa 0,3 s. Drück <kbd>Q</kbd>: ein kurzer, gezupfter Sägezahn.
+2. Zieh den Tab **ENV 2** auf das Feld **Semi** von Osc 1. Die Route entsteht bei +50 %, das sind 24 Halbtöne.
+3. Drück ein paarmal <kbd>Q</kbd>, klick dann auf den Tab **ENV 2** und dreh sein **Decay** von 0,5 s auf etwa
+   0,15 s herunter. Spiel noch einmal.
+4. Spiel höhere und tiefere Tasten.
+5. Schalte das Filter mit einem Klick auf seinen Titel ein, klick auf den Namen seines Typs und wähl **Biquad BP**
+   unter **Band Pass**. Dreh **Cutoff** auf etwa 500 Hz und **Q** auf etwa 1,5 und spiel noch einmal.
+
+Du solltest hören, wie jede Note zwei Oktaven höher beginnt und auf ihre eigene Tonhöhe fällt: ein Laserschuss. Mit
+einem kürzeren **Decay** auf ENV 2 ist der Schuss schneller und knackiger, und das Bandfilter macht ihn enger und
+metallischer, mit einem Klingen um 500 Hz. Das Preset unten fällt drei Oktaven, legt
+einen Sinus eine Oktave über den Sägezahn, fährt sein Bandfilter ebenfalls mit ENV 2 und fügt einen Chorus und
+kurze Echos hinzu.
+
+</Try>
+
+<Try title='Aus dem Schuss wird ein Aufladesound' preset='weapon-charge-up'>
+
+1. Fang mit dem Schuss aus der Übung oben an. Die Taste am Ende dieses Kastens öffnet stattdessen das fertige Preset.
+2. Dreh bei **ENV 2** **Attack** auf etwa 1,5 s und **Sustain** auf 100.
+3. Dreh bei **ENV 1** **Sustain** wieder auf 100.
+4. Halte <kbd>Q</kbd> zwei Sekunden lang und lass dann los.
+
+Du solltest hören, wie die Tonhöhe anderthalb Sekunden lang um zwei Oktaven steigt und oben bleibt, bis du loslässt:
+Die Hüllkurve steigt jetzt dort, wo sie vorher fiel. Das Preset unten steigt drei Oktaven und fügt einen LFO hinzu,
+der die Lautstärke schüttelt; ENV 2 macht diesen LFO außerdem schneller, sodass das Zittern zunimmt, während sich die
+Waffe auflädt.
+
+</Try>
+
+<Try title='Ein Knacks dazu: der Blaster' preset='blaster-shot'>
+
+1. Öffne *Blaster Shot* mit der Taste am Ende dieses Kastens und drück ein paarmal <kbd>Q</kbd>.
+2. Klick auf den Titel von **Noise**, um es auszuschalten, und spiel noch einmal. Schalte es dann wieder ein.
+3. Klick auf den Tab **ENV 1** und dreh **Decay** von 0,22 s auf etwa 0,5 s, damit die Note länger klingt.
+4. Klick auf den Tab **ENV 2** und dreh **Decay** von 0,14 s auf etwa 0,4 s, dann herunter auf etwa 0,05 s, und
+   spiel bei jeder Einstellung eine Note.
+
+Du solltest hören, wie der Schuss ohne Rauschen seinen Knacks verliert: ENV 3 öffnet das Rauschen nur 20 ms lang am
+Anfang jeder Note. Mit einem längeren **Decay** auf ENV 2 wird der Blaster zu einem langsameren Sci-Fi-Schuss, mit
+einem kürzeren zu einem kurzen Zap.
+
+</Try>
+
+## Einen Laser als WAV speichern
+
+Jedes der fünf Presets bringt einen kurzen Clip mit. Öffne das Preset und klick auf **.wav** in der Kopfzeile der
+Piano Roll (am Computer gibt es **.wav** auch auf der Karte des Presets im Fenster Presets). Die Datei enthält den Clip, gespielt mit dem Sound in seinem jetzigen Zustand, also auch deine Änderungen an den Reglern. Im Export-Dialog wählst du
+16 Bit, 24 Bit oder 32 Bit Float, 44,1 oder 48 kHz und ob der Ausklang der Echos bleibt (**Clip + tail**). Alle
+Schritte stehen in [der Anleitung](/de/anleitung/erste-schritte/#wie-exportiere-ich-einen-clip-als-wav).
+
+## Häufige Fragen
+
+### Darf ich diese Laser-Sounds in meinem Spiel oder Video verwenden?
+
+Ja. Die Sounds der Packs sind kostenlos und lizenzfrei unter CC0: Du kannst sie in Spielen, Videos und Apps
+verwenden, auch kommerziellen, ohne Namensnennung.
+
+### Wie mache ich einen 8-Bit-Laser-Sound?
+
+Nimm ein Rechteck und einen sehr schnellen Abfall. *Rapid Fire Laser* spielt Frame 5 von *Basic Shapes*, ein Rechteck,
+und seine Tonhöhe fällt 30 Halbtöne in 0,06 s, sodass jede Note ein Piepton von 75 ms ist. Spiel es in einem
+schnellen Rhythmus für eine Salve. Die Rezepte der anderen klassischen 8-Bit-Sounds, von der Münze bis zur Explosion,
+stehen in [8-Bit-Sounds erstellen](/de/sounddesign/8-bit-sounds-erstellen/).
+
+### Muss ich ein Plugin installieren oder einen Synth kaufen?
+
+Nein. Chisper läuft in Chrome, Edge, Firefox oder Safari (ab 16.4), auf dem Computer, einem Chromebook oder dem
+Smartphone. Zum Spielen, Ändern und Exportieren eines Sounds brauchst du kein Konto.
+
+### Warum klingt mein Laser wie eine Sirene?
+
+Eine Sirene ist eine Tonhöhe, die sich langsam auf und ab bewegt. Ein Laser fällt einmal und schnell. Verkürze
+**Decay** an der Hüllkurve der Tonhöhe, lass **Sustain** auf 0 und prüf, dass kein LFO die Tonhöhe bewegt.
+
+## Wie geht es weiter?
+
+- Wie Hüllkurven, LFOs und Routen funktionieren, mit weiteren Übungen:
+  [Modulation](/de/anleitung/modulation-huellkurven-lfo/).
+- Was die Wellen eines Oszillators sind und wie eine Tabelle den Sound verändert:
+  [Was ist Wavetable-Synthese?](/de/lernen/was-ist-wavetable-synthese/)
+- Hör dir alle Sounds des Packs an und öffne den, der dir gefällt:
+  [Laser-Sounds: kostenlose Sci-Fi-Waffen-Soundeffekte](/de/packs/sci-fi-weapon-sfx-lasers-blasters-charge-ups-zaps/).
+- Die anderen Sounds, die ein Spiel braucht, Ereignis für Ereignis, mit einem kostenlosen Sound für jedes:
+  [Game-Sounds](/de/sounddesign/game-sounds/).
+- Oder [öffne Chisper](/?ref=seo-how-to-make-a-laser-sound) und fang mit *Init* an.

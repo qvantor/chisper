@@ -1,22 +1,30 @@
-// The articles of the site beside the landing, in two sections: the manual (how to use Chisper) and Learn (what a
-// synth does, for a reader who may not know Chisper yet). A page has an id, the same in every language (its text is
+// The articles of the site beside the landing, in three sections: the manual (how to use Chisper), Learn (what a
+// synth does, for a reader who may not know Chisper yet) and Sound design (how to make a sound, which ones a project
+// needs: for a reader who came for a sound). A page has an id, the same in every language (its text is
 // src/content/<section>/<lang>/<id>.mdx), a path of its own in each language (written for the searches of that
 // language, as the landing), and its place in the nav of its section (also the order of prev/next). The landing and
-// the pages are the groups of versions the head and the sitemap link to each other.
+// the pages are the groups of versions the head and the sitemap link to each other. The articles of Learn and of Sound
+// design are those of src/content/<section>/articles.ts (their ids, their order and their slugs), beside their texts.
+import { LEARN_ARTICLES } from '../content/learn/articles.ts';
+import { SOUND_ARTICLES } from '../content/sounds/articles.ts';
 import { DEFAULT_LANG, LANGS, LOCALES, SITE, absolute, type Lang } from '../i18n/locales.ts';
 
 export const MANUAL_PAGES = ['getting-started', 'modulation', 'wavetables', 'effects', 'midi'] as const;
-export const LEARN_PAGES = ['wavetable-synthesis'] as const;
 export type ManualPage = (typeof MANUAL_PAGES)[number];
-export type LearnPage = (typeof LEARN_PAGES)[number];
-export type SitePage = ManualPage | LearnPage;
+export type LearnPage = (typeof LEARN_ARTICLES)[number]['id'];
+export const LEARN_PAGES: readonly LearnPage[] = LEARN_ARTICLES.map((article) => article.id);
+export type SoundPage = (typeof SOUND_ARTICLES)[number]['id'];
+export const SOUND_PAGES: readonly SoundPage[] = SOUND_ARTICLES.map((article) => article.id);
+export type SitePage = ManualPage | LearnPage | SoundPage;
 
-export const SECTIONS = ['manual', 'learn'] as const;
+// Sound design is `sounds` in the code (its folder of texts, its messages)
+export const SECTIONS = ['manual', 'learn', 'sounds'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const SECTION_PAGES: Record<Section, readonly SitePage[]> = {
   manual: MANUAL_PAGES,
   learn: LEARN_PAGES,
+  sounds: SOUND_PAGES,
 };
 
 const SECTION_OF = Object.fromEntries(
@@ -33,10 +41,12 @@ export const isSitePage = (section: Section, id: string): id is SitePage =>
 export const SECTION_BASE: Record<Section, Record<Lang, string>> = {
   manual: { en: '/manual/', es: '/es/manual/', de: '/de/anleitung/' },
   learn: { en: '/learn/', es: '/es/aprende/', de: '/de/lernen/' },
+  sounds: { en: '/sound-design/', es: '/es/diseno-de-sonido/', de: '/de/sounddesign/' },
 };
 
-// the slug of each page in each language (a language missing is a type error)
-export const SLUGS: Record<SitePage, Record<Lang, string>> = {
+// the slug of each page in each language (a language missing is a type error): of the manual here, of the articles in
+// src/content/<section>/articles.ts
+const MANUAL_SLUGS: Record<ManualPage, Record<Lang, string>> = {
   'getting-started': { en: 'getting-started', es: 'primeros-pasos', de: 'erste-schritte' },
   modulation: {
     en: 'modulation-envelopes-lfo',
@@ -50,16 +60,22 @@ export const SLUGS: Record<SitePage, Record<Lang, string>> = {
     de: 'effekte-reverb-delay-chorus',
   },
   midi: { en: 'midi-keyboard-setup', es: 'teclado-midi', de: 'midi-keyboard' },
-  'wavetable-synthesis': {
-    en: 'what-is-wavetable-synthesis',
-    es: 'que-es-la-sintesis-wavetable',
-    de: 'was-ist-wavetable-synthese',
-  },
+};
+
+export const SLUGS: Record<SitePage, Record<Lang, string>> = {
+  ...MANUAL_SLUGS,
+  ...(Object.fromEntries(
+    [...LEARN_ARTICLES, ...SOUND_ARTICLES].map((article) => [article.id, article.slugs])
+  ) as Record<LearnPage | SoundPage, Record<Lang, string>>),
 };
 
 // the hub of each section, the page its name links to (breadcrumbs, header, footer, the synth): the folder of a
-// section has no page of its own, it opens its hub (netlify.toml)
-export const HUBS: Record<Section, SitePage> = { manual: 'getting-started', learn: 'wavetable-synthesis' };
+// section has no page of its own, it opens its hub (netlify.toml); of Learn and Sound design their first article
+export const HUBS: Record<Section, SitePage> = {
+  manual: 'getting-started',
+  learn: LEARN_ARTICLES[0].id,
+  sounds: SOUND_ARTICLES[0].id,
+};
 
 export const pagePath = (page: SitePage, lang: Lang) =>
   `${SECTION_BASE[sectionOf(page)][lang]}${SLUGS[page][lang]}/`;

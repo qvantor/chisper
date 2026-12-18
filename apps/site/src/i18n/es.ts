@@ -258,6 +258,10 @@ export const es: Messages = {
     name: 'Aprende',
     nav: 'Artículos de Aprende',
   },
+  sounds: {
+    name: 'Diseño de sonido',
+    nav: 'Artículos de diseño de sonido',
+  },
   manual: {
     name: 'Manual',
     nav: 'Páginas del manual',

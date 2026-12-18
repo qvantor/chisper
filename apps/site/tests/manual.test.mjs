@@ -9,6 +9,7 @@ import { JSDOM } from 'jsdom';
 import {
   DIST,
   HUBS,
+  ARTICLE_NAMES,
   LANGS,
   MANUAL,
   PAGES,
@@ -26,8 +27,10 @@ const graphOf = (document) => {
   return JSON.parse(scripts[0].textContent)['@graph'];
 };
 
-// the names of the synth a page keeps in English in every language (knobs, sections, keys)
+// the names of the synth a page keeps in English in every language (knobs, sections, keys); those of an article of
+// Learn or of Sound design are of its entry in articles.ts
 const GLOSSARY = {
+  ...ARTICLE_NAMES,
   'getting-started': [
     'Wave',
     'Detune',
@@ -39,7 +42,6 @@ const GLOSSARY = {
     'Sign in',
     'Delete account',
   ],
-  'wavetable-synthesis': ['Wave', 'Detune', 'Blend', 'Unison', 'ENV 2', 'LFO 1', 'Osc 1', 'Basic Shapes'],
   modulation: ['ENV 2', 'LFO 1', 'VELO', 'Cutoff', 'Uni', 'Bi', 'Pump', 'Retrig', 'Free', 'BPM', 'Amp'],
   wavetables: ['Wave', 'W Count', 'Size', 'Grid X', 'Audio file', 'CHOOSE A FILE', 'ANOTHER FILE'],
   effects: ['OSC | FX', 'Effects', 'Mix', 'BPM', 'Ping-pong', 'Multiband', 'Below', 'Era', 'Cutoff'],
@@ -53,7 +55,7 @@ const synthApp = JSON.parse(
   ).textContent
 );
 
-// every page of the manual and of Learn: a link between them stays in its language
+// every page of the manual, of Learn and of Sound design: a link between them stays in its language
 const ARTICLES = Object.values(SECTIONS).flatMap((pages) => Object.values(pages));
 
 // a link of a page leads to a page or a file of the build, or into the synth
@@ -140,8 +142,8 @@ for (const [section, pages] of Object.entries(SECTIONS))
             const app = graph.find((node) => node['@type'] === 'WebApplication');
             assert.equal(app['@id'], `${SITE}/#app`);
             assert.equal(app.description, synthApp.description);
-            // a page of the manual is about the synth, an article of Learn mentions it
-            const kind = section === 'learn' ? 'Article' : 'TechArticle';
+            // a page of the manual is about the synth, an article of Learn or of Sound design mentions it
+            const kind = section === 'manual' ? 'TechArticle' : 'Article';
             assert.equal(graph.filter((node) => /Article$/.test(node['@type'])).length, 1);
             const article = graph.find((node) => node['@type'] === kind);
             assert.equal(article.url, url);
@@ -149,7 +151,7 @@ for (const [section, pages] of Object.entries(SECTIONS))
             assert.equal(article.description, attr(document, 'meta[name="description"]', 'content'));
             assert.equal(article.inLanguage, lang);
             assert.match(article.dateModified, /^\d{4}-\d{2}-\d{2}$/);
-            assert.deepEqual(article[section === 'learn' ? 'mentions' : 'about'], { '@id': `${SITE}/#app` });
+            assert.deepEqual(article[section === 'manual' ? 'about' : 'mentions'], { '@id': `${SITE}/#app` });
             assert.equal(article.author.name, 'Qvantor');
             assert.ok(existsSync(join(DIST, new URL(article.image).pathname)), article.image);
             const crumbs = graph.find((node) => node['@type'] === 'BreadcrumbList').itemListElement;
@@ -167,8 +169,8 @@ for (const [section, pages] of Object.entries(SECTIONS))
               PAGES[lang].path,
             ]);
             assert.equal(attr(document, 'header a.manual', 'href'), MANUAL['getting-started'][lang]);
-            // Learn is in the footer (and the manual leads to it), not in the header
-            assert.equal(document.querySelector('header a.learn'), null);
+            // Learn and Sound design are in the footer (and the manual leads to them), not in the header
+            assert.equal(document.querySelector('header a.learn, header a.sounds'), null);
           });
 
           it('opens presets of the site in the synth', () => {
@@ -186,12 +188,48 @@ for (const [section, pages] of Object.entries(SECTIONS))
               assert.ok(leadsSomewhere(href), href);
             // a page links the pages of its language only (but for its translations)
             const own = hrefs(document.querySelectorAll('a[href^="/"]:not([hreflang])'));
-            const folders = ['/manual/', '/anleitung/', '/learn/', '/aprende/', '/lernen/'];
+            const folders = Object.values(SECTIONS).flatMap((pages) =>
+              Object.values(pages).flatMap((paths) =>
+                Object.values(paths).map((path) => path.replace(/[^/]+\/$/, ''))
+              )
+            );
             for (const href of own.filter((href) => folders.some((folder) => href.includes(folder))))
               assert.ok(
                 ARTICLES.some((other) => other[lang] === href.split('#')[0]),
                 `${href} in ${lang}`
               );
+          });
+
+          // an article of Sound design has a cover of its own (scripts/site/article-covers.mjs), the others the image of
+          // the site in their language
+          it('shows its cover under its title, the picture of its card and of its structured data', () => {
+            const cover = document.querySelector('header.intro + picture img.cover');
+            const card = attr(document, 'meta[property="og:image"]', 'content');
+            const article = graphOf(document).find((node) => /Article$/.test(node['@type']));
+            if (section !== 'sounds') {
+              assert.equal(document.querySelector('img.cover'), null);
+              assert.equal(card, `${SITE}/og/${lang}.png`);
+              return;
+            }
+            const own = (extension) => new RegExp(`^/_astro/${page}\\.[\\w-]+\\.${extension}$`);
+            assert.match(cover.getAttribute('src'), own('webp'));
+            assert.ok(cover.getAttribute('alt').length >= 40);
+            // told in the language of the page
+            if (lang !== 'en')
+              assert.notEqual(
+                cover.getAttribute('alt'),
+                attr(pageOf(pages[page].en), 'img.cover', 'alt'),
+                `the alternative of the cover of ${page} (${lang})`
+              );
+            assert.equal(
+              attr(document, 'meta[property="og:image:alt"]', 'content'),
+              cover.getAttribute('alt')
+            );
+            assert.match(new URL(card).pathname, own('jpg'));
+            assert.ok(existsSync(join(DIST, new URL(card).pathname)), card);
+            assert.equal(attr(document, 'meta[property="og:image:width"]', 'content'), '1200');
+            assert.equal(attr(document, 'meta[name="twitter:card"]', 'content'), 'summary_large_image');
+            assert.match(new URL(article.image).pathname, own('webp'));
           });
 
           it('has pictures of a known size, each with a text alternative', () => {
@@ -317,7 +355,7 @@ describe('the parts of a page of the manual', () => {
   });
 });
 
-describe('the sections of the manual and of Learn', () => {
+describe('the sections of the manual, of Learn and of Sound design', () => {
   it('have no page at their folder: the hub of each language is its first page (netlify.toml)', () => {
     const redirects = readFileSync(join(ROOT, 'netlify.toml'), 'utf8');
     for (const [section, pages] of Object.entries(SECTIONS))

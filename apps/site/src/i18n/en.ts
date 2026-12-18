@@ -262,6 +262,12 @@ export const en = {
     name: 'Learn',
     nav: 'Learn articles',
   },
+  // Sound design, the articles on how to make a sound and which ones a project needs (the footer, the pages around
+  // the text)
+  sounds: {
+    name: 'Sound design',
+    nav: 'Sound design articles',
+  },
   // the manual (components/manual/): its name, what its pages show around their text
   manual: {
     name: 'Manual',

@@ -1081,16 +1081,22 @@ names of packs, sounds, genres, subgenres and roles stay English; a description 
 of the API), so is the title of the page of a pack, its h1, its `<title>`, its card and its links (`title` of its file,
 the columns of `010_pack_titles.sql`, `titles` of the API, `titleOf`; none: its name).
 
-The manual (how to use the synth) and Learn (what a synth does, for a reader who may not know Chisper: no internals,
-no test numbers): pages and their path per language in `src/manual/pages.ts` (two sections; the sitemap and hreflang
-pair them, the synth's `MANUAL_PATH` opens the manual's hub, a folder of a section redirects to its hub in
-`netlify.toml`), texts in `src/content/<section>/<lang>/<page>.mdx` (a missing language fails the build; MDX is not
-run through Prettier: it breaks a paragraph at a line that starts with a tag), components in
-`components/manual/`, pictures in `src/assets/manual/` (`screens.mjs --only=manual`, with `synth-map.json`, the
-places of the parts of the synth; `--only=editor --url=…` for a change of the editor not yet on production), presets
-besides the clips' in `src/manual/presets.ts` (`check-presets.mjs`). Every fact is the code's: a change of what the
-synth shows or does updates the manual in the three languages in the same PR. `tests/manual.test.mjs` checks the
-pages as built.
+The manual (how to use the synth), Learn (what a synth does, for a reader who may not know Chisper: no internals,
+no test numbers) and Sound design (how to make a kind of sound, the presets that are its examples): pages and their
+path per language in `src/manual/pages.ts` (three sections; an article of Learn or of Sound design, its slugs, the
+presets it opens and the names of the synth its texts keep in English, in the `articles.ts` of its folder,
+`src/content/learn/` or `src/content/sounds/`, beside its texts: a new one touches nothing out of that folder, as SEO
+Machine's PRs of articles must; the sitemap and hreflang pair them, the synth's `MANUAL_PATH` opens the manual's hub, a
+folder of a section redirects to its hub in `netlify.toml`), texts in `src/content/<section>/<lang>/<page>.mdx` (a
+missing language fails the build; MDX is not run through Prettier: it breaks a paragraph at a line that starts with a
+tag), components in `components/manual/` (`<OpenPreset preset=… inline />` in a row of a table that names the preset),
+pictures in `src/assets/manual/` (`screens.mjs --only=manual`, with `synth-map.json`, the places of the parts of the
+synth; `--only=editor --url=…` for a change of the editor not yet on production), the cover of an article of Sound
+design in `src/content/sounds/covers/` (`cover` of its frontmatter, an alternative in each language; drawn from the
+previews of its presets by `scripts/site/article-covers.mjs`, a design of an article in its `COVERS`), presets besides
+the clips' in `src/manual/presets.ts` and those of the articles (`check-presets.mjs`). Every fact is the code's: a
+change of what the synth shows or does updates the manual in the three languages in the same PR.
+`tests/manual.test.mjs` checks the pages as built.
 
 The Privacy Policy (`src/content/legal/<lang>/privacy.mdx`, `PrivacyPage.astro`, its paths `PRIVACY_PATHS` of
 `src/manual/pages.ts`, in the footer; the synth links the English one, `PRIVACY_PATH` of its header; one address,

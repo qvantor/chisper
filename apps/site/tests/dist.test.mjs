@@ -17,6 +17,7 @@ import {
   PRIVACY,
   ROOT,
   SITE,
+  SOUNDS,
   attr,
   hrefs,
   pageAt,
@@ -250,7 +251,7 @@ describe('every version of the page', () => {
           MANUAL['getting-started'][lang],
         ]);
         assert.equal(attr(document, 'header a.manual', 'href'), MANUAL['getting-started'][lang]);
-        // the header has the manual and the synth; the packs and Learn are in the footer
+        // the header has the manual and the synth; the packs, Learn and Sound design are in the footer
         assert.deepEqual(hrefs(document.querySelectorAll('header .links a')), [
           MANUAL['getting-started'][lang],
           '/',
@@ -262,6 +263,10 @@ describe('every version of the page', () => {
         assert.deepEqual(
           hrefs(document.querySelectorAll('footer nav')[1].querySelectorAll('a')),
           Object.values(LEARN).map((paths) => paths[lang])
+        );
+        assert.deepEqual(
+          hrefs(document.querySelectorAll('footer nav')[2].querySelectorAll('a')),
+          Object.values(SOUNDS).map((paths) => paths[lang])
         );
       });
 
@@ -429,6 +434,7 @@ describe('the build', () => {
       Object.fromEntries(LANGS.map((lang) => [lang, PAGES[lang].path])),
       ...MANUAL_PAGES.map((page) => MANUAL[page]),
       ...Object.values(LEARN),
+      ...Object.values(SOUNDS),
       PACKS,
       ...packs.map((slug) => Object.fromEntries(LANGS.map((lang) => [lang, `${PACKS[lang]}${slug}`]))),
       PRIVACY,

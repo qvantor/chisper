@@ -14,7 +14,7 @@ interface Props {
 }
 
 const { lang, m, paths } = Astro.props;
-// the pages of the manual and of Learn in their language, by their names in the nav
+// the pages of the manual, of Learn and of Sound design in their language, by their names in the nav
 const sections = await Promise.all(
   SECTIONS.map(async (section) => ({
     section,
@@ -119,7 +119,7 @@ const SOCIAL = [
 
   .grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.4fr) repeat(5, minmax(0, 1fr));
     gap: 32px;
     align-items: start;
   }

@@ -255,6 +255,10 @@ export const de: Messages = {
     name: 'Lernen',
     nav: 'Artikel zum Lernen',
   },
+  sounds: {
+    name: 'Sounddesign',
+    nav: 'Artikel zum Sounddesign',
+  },
   manual: {
     name: 'Anleitung',
     nav: 'Seiten der Anleitung',

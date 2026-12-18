@@ -1,0 +1,187 @@
+---
+title: 'Cómo hacer sonidos de 8 bits: monedas, saltos y power-ups'
+h1: 'Cómo hacer efectos de sonido de 8 bits para un videojuego'
+description: 'Los efectos de 8 bits son pulsos, una triangular y ruido cuya altura salta o se desliza. Recetas de 8 efectos clásicos, con presets gratis para guardar en WAV.'
+nav: 'Cómo hacer sonidos de 8 bits'
+updated: 2026-12-18
+preset: 8-bit-coin-pickup
+cover:
+  src: ../covers/how-to-make-8-bit-sound-effects.webp
+  alt: 'Ocho sonidos de 8 bits como mosaicos de píxeles grandes, cada uno su espectro en el tiempo: los dos pasos de una moneda, el deslizamiento de un salto, la caída de un láser, el ruido de una explosión'
+---
+Un efecto de sonido de 8 bits se hace con unas pocas ondas sencillas: una cuadrada, pulsos más estrechos, una triangular
+y ruido. Lo que lo convierte en una moneda, un salto o una explosión es cómo se mueve su altura. Una moneda son dos
+notas cortas que suben, un salto es un deslizamiento rápido hacia arriba, un láser es un deslizamiento rápido hacia
+abajo, un power-up es una ráfaga de notas que sube y una explosión es ruido cuya altura cae. El volumen arranca de golpe
+y se apaga pronto, con poco eco o ninguno. El nombre «8 bits» viene de las viejas consolas de 8 bits, no de la
+profundidad de bits del archivo.
+
+Esta página explica de dónde salen esas ondas, da la receta de ocho efectos clásicos con los números de sus presets y
+arma un salto, una moneda y una explosión en tres ejercicios cortos. Los ocho presets son de un [pack gratis de 24
+sonidos de 8 bits](/es/packs/8-bit-retro-game-sounds/), donde puedes escuchar cada uno antes. Cada preset se abre en
+Chisper, un sintetizador gratis que funciona en el navegador sin instalar nada, así que sirve como generador de efectos
+de sonido de 8 bits: abre un efecto, cámbialo y guárdalo en WAV.
+
+## Por qué los sonidos de 8 bits suenan así
+
+Las viejas consolas, como la NES y la Game Boy, hacían su sonido con un pequeño chip de pocos canales, y cada canal
+tocaba un solo tipo de onda. La [guía de los canales de sonido de la
+NES](https://sources.debian.org/src/fceux/2.2.2%2Bdfsg0-1/documentation/tech/cpu/nessound.txt), escrita por Brad Taylor
+en 2000 a partir de sus propias pruebas con el hardware, enumera en el chip de la NES dos canales de onda cuadrada, un
+canal triangular y un canal de ruido, además de un canal que toca samples (DMC). [Pan
+Docs](https://gbdev.io/pandocs/Audio.html), la referencia sobre el hardware de la Game Boy, enumera cuatro canales: dos
+canales de pulso, un canal «wave» que toca una onda corta propia y un canal de ruido. Dos detalles de estos chips
+importan para el sonido:
+
+- **Pulsos de unos pocos anchos fijos.** Un pulso está arriba durante una parte de cada ciclo y abajo el resto. En las
+  dos consolas esa parte puede ser el 12,5; 25; 50 o 75 % del ciclo, y [Pan
+  Docs](https://gbdev.io/pandocs/Audio_Registers.html) señala que el 25 y el 75 % suenan igual. Al 50 % el pulso es una
+  cuadrada sin más. Un pulso más estrecho pone más energía en los armónicos altos, así que suena más fino y más nasal.
+- **Ruido de un registro de desplazamiento.** El canal de ruido hace avanzar un registro de bits y toca el bit que sale.
+  En la NES el registro tiene 15 bits, y un modo corto hace que se repita cada 93 pasos, que según Taylor suena más
+  agudo. La Game Boy tiene un modo de 7 bits que Pan Docs describe como más regular: con algunos ajustes suena más a
+  pulso que a ruido.
+
+Los canales cuadrados de la NES también tienen una unidad de barrido que sube o baja su altura por sí sola (Taylor).
+
+Chisper tiene las mismas formas. *Basic Shapes*, la tabla que carga *Init*, guarda la cuadrada y los pulsos como sus
+frames, y entre los samples de **Noise** hay ruidos generados por un registro de desplazamiento:
+
+| En el chip | En Chisper | Qué da |
+|---|---|---|
+| Cuadrada, 50 % | **Wave** en el frame 5 de *Basic Shapes* | Solo armónicos impares: un tono hueco y lleno |
+| Pulso, 25 % | Frame 6 | Más brillante y más nasal |
+| Pulso, 12,5 % | Frame 7 | Fino, con un zumbido |
+| Triangular | Frame 3 | Pocos armónicos y suaves: notas graves redondas |
+| Ruido | **Noise**: *Chip 1k*, *Chip 4k* o *Chip 16k*, un registro que avanza 1000, 4000 o 16 000 veces por segundo | Un siseo áspero, más oscuro cuanto más lentos son los pasos |
+| Ruido en modo corto | **Noise**: *Chip Metallic*, un loop de 93 pasos | Un tono metálico con altura |
+
+## La receta de ocho efectos clásicos
+
+Cada fila dice qué hace un preset del pack, y un clic en su nombre lo abre con todos sus ajustes. Los ocho usan uno o
+dos osciladores, algunos con ruido, y ninguno tiene reverb.
+
+| Efecto | Onda | Qué hace la altura | Duración |
+|---|---|---|---|
+| Moneda, <OpenPreset preset='8-bit-coin-pickup' inline /> | Pulso, 25 % | Una nota durante 70 ms y luego un salto de 5 semitonos hacia arriba | Unos 0,5 s |
+| Salto, <OpenPreset preset='8-bit-jump' inline /> | Pulso, 25 % | Se desliza una octava hacia arriba en 0,17 s | Unos 0,26 s |
+| Power-up, <OpenPreset preset='8-bit-power-up' inline /> | Pulso, 25 % | Recorre un acorde mayor y su octava (0, 4, 7 y 12 semitonos, 16 ms por nota) una y otra vez, mientras todo sube dos octavas en 0,7 s | Unos 0,8 s |
+| Láser, <OpenPreset preset='8-bit-laser-shot' inline /> | Pulso, 12,5 % | Cae tres octavas en 0,16 s | Unos 0,2 s |
+| Golpe, <OpenPreset preset='8-bit-hit' inline /> | Una cuadrada grave, con ruido *Chip 4k* | Empieza 5 semitonos por debajo de la tecla y cae dos octavas en 0,07 s | Unos 0,13 s |
+| Explosión, <OpenPreset preset='8-bit-explosion' inline /> | Ruido *Chip 16k*, con una triangular para el golpe grave | El ruido cae 28 semitonos en un segundo mientras se cierra un filtro de paso bajo; la triangular cae dos octavas desde la tecla en un cuarto de segundo | Unos 1,2 s |
+| Selección en el menú, <OpenPreset preset='8-bit-menu-select' inline /> | Cuadrada | Una nota durante 35 ms y luego 7 semitonos hacia arriba | Unos 0,12 s |
+| Game Over, <OpenPreset preset='8-bit-game-over' inline /> | Una cuadrada sobre una triangular | Cuatro notas que bajan por un acorde menor (12, 7, 3 y 0 semitonos sobre la tecla), un cuarto de segundo cada una; la última se mantiene con un ligero vibrato | Unos 1,7 s |
+
+Hay un patrón que se repite en todo el pack: las recompensas suben (las monedas, los saltos, el power-up, la subida de
+nivel) y las pérdidas bajan (el golpe, la explosión, el error, la vida perdida, el Game Over).
+
+## Cómo una sola tecla toca una melodía entera
+
+La moneda, el power-up y los jingles del pack tocan varias notas con una sola tecla. Sus notas son escalones dibujados
+en un LFO que mueve la altura (**LFO 1** en **Semi**), en modo **Retrig**, así que cada tecla empieza los escalones
+desde el principio. En *8-Bit Coin Pickup* un ciclo del LFO, su **Rate**, dura 2 s, y el escalón está al 3,5 % del
+gráfico: 70 ms después de la tecla. Los jingles también dibujan su ritmo. Sus osciladores tienen **Gain** en 0, y un
+segundo LFO en **Gain** abre cada oscilador en cada nota y lo cierra entre ellas.
+
+Para cambiar una melodía, haz clic en la pestaña del LFO y arrastra un punto: arriba o abajo para otra nota, a un lado
+para otro momento. Si sueltas un punto encima de su vecino, se forma un escalón abrupto. Un **Rate** más largo estira
+toda la melodía; uno más corto la acelera.
+
+## Arma un salto, una moneda y una explosión
+
+<Try title='Un salto desde Init' preset='8-bit-jump'>
+
+1. Carga *Init* (la flecha circular junto al nombre del preset). Pon **Unison** de Osc 1 de 2 en 1, para que cada nota
+   sea una sola voz, y gira **Wave** hasta 6: la tira bajo la onda dice 6/9, un pulso del 25 %.
+2. Haz clic en la pestaña **ENV 1** y baja **Sustain** a 0, **Hold** a unos 0,05 s y **Decay** a unos 0,2 s. Pulsa
+   <kbd>Q</kbd>: un pitido corto.
+3. Arrastra la pestaña **ENV 2** al recuadro **Semi** de Osc 1. Haz clic en la pestaña **ENV 2** y sube **Attack** a
+   unos 0,17 s y **Sustain** a 100.
+4. Pulsa <kbd>Q</kbd>: la nota se desliza dos octavas hacia arriba, porque una ruta nueva se crea al +50 %, que son 24
+   semitonos. Arrastra el punto a la derecha del valor de **Semi** hacia abajo hasta +25 %, una octava, y vuelve a
+   tocar.
+5. Baja **Attack** de ENV 2 a unos 0,08 s y vuelve a tocar.
+
+Deberías oír cómo cada nota se desliza una octava hacia arriba en menos de una quinta parte de segundo: un salto. Con un
+**Attack** de 0,08 s salta más rápido. Una cantidad mayor da un salto más alto: *8-Bit Jump High* sube 19 semitonos con
+un pulso del 12,5 %, más despacio, en unos 0,33 s, con una nota más larga que lo sostiene.
+
+</Try>
+
+<Try title='Convierte el salto en una moneda' preset='8-bit-coin-pickup'>
+
+1. Parte del salto del ejercicio anterior. El botón al final de este ejercicio abre el preset terminado.
+2. En **ENV 2**, pon **Attack** a 0, sube **Hold** a unos 0,07 s y baja **Decay** y **Sustain** a 0.
+3. Arrastra el punto de **Semi** hacia abajo hasta −25 %.
+4. En **ENV 1**, sube **Decay** a unos 0,4 s. Toca unas cuantas notas.
+5. Gira **Wave** a 5 (5/9) y luego a 7 (7/9), y vuelve a tocar.
+
+Deberías oír cómo cada nota empieza una octava abajo durante 70 ms, luego salta a su propia altura y se apaga poco a
+poco: una moneda. Ahora ENV 2 se queda arriba 70 ms y cae de golpe, y la cantidad negativa pone ese punto alto una
+octava por debajo de la nota. En el frame 5, la cuadrada, la moneda suena más llena; en el frame 7, el pulso del 12,5 %,
+más fina. *8-Bit Coin Pickup* salta 5 semitonos en lugar de una octava, con el escalón dibujado en LFO 1.
+
+</Try>
+
+<Try title='Una explosión hecha de ruido' preset='8-bit-explosion'>
+
+1. Abre *8-Bit Explosion* con el botón al final de este ejercicio y pulsa <kbd>Q</kbd> unas cuantas veces.
+2. En **Noise**, haz clic en el nombre del sample, *Chip 16k*, y elige *Chip 4k* en la carpeta **Analog**. Toca. Luego
+   prueba *Chip Metallic* y vuelve a *Chip 16k*.
+3. Haz clic en el título de Osc 1 para apagarlo y vuelve a tocar. Luego enciéndelo de nuevo.
+4. Haz clic en la pestaña **ENV 2** y baja **Decay** de 1 s a unos 0,3 s. Toca.
+5. Haz clic en la pestaña **ENV 1** y baja **Decay** de 1,2 s a unos 0,3 s. Vuelve a tocar.
+
+Deberías oír que *Chip 4k*, con su registro cuatro veces más lento, suena más oscuro que *Chip 16k*, y que *Chip
+Metallic* suena con una altura propia. Sin Osc 1 la explosión pierde su golpe grave: una triangular que cae dos octavas
+desde la tecla en un cuarto de segundo. Con un **Decay** más corto en ENV 2, el ruido cae y el filtro se cierra en un
+tercio de segundo, y queda un retumbo grave hasta que ENV 1 lo apaga. Con el **Decay** de ENV 1 también corto, toda la
+explosión dura un tercio de segundo, más parecida a un golpe (*8-Bit Hit*).
+
+</Try>
+
+## Cómo guardar los sonidos en WAV
+
+Cada preset del pack trae un clip corto de una sola nota (*8-Bit Double Jump* tiene dos). Abre el preset y haz clic en
+**.wav** en la cabecera del piano roll: el archivo es el clip tal como suena ahora el sonido, así que incluye los
+cambios que hiciste en las perillas. En el ordenador, la ficha del preset en la ventana Presets también tiene un
+**.wav**, que toca el preset tal como se guardó. El diálogo de exportación te deja elegir 16 bits, 24 bits o 32 bits
+float y 44,1 o 48 kHz. Su duración por defecto, **Clip**, es la del clip; **Clip + tail** conserva además lo que sigue
+sonando después del final, como los últimos ecos. *Init* no trae clip propio: para guardar tu sonido, parte de un preset
+del pack, y su clip sonará con tus cambios. Todos los pasos están en [el
+manual](/es/manual/primeros-pasos/#cómo-exporto-un-clip-como-wav).
+
+## Preguntas frecuentes
+
+### ¿Un sonido de 8 bits es un archivo de audio de 8 bits?
+
+No. Pan Docs explica que, cuando se llama «8 bits» al audio de la Game Boy, no se habla de la profundidad de bits de su
+sonido: se habla del sonido de las consolas de 8 bits. Un efecto de 8 bits se puede guardar como un WAV de 16 o 24 bits
+como cualquier otro. Lo que lo hace de 8 bits son sus ondas y cómo se mueve su altura.
+
+### ¿Puedo usar estos sonidos de 8 bits en mi juego?
+
+Sí. Los sonidos de los packs son gratis y libres de derechos bajo CC0: puedes usarlos en juegos, vídeos y apps, también
+comerciales, sin necesidad de dar crédito.
+
+### ¿Tengo que instalar un programa o un plugin?
+
+No. Chisper funciona en Chrome, Edge, Firefox o Safari (16.4 o posterior), en un ordenador, un Chromebook o un móvil. No
+hace falta una cuenta para tocar, cambiar y exportar un sonido.
+
+### ¿Por qué mi sonido no suena a 8 bits?
+
+Compáralo con el pack. Sus sonidos usan solo los pulsos, la triangular y los ruidos Chip, su altura se mueve a escalones
+o con deslizamientos rápidos, y son secos: ninguno de los 24 presets tiene reverb ni chorus, seis tienen un eco corto y
+solo la explosión usa un filtro.
+
+## Siguientes pasos
+
+- El láser de un juego de naves, paso a paso: [Cómo hacer un sonido láser](/es/diseno-de-sonido/como-hacer-un-sonido-laser/).
+- Dibuja tus propios escalones en un LFO: [¿Cómo dibujo mi propia forma de
+  LFO?](/es/manual/modulacion-envolventes-lfo/#cómo-dibujo-mi-propia-forma-de-lfo)
+- Escucha los 24 sonidos y abre el que te guste: [Sonidos 8 bits gratis para videojuegos
+  retro](/es/packs/8-bit-retro-game-sounds/).
+- Los demás sonidos que necesita un juego, evento por evento, con un sonido gratis para cada uno: [Sonidos para
+  videojuegos](/es/diseno-de-sonido/sonidos-para-videojuegos/).
+- O [abre Chisper](/?ref=seo-how-to-make-8-bit-sound-effects) y empieza desde *Init*.

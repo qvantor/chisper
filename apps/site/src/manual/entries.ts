@@ -13,7 +13,7 @@ export const sectionEntries = async (section: Section, lang: Lang) => {
         throw new Error(`No text of the page ${page} in ${lang}: src/content/${section}/${lang}/${page}.mdx`);
       return [page, entry];
     })
-  ) as Record<SitePage, CollectionEntry<'manual' | 'learn'>>;
+  ) as Record<SitePage, CollectionEntry<Section>>;
 };
 
 // the pages of a section in the order of the nav: the path and the name of each
