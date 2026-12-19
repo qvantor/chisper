@@ -96,6 +96,30 @@ test('a name two presets would have stops the run, in any case', () => {
   assert.ok(lines.includes('  one name: [AI] Bright Keys → Bright Keys, bright keys'));
 });
 
+// (012_private.sql: a name is unique among the public presets and among those of an account)
+test('a name stops the run only where it is unique: among the public presets, among those of an account', () => {
+  const apart = plan([
+    row('a', '[AI] Bright Keys', { ipHash: FACTORY }),
+    // a private one of an account, a public one of another account: apart
+    row('b', 'Bright Keys', { private: true, ownerId: 'u1' }),
+    row('c', 'Warm Pad', { ownerId: 'u2' }),
+    row('d', 'warm pad', { private: true, ownerId: 'u1' }),
+  ]);
+  assert.equal(apart.blocked, false);
+  const own = plan([
+    row('a', '[AI] Bright Keys', { ipHash: FACTORY, ownerId: 'u1' }),
+    row('b', 'bright keys', { private: true, ownerId: 'u1' }),
+  ]);
+  assert.equal(own.blocked, true);
+  assert.ok(own.lines.includes('  one name: [AI] Bright Keys → Bright Keys, bright keys'));
+  // (two public presets of an account: told once)
+  const both = plan([
+    row('a', '[AI] Bright Keys', { ipHash: FACTORY, ownerId: 'u1' }),
+    row('b', 'bright keys', { ownerId: 'u1' }),
+  ]);
+  assert.equal(both.lines.filter((line) => line.startsWith('  one name:')).length, 1);
+});
+
 test('the FX Reverse Swell is renamed apart from the pad of that name', () => {
   const { blocked, changes } = plan([
     row('a', '[AI] FX Reverse Swell', { ipHash: FACTORY }),

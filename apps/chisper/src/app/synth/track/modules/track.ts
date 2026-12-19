@@ -35,6 +35,7 @@ import {
   clipHash,
   clipSchema,
   emptyClip,
+  FollowedClip,
   hasContent,
   MacroId,
   MACROS,
@@ -46,6 +47,7 @@ import {
 import type { AppModule } from '../../../app/modules';
 import { readStored, writeStored } from '../../../common/services';
 import { countBucket, featureUsed, track as trackEvent } from '../../../common/services/analytics';
+import { ApiRequestError } from '../../../presets/services/api';
 import { getUrlClipId, setUrlClipId } from '../../../presets/services/url';
 import { midiToNote, noteToMidi } from '../../services';
 import { sourceKey } from '../../common/modules/input-controller';
@@ -116,20 +118,28 @@ export interface PendingMidi {
 }
 
 // the state of the tab (sessionStorage): the clip, its id and the hash it was saved or loaded with, so a reload
-// keeps a clip not saved yet; whether a preset opened it (missing: no)
+// keeps a clip not saved yet; whether a preset opened it, whether its link opens for its owner alone (missing: no)
 const TAB_STATE_KEY = 'trackState';
 interface TabState {
   clip: Clip;
   id: string | null;
   hash: string | null;
   byPreset?: boolean;
+  private?: boolean;
 }
 const isTabState = (value: unknown): value is TabState => {
-  const { clip, id, hash, byPreset } = (value ?? {}) as Partial<Record<keyof TabState, unknown>>;
+  const {
+    clip,
+    id,
+    hash,
+    byPreset,
+    private: isPrivate,
+  } = (value ?? {}) as Partial<Record<keyof TabState, unknown>>;
   return (
     (id === null || typeof id === 'string') &&
     (hash === null || typeof hash === 'string') &&
     (byPreset === undefined || typeof byPreset === 'boolean') &&
+    (isPrivate === undefined || typeof isPrivate === 'boolean') &&
     clipSchema.safeParse(clip).success
   );
 };
@@ -138,20 +148,22 @@ const isTabState = (value: unknown): value is TabState => {
 export const dirtyOf = (clip: Clip, hash: string | null) =>
   hash === null ? hasContent(clip) : clipHash(clip) !== hash;
 
-// a clip of the track as it is put in place: its notes, its link and hash, its undo, its origin (the clip of the
-// track waits so aside while the clip of a preset is heard from the list of presets: it comes back as it was)
+// a clip of the track as it is put in place: its notes, its link and hash, its undo, its origin, whether its link opens
+// for its owner alone (the clip of the track waits so aside while the clip of a preset is heard from the list of
+// presets: it comes back as it was)
 interface ClipState {
   clip: Clip;
   id: string | null;
   hash: string | null;
   history: ClipHistory;
   byPreset: boolean;
+  isPrivate: boolean;
 }
 
-// a saved clip (of a link, of a preset) as the server gave it, with its hash
-const savedOf = ({ id, clip }: PresetClip) => {
+// a saved clip (of a link, of a preset) as the server gave it, with its hash; private as it told its owner
+const savedOf = ({ id, clip, private: isPrivate }: PresetClip) => {
   const normalized = normalizeClip(clip);
-  return { clip: normalized, id, hash: normalizedClipHash(normalized) };
+  return { clip: normalized, id, hash: normalizedClipHash(normalized), isPrivate: isPrivate === true };
 };
 
 // why the clip of a preset can't be heard from the list now: REC records, a MIDI Clock leads the tempo
@@ -289,6 +301,8 @@ export const track = ({
     // the id it was saved or loaded under (null: not saved) and the hash then
     const $id = new PrimitiveBS<string | null>(null);
     const $savedHash = new PrimitiveBS<string | null>(null);
+    // the clip saved under that id opens for its owner alone (an account's, private; not known: public)
+    const $clipPrivate = new PrimitiveBS<boolean>(false);
     const $dirty = new PrimitiveBS<boolean>(false);
     // Play is on: the track plays while the transport does (a MIDI Clock starts and stops it)
     const $armed = new PrimitiveBS<boolean>(false);
@@ -301,6 +315,9 @@ export const track = ({
     const $shownLine = new PrimitiveBS<MacroId | null>(null);
     // a .mid of several parts imported: the dialog chooses its parts (null: none)
     const $midiImport = new BehaviorSubject<PendingMidi | null>(null);
+    // the clip of a link the server doesn't have for this browser (deleted, or private: of another account, or of one
+    // not signed in here): its id (the presets model opens it again at a sign-in), a toast tells it
+    const $linkMissing = new BehaviorSubject<string | null>(null);
     // the pitches of the track the output plays now (the keys light them in their own color)
     const $sounding = new BehaviorSubject<number[]>([]);
     // the player: the tick of the transport (ticks over the loops from beat 0) up to which the notes were sent (null:
@@ -381,6 +398,7 @@ export const track = ({
       hash: $savedHash.value,
       history: $history.value,
       byPreset: origin.byPreset,
+      isPrivate: $clipPrivate.value,
     });
     // ticks from beat 0 of the transport (over the loops) the output plays at `ms` of performance.now(), not before
     // the start of the play
@@ -452,7 +470,9 @@ export const track = ({
       $clip,
       $id,
       $savedHash,
+      $clipPrivate,
       $dirty,
+      $linkMissing,
       $armed,
       $playing,
       $history,
@@ -559,29 +579,37 @@ export const track = ({
         if ($source.value !== 'midi') setBpm(bpm);
       };
       // the clip is saved (or loaded) under `id` with `hash` (null: not saved); whether a preset opened it, else it is
-      // the user's
-      const setSavedAs = (id: string | null, hash: string | null, byPreset = false) => {
+      // the user's; whether its link opens for its owner alone (not told: as it was under the same id, else public)
+      const setSavedAs = (id: string | null, hash: string | null, byPreset = false, isPrivate?: boolean) => {
         origin.byPreset = byPreset;
+        if (isPrivate !== undefined) model.$clipPrivate.next(isPrivate && id !== null);
+        else if (id !== model.$id.value) model.$clipPrivate.next(false);
         $id.next(id);
         $savedHash.next(hash);
       };
       // a clip in place of the one before with its undo and tempo (nor a recording: the notes held go into no clip,
       // the lines written go into the one before)
-      const put = ({ clip, id, hash, byPreset, history }: ClipState) => {
+      const put = ({ clip, id, hash, byPreset, history, isPrivate }: ClipState) => {
         endTouches(false);
         recorder.held.clear();
         recorder.pending = [];
         recorder.parts = [];
         recorder.history = null;
         setClip(clip);
-        setSavedAs(id, hash, byPreset);
+        setSavedAs(id, hash, byPreset, isPrivate);
         $history.next(history);
         takeTempo(clip.bpm);
       };
       // a clip opened: no undo across it, in the url; REC in its mode by default
-      const open = (clip: Clip, id: string | null, hash: string | null, byPreset = false) => {
+      const open = (
+        clip: Clip,
+        id: string | null,
+        hash: string | null,
+        byPreset = false,
+        isPrivate = false
+      ) => {
         recorder.modeChosen = false;
-        put({ clip, id, hash, byPreset, history: emptyHistory() });
+        put({ clip, id, hash, byPreset, history: emptyHistory(), isPrivate });
         // (the url as it is when it has the clip: a start keeps what else it has)
         if (getUrlClipId() !== id) setUrlClipId(id);
       };
@@ -592,8 +620,8 @@ export const track = ({
       };
       // a saved clip (of a link, of a preset) opened as the server gave it
       const openSaved = (saved: PresetClip, byPreset = false) => {
-        const { clip, id, hash } = savedOf(saved);
-        open(clip, id, hash, byPreset);
+        const { clip, id, hash, isPrivate } = savedOf(saved);
+        open(clip, id, hash, byPreset, isPrivate);
       };
       const playFrom = (beat: number) => {
         $armed.next(true);
@@ -981,8 +1009,8 @@ export const track = ({
         cancelImport: () => $midiImport.next(null),
         // saved (or updated) under `id` with the notes of `clip` (those sent: an edit while it went is not saved),
         // in the url; the clip of the user now (a preset doesn't take its place)
-        setSaved: (id: string, clip: Clip) => {
-          setSavedAs(id, clipHash(clip));
+        setSaved: (id: string, clip: Clip, isPrivate?: boolean) => {
+          setSavedAs(id, clipHash(clip), false, isPrivate);
           setUrlClipId(id);
         },
         // clips the server has no more (an account deleted with them, one not found): the clip of the track among
@@ -991,24 +1019,53 @@ export const track = ({
         clipsGone: (ids: readonly string[]) => {
           const gone = (id: string | null) => id !== null && ids.includes(id);
           const { stash } = audition;
-          if (stash && gone(stash.id)) audition.stash = { ...stash, id: null, hash: null, byPreset: false };
+          if (stash && gone(stash.id))
+            audition.stash = { ...stash, id: null, hash: null, byPreset: false, isPrivate: false };
           if (gone($id.value)) setSavedAs(null, null);
           if (gone(getUrlClipId())) setUrlClipId(null);
         },
-        // the clip of a link: loaded, its tempo taken
-        loadById: async (id: string) => {
+        // clips that followed a preset of the account made private or public (a save, Mine, Edit info): the clip of the
+        // track among them, or the one aside while the clip of a preset is heard, opens as the server has it now; one
+        // left private while its preset opens with a public clip of the same notes (`to`) is that one (the same hash)
+        clipsFollowed: (clips: readonly FollowedClip[]) => {
+          const followed = (id: string | null) => clips.find((clip) => clip.id === id);
+          const { stash } = audition;
+          const aside = stash && followed(stash.id);
+          if (stash && aside)
+            audition.stash = aside.to
+              ? { ...stash, id: aside.to, isPrivate: false }
+              : { ...stash, isPrivate: aside.private };
+          const current = followed($id.value);
+          if (current?.to) setSavedAs(current.to, $savedHash.value, origin.byPreset, false);
+          else if (current) model.$clipPrivate.next(current.private);
+          const linked = followed(getUrlClipId());
+          if (linked?.to) setUrlClipId(linked.to);
+        },
+        // the clip of a link: loaded, its tempo taken. One not there for this browser (404: deleted, or private) out of
+        // the url, told (`$linkMissing`). `ifFree` (the link opened again at a sign-in): only over a track
+        // that isn't the user's, as the clip of a preset, both as it is asked and as it is answered (notes
+        // written meanwhile stay)
+        loadById: async (id: string, { ifFree = false }: { ifFree?: boolean } = {}) => {
+          const mayOpen = () => !ifFree || (!$recording.value && !$auditioning.value && isFree());
+          if (!mayOpen()) return;
           origin.linkLoading = true;
           try {
-            const { clip } = await loadClip(id);
-            openSaved({ id, clip });
-          } catch {
-            toast.error('Clip from the link was not found');
+            const { clip, private: isPrivate } = await loadClip(id);
+            if (!mayOpen()) return;
+            openSaved({ id, clip, ...(isPrivate && { private: true }) });
+            if (model.$linkMissing.value === id) model.$linkMissing.next(null);
+          } catch (error) {
+            if (error instanceof ApiRequestError && error.status === 404) {
+              if (getUrlClipId() === id) setUrlClipId(null);
+              model.$linkMissing.next(id);
+            } else toast.error('Clip from the link was not found');
           } finally {
             origin.linkLoading = false;
           }
         },
         // the state of the tab after a reload
-        restore: ({ clip, id, hash, byPreset }: TabState) => open(normalizeClip(clip), id, hash, byPreset),
+        restore: ({ clip, id, hash, byPreset, private: isPrivate }: TabState) =>
+          open(normalizeClip(clip), id, hash, byPreset, isPrivate),
         // the clip a preset opens with (as it is applied), its tempo taken; only in place of a clip that isn't the
         // user's: none (no notes) or the one a preset opened, unchanged. Not over a clip of a link still loading (the
         // link wins), nor while REC records, nor while a clip is heard (the track is its own until endAudition: a
@@ -1127,6 +1184,7 @@ export const track = ({
         $clip,
         $id,
         $savedHash,
+        $clipPrivate,
         $dirty,
         $armed,
         $playing,
@@ -1272,9 +1330,15 @@ export const track = ({
       };
       // the tab keeps a clip with notes or lines, or an id (of the user while the clip of a preset is heard)
       const saveTabState = () => {
-        const { clip, id, hash, byPreset } = audition.stash ?? clipState();
+        const { clip, id, hash, byPreset, isPrivate } = audition.stash ?? clipState();
         const kept = hasContent(clip) || id !== null;
-        const state: TabState = { clip, id, hash, ...(byPreset && { byPreset: true }) };
+        const state: TabState = {
+          clip,
+          id,
+          hash,
+          ...(byPreset && { byPreset: true }),
+          ...(isPrivate && { private: true }),
+        };
         writeStored('sessionStorage', TAB_STATE_KEY, kept ? state : null);
       };
       // the lines tell the model of the modulation which macros they hold (one REC writes too) and their levels where
@@ -1335,7 +1399,7 @@ export const track = ({
         merge($clip, $savedHash)
           .pipe(debounceTime(100))
           .subscribe(() => $dirty.next(dirtyOf($clip.value, $savedHash.value))),
-        merge($clip, $id, $savedHash).pipe(skip(1), debounceTime(200)).subscribe(saveTabState),
+        merge($clip, $id, $savedHash, $clipPrivate).pipe(skip(1), debounceTime(200)).subscribe(saveTabState),
         // a reload within the debounce
         fromEvent(window, 'pagehide').subscribe(saveTabState),
         $clipsGone.subscribe((ids) => {

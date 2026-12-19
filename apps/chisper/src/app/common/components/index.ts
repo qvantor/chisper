@@ -7,6 +7,7 @@ export { CaretButton } from './caret-button';
 export {
   Bar,
   BarTitle,
+  DANGER,
   DirtyDot,
   headerTabStyle,
   Key,
@@ -33,7 +34,7 @@ export {
   screenScrollStyle,
   ScreenTheme,
 } from './dialog';
-export { ChoiceKey, ChoiceKeys, ChoicePlate } from './choice-keys';
+export { ChoiceKey, ChoiceKeys, ChoicePlate, radioKeys } from './choice-keys';
 export { HeaderTabs } from './header-tabs';
 export type { Choice } from './choice-keys';
 export { GroupLabel, PopoverGroup, PopoverNote, SectionPopover } from './section-popover';

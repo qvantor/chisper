@@ -1,6 +1,12 @@
 import { SESSION_SECRET as SECRET, sessionCookie, signedValue as sign } from '../tests/helpers';
 import { sha256 } from './http';
-import { hasSessionCookie, sessionUserId, setSessionTokenHash, signedToken } from './session';
+import {
+  hasSessionCookie,
+  readSessionUserId,
+  sessionUserId,
+  setSessionTokenHash,
+  signedToken,
+} from './session';
 
 const mockQueries: { text: string; values: unknown[] }[] = [];
 let mockRows: unknown[] = [];
@@ -89,6 +95,36 @@ describe('sessionUserId', () => {
   it('knows a request with the cookie', () => {
     expect(hasSessionCookie(requestWith(cookie))).toBe(true);
     expect(hasSessionCookie(requestWith('__Secure-chisper.session_data=1'))).toBe(false);
+  });
+});
+
+describe('readSessionUserId', () => {
+  const cookie = sessionCookie('abc');
+  const reading = (headers: Record<string, string>) =>
+    new Request('https://chisper.qvantor.org/api/presets/mine', { headers: { cookie, ...headers } });
+
+  it('is the user of the session of a GET of a page of ours, which sends no Origin', async () => {
+    mockRows = [{ userId: 'u1' }];
+    expect(await readSessionUserId(reading({}))).toBe('u1');
+    expect(await readSessionUserId(reading({ 'sec-fetch-site': 'same-origin' }))).toBe('u1');
+    expect(await readSessionUserId(reading({ origin: 'https://chisper.qvantor.org' }))).toBe('u1');
+    expect(mockQueries[0].values).toEqual([sha256('abc')]);
+  });
+
+  it.each<Record<string, string>>([{ origin: 'https://evil.example' }, { 'sec-fetch-site': 'cross-site' }])(
+    'reads a request a page of another site sent (%o) as one without a session, asking nothing',
+    async (headers) => {
+      mockRows = [{ userId: 'u1' }];
+      expect(await readSessionUserId(reading(headers))).toBeNull();
+      expect(mockQueries).toEqual([]);
+    }
+  );
+
+  it('is none without the cookie or without accounts', async () => {
+    expect(await readSessionUserId(new Request('https://chisper.qvantor.org/api/presets/mine'))).toBeNull();
+    delete process.env.BETTER_AUTH_SECRET;
+    expect(await readSessionUserId(reading({}))).toBeNull();
+    expect(mockQueries).toEqual([]);
   });
 });
 

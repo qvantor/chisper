@@ -12,6 +12,8 @@ import { TrackContext } from '../app/synth/track/modules/track';
 import type { TrackModule } from '../app/synth/track/modules/track';
 import type { SoundSwitchModule } from '../app/synth/common/modules/sound-switch';
 import { ModulationContext } from '../app/synth/common/modules/modulation';
+import { AccountContext } from '../app/account/modules/account';
+import type { AccountModule } from '../app/account/modules/account';
 import { createModulation, fakeTrack, immediateSoundSwitch } from './models';
 
 type PresetsModule = ReturnType<typeof usePresets>;
@@ -36,14 +38,20 @@ const Capture = ({ onModel }: { onModel: (module: PresetsModule) => void }) => {
 // modulation (the macros of the card of the browser: a preset applies its routes and levels there); the track (its clip
 // goes with a preset) a fake one with an empty clip unless given, the sound switch one that applies a preset at once
 // unless given; the list of the packs given (none: no packs, no tab of them), never asked for (null: asked for, as the
-// app does: getPacks of the services)
+// app does: getPacks of the services); the account (none: no accounts, a guest always; fakeAccount of the models)
 export const renderWithPresets = (
   ui: React.ReactElement,
   {
     track = fakeTrack(),
     soundSwitch = immediateSoundSwitch(),
     packs = [],
-  }: { track?: TrackModule; soundSwitch?: SoundSwitchModule; packs?: PackListItem[] | null } = {}
+    account,
+  }: {
+    track?: TrackModule;
+    soundSwitch?: SoundSwitchModule;
+    packs?: PackListItem[] | null;
+    account?: AccountModule;
+  } = {}
 ) => {
   const modulation = createModulation();
   // the app's (what it reports), without retries
@@ -60,11 +68,18 @@ export const renderWithPresets = (
           <InputControllerProvider initial={undefined}>
             <ModulationContext.Provider value={modulation}>
               <TrackContext.Provider value={track}>
-                <PresetsProvider initial={undefined} soundSwitch={soundSwitch} track={track}>
-                  <Capture onModel={(module) => (presets = module)} />
-                  {/* (the browser of the presets reads its state there, as above the layouts of the app) */}
-                  <PresetBrowserProvider>{children}</PresetBrowserProvider>
-                </PresetsProvider>
+                <AccountContext.Provider value={account ?? null}>
+                  <PresetsProvider
+                    initial={undefined}
+                    soundSwitch={soundSwitch}
+                    track={track}
+                    account={account}
+                  >
+                    <Capture onModel={(module) => (presets = module)} />
+                    {/* (the browser of the presets reads its state there, as above the layouts of the app) */}
+                    <PresetBrowserProvider>{children}</PresetBrowserProvider>
+                  </PresetsProvider>
+                </AccountContext.Provider>
               </TrackContext.Provider>
             </ModulationContext.Provider>
           </InputControllerProvider>

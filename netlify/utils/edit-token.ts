@@ -7,9 +7,14 @@ export const newEditToken = () => {
   return { token, hash: sha256(token) };
 };
 
-// whether `token` is the one of the stored hash (none: saved without one, it can't be edited)
-export const matchesEditToken = (hash: string | null, token: string) => {
-  if (!hash) return false;
+// the secret of a row an account saves: none, the account edits its own by its session (a browser keeps no secret of
+// it, a sign-out leaves nothing of it there)
+export const editTokenFor = (ownerId: string | null) =>
+  ownerId ? { token: undefined, hash: null } : newEditToken();
+
+// whether `token` is the one of the stored hash (none: saved without one, it can't be edited; no token: none given)
+export const matchesEditToken = (hash: string | null, token: string | undefined) => {
+  if (!hash || token === undefined) return false;
   const given = sha256(token);
   return hash.length === given.length && timingSafeEqual(Buffer.from(hash), Buffer.from(given));
 };

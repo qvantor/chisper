@@ -386,6 +386,9 @@ describe('the requests of the clips', () => {
     expect(saveClipRequestSchema.safeParse({ clip }).success).toBe(false);
     expect(updateClipRequestSchema.safeParse({ clip, editToken: 'x'.repeat(32) }).success).toBe(true);
     expect(updateClipRequestSchema.safeParse({ clip, editToken: 'short' }).success).toBe(false);
+    // no secret: the owner of the session edits it
+    expect(updateClipRequestSchema.safeParse({ clip }).success).toBe(true);
+    expect(saveClipRequestSchema.parse({ clip, turnstileToken: 't', private: true }).private).toBe(true);
   });
 
   it('refuse a name the filter refuses, the issue on the name of the clip', () => {

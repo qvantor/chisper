@@ -10,10 +10,11 @@ import {
   PresetBrowserProvider,
   PresetSection,
   PresetsProvider,
+  PresetToasts,
   useBrowserClosing,
 } from '../presets';
 import { PerfHook } from '../perf/perf-hook';
-import { AccountKey } from '../account';
+import { AccountContext, AccountKey } from '../account';
 import {
   SynthProvider,
   useSynth,
@@ -288,12 +289,14 @@ const MidiLearnInternal = ({ children }: React.PropsWithChildren) => {
   );
 };
 
-// a preset is applied through the sound switch, the track opens its clip
+// a preset is applied through the sound switch, the track opens its clip; Mine and Favorites of the account signed in
 const PresetsInternal = ({ children }: React.PropsWithChildren) => {
   const soundSwitch = useSoundSwitch();
   const track = useTrack();
+  const account = React.useContext(AccountContext) ?? undefined;
   return (
-    <PresetsProvider initial={{}} soundSwitch={soundSwitch} track={track}>
+    <PresetsProvider initial={{}} soundSwitch={soundSwitch} track={track} account={account}>
+      <PresetToasts />
       <EditedTablesProvider>{children}</EditedTablesProvider>
     </PresetsProvider>
   );

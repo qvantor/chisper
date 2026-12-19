@@ -16,6 +16,10 @@ const isSearch = (target: EventTarget | null) =>
 const skipped = ({ target }: KeyboardEvent) =>
   target instanceof Element && target.closest('.ant-popover, [role="dialog"]') !== null;
 
+// a box focused (one of Mine: a row chosen, all of them): Space is its own, it checks it
+const onCheckbox = ({ target }: KeyboardEvent) =>
+  target instanceof Element && target.closest('[role="checkbox"]') !== null;
+
 // a popover open (the Report confirm of the card): antd closes it on an Escape wherever the focus is (the key on its
 // flag) and prevents no default, that Escape is its alone
 const popoverOpen = () => document.querySelector('.ant-popover:not(.ant-popover-hidden)') !== null;
@@ -29,18 +33,18 @@ interface Keys {
   onClose: () => void;
 }
 
-// the keys of the presets browser while it is open (`on`), wherever the focus is: Space (never typed into a field) and
-// the arrows (the up and down ones from the search too), taken before the page (the Space of the track, the octave of
-// the keyboard: they skip a key whose default is prevented) and a focused key (Space doesn't press it), one step a
-// press, not its auto-repeat (each step opens a sound); Escape closes it once nothing else took it (a menu, a wait of
-// MIDI Learn, a popover open). The keys of the notes play on. A dialog over it has its keys, so has an input method
-// composing in the search (its arrows choose a candidate, its Escape drops them)
+// the keys of the presets browser while it is open (`on`), wherever the focus is: Space (never typed into a field nor
+// a box focused: it checks it) and the arrows (the up and down ones from the search too), taken before the page (the
+// Space of the track, the octave of the keyboard: they skip a key whose default is prevented) and a focused key (Space
+// doesn't press it), one step a press, not its auto-repeat (each step opens a sound); Escape closes it once nothing
+// else took it (a menu, a wait of MIDI Learn, a popover open). The keys of the notes play on. A dialog over it has its
+// keys, so has an input method composing in the search (its arrows choose a candidate, its Escape drops them)
 export const useBrowserKeys = (on: boolean, { onToggle, onStep, onClose }: Keys) => {
   const keyDown = React.useEffectEvent((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || skipped(e)) return;
     const field = isTextInput(e.target);
     if (e.key === ' ') {
-      if (field) return;
+      if (field || onCheckbox(e)) return;
       e.preventDefault();
       if (!e.repeat) onToggle();
       return;
@@ -64,7 +68,7 @@ export const useBrowserKeys = (on: boolean, { onToggle, onStep, onClose }: Keys)
     const close = (e: KeyboardEvent) => escape(e);
     // the release of a Space that played: a focused key isn't pressed by it
     const up = (e: KeyboardEvent) => {
-      if (e.key === ' ' && !isTextInput(e.target) && !skipped(e)) e.preventDefault();
+      if (e.key === ' ' && !isTextInput(e.target) && !skipped(e) && !onCheckbox(e)) e.preventDefault();
     };
     window.addEventListener('keydown', down, true);
     window.addEventListener('keydown', close);

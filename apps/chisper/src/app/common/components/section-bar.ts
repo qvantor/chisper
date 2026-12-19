@@ -98,6 +98,9 @@ export const headerTabStyle = css`
   }
 `;
 
+// the red of what deletes, on the dark of a screen (the red of the theme is too dark there to be read)
+export const DANGER = '#ff8a7d';
+
 // a key of the header: uppercase as the keys of the header of the synth, white on its grey
 export const keyStyle = css`
   ${textBold12};
@@ -139,6 +142,40 @@ export const keyStyle = css`
     width: 24px;
     padding: 0;
     justify-content: center;
+  }
+
+  // the key a dialog asks for (Make private, the Save of Edit info): on a plate darker than its bar
+  &.confirm {
+    background: ${hexToRgba(theme.colors.primaryDark, 0.22)};
+  }
+
+  &.confirm:hover:not(:disabled) {
+    background: ${hexToRgba(theme.colors.primaryDark, 0.32)};
+  }
+
+  // a key filled on a light card (the Sign in of a guest's save): dark; on the dark of a screen (the Sign in of Mine)
+  // blue
+  &.filled {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 3px;
+    background: ${theme.colors.primaryDarkMediumContrast};
+    font-size: 11px;
+    letter-spacing: 1.5px;
+  }
+
+  &.filled:hover:not(:disabled),
+  &.filled:active {
+    background: ${theme.colors.primaryDark};
+  }
+
+  &.filled.blue {
+    background: ${theme.colors.secondAccent};
+  }
+
+  &.filled.blue:hover:not(:disabled),
+  &.filled.blue:active {
+    background: ${hexToRgba(theme.colors.secondAccent, 0.82)};
   }
 
   &:focus-visible {

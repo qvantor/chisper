@@ -8,6 +8,10 @@ export interface PresetRow {
   id: string;
   hash: string;
   data: unknown;
+  // who the hash is unique among (012_private.sql): the public presets (hidden ones too), the presets of an account; a
+  // row without them is a public one of no one
+  private?: boolean;
+  ownerId?: string | null;
 }
 
 export interface Rehashed {
@@ -15,7 +19,8 @@ export interface Rehashed {
   changes: PresetRow[];
   // the rows the schema rejects (never saved by it: left as they are), with why
   invalid: { id: string; error: string }[];
-  // presets that become the same sound (one hash): the ids of each group, the first one keeps the hash
+  // presets that become the same sound (one hash) where it is unique (among the public presets, among those of an
+  // account): the ids of each group, the first one keeps the hash
   collisions: string[][];
 }
 
@@ -33,7 +38,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(ordered(a)) === JSON.str
 
 export const rehashPresets = (rows: PresetRow[]): Rehashed => {
   const result: Rehashed = { changes: [], invalid: [], collisions: [] };
-  const byHash = new Map<string, string[]>();
+  // the ids of a hash in each of the places it is unique in
+  const groups = new Map<string, string[]>();
+  const add = (key: string, id: string) => groups.set(key, [...(groups.get(key) ?? []), id]);
   for (const row of rows) {
     let data: ReturnType<typeof normalizePreset>;
     try {
@@ -43,9 +50,12 @@ export const rehashPresets = (rows: PresetRow[]): Rehashed => {
       continue;
     }
     const hash = presetHash(data);
-    byHash.set(hash, [...(byHash.get(hash) ?? []), row.id]);
+    if (!row.private) add(`public ${hash}`, row.id);
+    if (row.ownerId) add(`${row.ownerId} ${hash}`, row.id);
     if (hash !== row.hash || !same(data, row.data)) result.changes.push({ id: row.id, hash, data });
   }
-  result.collisions = [...byHash.values()].filter((ids) => ids.length > 1);
+  // (the public presets of an account collide in both places alike: once)
+  const collided = [...groups.values()].filter((ids) => ids.length > 1);
+  result.collisions = [...new Map(collided.map((ids) => [ids.join(), ids])).values()];
   return result;
 };

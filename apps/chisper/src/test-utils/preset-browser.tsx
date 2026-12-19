@@ -3,6 +3,7 @@ import { act, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
   EMPTY_PRESET_INFO,
+  OwnPresetItem,
   PackListItem,
   Preset,
   PresetClip,
@@ -10,6 +11,7 @@ import {
   presetDataSchema,
   PresetListItem,
 } from '@chisper/preset-schema';
+import type { AccountModule } from '../app/account/modules/account';
 import type { TrackModule } from '../app/synth/track/modules/track';
 import type { SoundSwitchModule } from '../app/synth/common/modules/sound-switch';
 import {
@@ -134,17 +136,35 @@ export const listKey = (name: 'All presets' | 'Favorites' | 'Recent' | 'Mine') =
 // the card of the selected preset
 export const card = () => within(screen.getByRole('region', { name: 'Preset card' }));
 
-// the browser (`ui`: the one of a layout) rendered and opened, on fake timers (debounces: waitFor/findBy advance them)
+// an own preset of an account (Mine): its row, who sees it, when it was saved
+export const ownItem = (
+  id: string,
+  name: string,
+  { private: isPrivate = false, ...item }: Partial<OwnPresetItem> = {}
+): OwnPresetItem => ({
+  ...listItem(id, name, item),
+  private: isPrivate,
+  savedAt: '2026-12-01T10:00:00.000Z',
+});
+
+// the browser (`ui`: the one of a layout) rendered and opened, on fake timers (debounces: waitFor/findBy advance them);
+// `account` of an account signed in or a guest where accounts are (fakeAccount of the models; none: no accounts)
 export const renderBrowser = (
   ui: React.ReactElement,
   {
     track = fakeTrack(),
     soundSwitch,
     packs,
-  }: { track?: TrackModule; soundSwitch?: SoundSwitchModule; packs?: PackListItem[] | null } = {}
+    account,
+  }: {
+    track?: TrackModule;
+    soundSwitch?: SoundSwitchModule;
+    packs?: PackListItem[] | null;
+    account?: AccountModule;
+  } = {}
 ) => {
   const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-  const result = renderWithPresets(ui, { track, soundSwitch, packs });
+  const result = renderWithPresets(ui, { track, soundSwitch, packs, account });
   act(() => result.presets[1].setBrowserOpen(true));
   return { ...result, user, track };
 };

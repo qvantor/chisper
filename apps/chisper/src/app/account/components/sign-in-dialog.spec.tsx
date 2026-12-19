@@ -7,6 +7,7 @@ import { recordAnalytics } from '../../../test-utils/analytics';
 import { jsonResponse } from '../../../test-utils/query-client';
 import { PRIVACY_PATH } from '../../common/components';
 import { focusTakesKeys, isTextInput } from '../../synth/common/modules/keyboard-controller';
+import { SIGNED_IN_TOAST } from '../hooks/use-signed-in';
 import { AccountProvider, SIGNED_IN_KEY, useAccount } from '../modules/account';
 import { googleHere } from '../services/availability';
 import { AUTH_CHANNEL } from '../services/google-window';
@@ -185,7 +186,10 @@ describe('the sign-in', () => {
       JSON.stringify({ email: 'ada@example.com', otp: '123456' })
     );
     expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ 'x-captcha-response': 'captcha-token' });
-    expect(toast.success).toHaveBeenCalledWith('Signed in as ada@example.com', { duration: 3000 });
+    expect(toast.success).toHaveBeenCalledWith('Signed in as ada@example.com', {
+      id: SIGNED_IN_TOAST,
+      duration: 3000,
+    });
     expect(account[0].$signInOpen.value).toBe(false);
     expect(localStorage.getItem(SIGNED_IN_KEY)).toBe('true');
   });
@@ -447,7 +451,10 @@ describe('the sign-in', () => {
       answers([200, { ...USER, method: 'google', name: 'Ada' }]);
       await tell({ type: AUTH_CHANNEL, result: 'ok' });
       await waitFor(() => expect(account[0].$user.value?.method).toBe('google'));
-      expect(toast.success).toHaveBeenCalledWith('Signed in as ada@example.com', { duration: 3000 });
+      expect(toast.success).toHaveBeenCalledWith('Signed in as ada@example.com', {
+        id: SIGNED_IN_TOAST,
+        duration: 3000,
+      });
       expect(account[0].$signInOpen.value).toBe(false);
       expect(features()).toEqual(['sign_in:google_ok']);
     });

@@ -818,7 +818,7 @@ describe('PresetBrowser', () => {
     it('is offered for the presets saved from this browser: it saves the info of the one selected', async () => {
       setEditToken('t2', 'token-of-t2-0123456789');
       const info = { ...EMPTY_PRESET_INFO, category: 'pad' as const, tags: ['warm' as const] };
-      jest.mocked(updatePresetInfo).mockResolvedValue({ id: 't2', info });
+      jest.mocked(updatePresetInfo).mockResolvedValue({ id: 't2', name: 'Top two', info, private: false });
       const opened = { ...EMPTY_PRESET_INFO, description: 'A warm pad for chords' };
       getPresetMock.mockImplementation(async (id) => ({ ...(await fakePreset(id)), info: opened }));
       const { user, presets } = setup();
@@ -893,7 +893,7 @@ describe('PresetBrowser', () => {
     it('changes its rows in the lists loaded, not asked for again; the counts again where it moved', async () => {
       setEditToken('a1', 'token-of-a1-0123456789');
       const info = { ...EMPTY_PRESET_INFO, category: 'pad' as const };
-      jest.mocked(updatePresetInfo).mockResolvedValue({ id: 'a1', info });
+      jest.mocked(updatePresetInfo).mockResolvedValue({ id: 'a1', name: 'All one', info, private: false });
       listPresetsMock.mockResolvedValue({ items: [listItem('a1', 'All one')], nextCursor: null });
       const { user, queryClient } = setup();
       await user.click(await rowOf('All one'));

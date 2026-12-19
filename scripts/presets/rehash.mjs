@@ -2,8 +2,8 @@
 // a knob with a default changes what a stored preset normalizes to, and its hash. A dry run unless `--apply`
 // (DATABASE_URL of .env or of the environment); run on production before the deploy of such a change (a migration
 // of the data: it has no file in db/migrations). A preset the schema rejects is left as it is; presets that would
-// get one hash (the same sound saved by schemas apart) stop the run: the hash is unique, one of them has to go
-// first.
+// get one hash (the same sound saved by schemas apart) where it is unique (among the public presets, among those
+// of an account: 012_private.sql) stop the run: one of them has to go first.
 //   node scripts/presets/rehash.mjs [--apply]
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +28,8 @@ const main = async () => {
     name: 'rehash',
   });
   await withPresetsDb(async (sql) => {
-    const rows = await sql`SELECT id, hash, data FROM presets ORDER BY created_at, id`;
+    const rows =
+      await sql`SELECT id, hash, data, private, owner_id AS "ownerId" FROM presets ORDER BY created_at, id`;
     const { changes, lines, blocked } = plan(rows, rehashPresets);
     lines.forEach((line) => console.log(line));
     if (blocked) {

@@ -7,7 +7,7 @@ import { LoadProgress, PanelButton, theme, useIsMobile } from '@chisper/ui-kit';
 import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { useApp } from '../../app';
 import { INIT_NAME, usePresets } from '../modules/presets';
-import { sharePreset } from '../services';
+import { PRIVATE_PRESET_SHARED, sharePreset } from '../services';
 import { useTableReplaceGuard } from '../../synth/wave-table-editor/edited-tables';
 import { SaveDialog } from './save-dialog';
 import { UsageReporter } from './usage-reporter';
@@ -100,7 +100,8 @@ interface SectionProps {
 
 export const PresetSection = ({ actions, className }: SectionProps) => {
   const [{ $saveRequest }] = useApp();
-  const [{ $current, $dirty, $opening, $browserOpen }, { next, prev, reset, toggleBrowser }] = usePresets();
+  const [{ $current, $dirty, $opening, $browserOpen, $own, $opened }, { next, prev, reset, toggleBrowser }] =
+    usePresets();
   const current = useBehaviorSubject($current);
   const dirty = useBehaviorSubject($dirty);
   // a preset opening shows its name at once ('Loading…' until it is known: a link)
@@ -124,7 +125,11 @@ export const PresetSection = ({ actions, className }: SectionProps) => {
       toast.error('Save the preset first to share it');
       return;
     }
-    sharePreset(current.id);
+    // (one of the account private: its row of Mine, else as it opened)
+    const own = $own.value?.find(({ id }) => id === current.id);
+    const opened = $opened.value;
+    const isPrivate = own ? own.private : opened?.id === current.id && opened.private === true;
+    sharePreset(current.id, isPrivate ? PRIVATE_PRESET_SHARED : undefined);
   };
 
   return (

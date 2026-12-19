@@ -2,7 +2,8 @@ import React from 'react';
 import { styled } from 'styled-components';
 import hexToRgba from 'hex-to-rgba';
 import { AiOutlineFire } from 'react-icons/ai';
-import { text10, text12, textBold12, theme } from '@chisper/ui-kit';
+import { Checkbox, text10, text12, textBold12, theme } from '@chisper/ui-kit';
+import { OwnPresetItem } from '@chisper/preset-schema';
 import { screenItemStyle, screenLitStyle, screenScrollStyle, SCREEN_LINE } from '../../common/components';
 import { PresetBrowserState } from '../hooks/use-preset-browser';
 import {
@@ -12,11 +13,13 @@ import {
   programOf,
   RowProps,
   rowProps,
+  shortDate,
   tagsOf,
   typeOf,
   useListScroll,
 } from './browser-parts';
 import { FeatureMark, MARKED } from './feature-icons';
+import { DeadlineCell, VisibilityChip } from './own-parts';
 
 const { colors } = theme;
 
@@ -179,6 +182,10 @@ const Text = styled.span`
   &.character {
     color: ${colors.primaryDarkHighContrast};
   }
+
+  &.saved {
+    color: ${hexToRgba(colors.white, 0.72)};
+  }
 `;
 
 // a column each: the icons of the rows one under the other
@@ -244,9 +251,201 @@ const PresetRow = React.memo((props: RowProps) => {
   );
 });
 
+// the columns of Mine of a guest: its number, the Play of its clip, its name, its type, its listeners, when it is
+// deleted
+const guestColumns = `
+  display: grid;
+  grid-template-columns: 30px 24px minmax(0, 1fr) 140px 70px 132px;
+  align-items: center;
+  column-gap: 6px;
+
+  @container (max-width: 560px) {
+    grid-template-columns: 30px 24px minmax(0, 1fr) 70px 132px;
+  }
+`;
+
+const GuestHead = styled(Head)`
+  ${guestColumns};
+`;
+
+const GuestRowRoot = styled(Row)`
+  ${guestColumns};
+`;
+
+// its listeners, under the title of their column
+const Count = styled.span`
+  ${text12};
+  font-variant-numeric: tabular-nums;
+  color: ${colors.primaryDarkHighContrast};
+`;
+
+// a row of Mine of a guest: when it is deleted in place of its character, what it does and its star
+const GuestRow = React.memo((props: RowProps) => {
+  const { item, index, selected, actions } = props;
+  return (
+    <GuestRowRoot
+      role='row'
+      data-preset={item.id}
+      aria-current={selected || undefined}
+      onClick={() => actions.select(item)}
+    >
+      <Program aria-hidden>{programOf(index)}</Program>
+      <Play>
+        <ClipKey {...props} />
+      </Play>
+      <Title role='cell'>
+        <Name>{item.name}</Name>
+      </Title>
+      <Text role='cell' className='type'>
+        {typeOf(item)}
+      </Text>
+      <Count role='cell'>{item.uniqueUsers}</Count>
+      <span role='cell'>
+        <DeadlineCell expires={item.expires} />
+      </span>
+    </GuestRowRoot>
+  );
+});
+
+// Mine of a guest: the presets saved from this browser, when each is deleted
+const GuestList = ({ browser }: { browser: PresetBrowserState }) => {
+  const { items } = browser;
+  const { root, sentinel } = useListScroll(browser);
+  return (
+    <Table role='table' aria-label='Presets'>
+      <GuestHead role='row'>
+        <span role='columnheader'>#</span>
+        <span role='columnheader' aria-label='Clip' />
+        <span role='columnheader'>Name</span>
+        <span role='columnheader' className='type'>
+          Type
+        </span>
+        <span role='columnheader'>Listeners</span>
+        <span role='columnheader'>Deleted</span>
+      </GuestHead>
+      <Rows ref={root} data-testid='preset-list' role='rowgroup'>
+        {items.map((item, index) => (
+          <GuestRow key={item.id} {...rowProps(browser, item, index)} />
+        ))}
+        <ListEnd browser={browser} sentinel={sentinel} />
+      </Rows>
+    </Table>
+  );
+};
+
+// the columns of Mine of an account: a box to choose it, its number, the Play of its clip, its name, its type, who sees
+// it, its listeners, when it was saved
+const mineColumns = `
+  display: grid;
+  grid-template-columns: 18px 30px 24px minmax(0, 1fr) 140px 96px 70px 86px;
+  align-items: center;
+  column-gap: 6px;
+
+  @container (max-width: 560px) {
+    grid-template-columns: 18px 30px 24px minmax(0, 1fr) 96px 70px 86px;
+  }
+`;
+
+const MineHead = styled(Head)`
+  ${mineColumns};
+`;
+
+const MineRowRoot = styled(Row)`
+  ${mineColumns};
+`;
+
+const Box = styled.span`
+  display: flex;
+`;
+
+interface MineRowProps extends RowProps {
+  item: OwnPresetItem;
+  checked: boolean;
+  onCheck: (id: string) => void;
+  onVisibility: (items: OwnPresetItem[], isPrivate: boolean) => void;
+}
+
+// a row of Mine of an account
+const MineRow = React.memo((props: MineRowProps) => {
+  const { item, index, selected, actions, checked, onCheck, onVisibility } = props;
+  return (
+    <MineRowRoot
+      role='row'
+      data-preset={item.id}
+      aria-current={selected || undefined}
+      onClick={() => actions.select(item)}
+    >
+      <Box role='cell' onClick={(e) => e.stopPropagation()}>
+        <Checkbox checked={checked} onChange={() => onCheck(item.id)} aria-label={`Select “${item.name}”`} />
+      </Box>
+      <Program aria-hidden>{programOf(index)}</Program>
+      <Play>
+        <ClipKey {...props} />
+      </Play>
+      <Title role='cell'>
+        <Name>{item.name}</Name>
+      </Title>
+      <Text role='cell' className='type'>
+        {typeOf(item)}
+      </Text>
+      <span role='cell'>
+        <VisibilityChip item={item} onChange={onVisibility} />
+      </span>
+      <Count role='cell'>{item.private ? '—' : item.uniqueUsers}</Count>
+      <Text role='cell' className='saved'>
+        {shortDate(item.savedAt)}
+      </Text>
+    </MineRowRoot>
+  );
+});
+
+// Mine of an account: its presets, a box to choose each, who sees it
+const MineList = ({ browser }: { browser: PresetBrowserState }) => {
+  const { mineItems, checked } = browser;
+  const { root, sentinel } = useListScroll(browser);
+  return (
+    <Table role='table' aria-label='Presets'>
+      <MineHead role='row'>
+        <span role='columnheader' aria-label='Select' />
+        <span role='columnheader'>#</span>
+        <span role='columnheader' aria-label='Clip' />
+        <span role='columnheader'>Name</span>
+        <span role='columnheader' className='type'>
+          Type
+        </span>
+        <span role='columnheader'>Who sees it</span>
+        <span role='columnheader'>Listeners</span>
+        <span role='columnheader'>Saved</span>
+      </MineHead>
+      <Rows ref={root} data-testid='preset-list' role='rowgroup'>
+        {mineItems.map((item, index) => (
+          <MineRow
+            key={item.id}
+            {...rowProps(browser, item, index)}
+            item={item}
+            checked={checked.has(item.id)}
+            onCheck={browser.toggleChecked}
+            onVisibility={browser.own.setVisibility}
+          />
+        ))}
+        <ListEnd browser={browser} sentinel={sentinel} />
+      </Rows>
+    </Table>
+  );
+};
+
 // the presets of the list in a table: the Play of a clip, their names (a badge of those of the synth), what they are,
-// what they do, their listeners, a star
-export const PresetList = ({ browser }: { browser: PresetBrowserState }) => {
+// what they do, their listeners, a star; Mine of an account its own table, Mine of a guest when each is deleted
+export const PresetList = ({ browser }: { browser: PresetBrowserState }) =>
+  browser.ownMine ? (
+    <MineList browser={browser} />
+  ) : browser.guestMine ? (
+    <GuestList browser={browser} />
+  ) : (
+    <AllList browser={browser} />
+  );
+
+const AllList = ({ browser }: { browser: PresetBrowserState }) => {
   const { items } = browser;
   const { root, sentinel } = useListScroll(browser);
   return (

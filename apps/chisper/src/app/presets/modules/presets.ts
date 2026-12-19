@@ -4,10 +4,13 @@ import {
   debounceTime,
   defer,
   distinctUntilChanged,
+  EMPTY,
   filter,
   fromEvent,
   map,
   merge,
+  Observable,
+  Subject,
   Subscription,
   take,
 } from 'rxjs';
@@ -16,11 +19,16 @@ import { omit } from 'lodash';
 import { PrimitiveBS, rxModel, rxModelReact } from '@chisper/rxjs-react';
 import type { LoadShare } from '@chisper/ui-kit';
 import {
+  CLAIM_MAX,
+  ClaimResponse,
   DataFeature,
   EMPTY_PRESET_INFO,
+  FAVORITES_MAX,
+  FollowedClip,
   macroLevels,
   MACROS,
   normalizePreset,
+  OwnPresetItem,
   presetDataSchema,
   presetHash,
   Preset,
@@ -35,19 +43,28 @@ import {
 import { applySnapshot, getSnapshot, $snapshotChanges } from '../../app';
 import { readStored, writeStored } from '../../common/services';
 import { captureLoadError, featureUsed } from '../../common/services/analytics';
+import type { AccountModule } from '../../account/modules/account';
 import type { SoundSwitchModule } from '../../synth/common/modules/sound-switch';
 import type { TrackModule } from '../../synth/track/modules/track';
+import { clipTokens } from '../../synth/track/services/clip-edit-tokens';
 import {
   $presetTokensRemoved,
+  ApiRequestError,
+  claimBrowser,
   clearUrlPresetId,
+  deletePresets,
   editTokenIds,
   getEditToken,
+  getMine,
   getPreset,
   getTopPresets,
   getUrlPresetId,
   markPresetOpened,
   preloadSound,
+  presetTokens,
   setEditToken,
+  setFavorite,
+  setPresetsVisibility,
   setUrlPresetId,
 } from '../services';
 
@@ -77,6 +94,14 @@ export interface SavedPreset {
   editToken?: string;
   dataFeatures?: DataFeature[];
   written?: WrittenPreset;
+  // its owner alone opens it (missing: everyone)
+  private?: boolean;
+  // a sound saved before: nothing written, the preset as it was
+  existed?: boolean;
+  // of the account signed in (missing: not told; a save of a sound saved before tells it)
+  own?: boolean;
+  // the clip of the account as it followed the preset (missing: none moved)
+  clips?: FollowedClip[];
 }
 
 // what a save wrote: the sound and the clip the preset opens with (null: none)
@@ -91,7 +116,6 @@ export type OpenedPreset = Omit<Preset, 'createdAt'>;
 // the presets this browser keeps a list of: marked with a star (Favorites), opened last (Recent)
 const FAVORITES_KEY = 'presetFavorites';
 const RECENT_KEY = 'presetRecent';
-const FAVORITES_MAX = 200;
 export const RECENT_MAX = 50;
 const isIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((id) => typeof id === 'string');
@@ -100,6 +124,19 @@ const readIds = (key: string, initial: string[] = []) => readStored('localStorag
 // a list of ids with `id` first, once, cut at `max`
 const toFront = (ids: string[], id: string, max = Infinity) =>
   [id, ...ids.filter((other) => other !== id)].slice(0, max);
+// the Favorites with `id` first (`on`) or without it
+const withFavorite = (favorites: string[], id: string, on: boolean) =>
+  on ? toFront(favorites, id, FAVORITES_MAX) : favorites.filter((other) => other !== id);
+// a star the server refused taken back: `id` where it was in the Favorites `before` the click, before the first of
+// those after it there (none of them left: last; not in them: out), the others as they are now
+export const undoFavorite = (favorites: string[], before: string[], id: string) => {
+  const rest = favorites.filter((other) => other !== id);
+  const at = before.indexOf(id);
+  if (at < 0) return rest;
+  const after = new Set(before.slice(at + 1));
+  const next = rest.findIndex((other) => after.has(other));
+  return next < 0 ? [...rest, id] : [...rest.slice(0, next), id, ...rest.slice(next)];
+};
 
 // `ids` in the order of `shown`, those new to it first (a list on the screen whose rows don't move); `shown` itself
 // when it has the same ids
@@ -136,6 +173,37 @@ export const savedRow = <T extends PresetListItem>(item: T, saved: SavedPreset):
   features: savedFeatures(item.features, saved),
 });
 
+// the presets of the account (Mine) as a save of one of them left them (another's: as they are): a sound saved anew or
+// overwritten first, saved now (a new one with no listeners yet); one saved before (its sound, `existed`) where it is,
+// as it was but who sees it. Null: one saved before they don't have (they are to load again)
+export const ownSaved = (
+  own: OwnPresetItem[],
+  saved: SavedPreset,
+  savedAt = new Date().toISOString()
+): OwnPresetItem[] | null => {
+  const before = own.find(({ id }) => id === saved.id);
+  if (!before && !saved.own) return own;
+  if (!saved.dataFeatures) {
+    if (!before) return null;
+    // (who sees it as the answer tells it, of the account)
+    return saved.own
+      ? own.map((item) => (item === before ? { ...before, private: saved.private === true } : item))
+      : own;
+  }
+  const fresh: OwnPresetItem = {
+    id: saved.id,
+    name: saved.name,
+    uniqueUsers: 0,
+    ...EMPTY_PRESET_INFO,
+    features: [],
+    factory: false,
+    pack: null,
+    private: saved.private === true,
+    savedAt,
+  };
+  return [{ ...savedRow(before ?? fresh, saved), savedAt }, ...own.filter((item) => item !== before)];
+};
+
 // the index a step goes to from `index` in a list of `length` (-1: not in it, on from the first, back from the
 // last), around its ends (◀ ▶) or stopped at them (the arrows of the browser)
 export const stepIndex = (length: number, index: number, direction: 1 | -1, wrap: boolean) => {
@@ -157,6 +225,7 @@ const writtenPreset = (
   factory: before?.factory ?? false,
   features: savedFeatures(before?.features ?? [], { ...saved, clipId: saved.written.clip?.id ?? null }),
   pack: before?.pack ?? null,
+  ...(saved.private && { private: true }),
 });
 
 // the current preset of one the server gave (its other fields left out)
@@ -303,13 +372,92 @@ interface Dependencies {
   // the track opens the clip of a preset with its sound (or plays it, heard from the list); its roll and the browser
   // are over the synth one at a time
   track: TrackModule;
+  // the account signed in (none: a guest, always; the specs without accounts): Mine and Favorites are its own, the
+  // presets, clips and Favorites of this browser go to it at a sign-in
+  account?: AccountModule;
 }
+
+// what a link opens that isn't there for this browser (deleted, or private): a toast tells it
+export type LinkMissing = 'preset' | 'clip';
+
+// the presets and clips an account signed in here left of no one (`left` of a claim: it has their sound or notes): their
+// tokens stay here, sent at no start signed in, only at the next sign-in after a sign-out (of this account or another)
+const CLAIM_LEFT_KEY = 'claimLeft';
+
+// what this browser kept before a sign-in: the edit tokens of its presets and clips, its Favorites (CLAIM_MAX of each a
+// request: the newest, but those of `sent`; null: nothing)
+const keptHere = (sent: ReadonlySet<string> = new Set()) => {
+  const newest = (tokens: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(tokens)
+        .filter(([id]) => !sent.has(id))
+        .slice(-CLAIM_MAX)
+    );
+  const kept = {
+    presetEditTokens: newest(presetTokens.all()),
+    clipEditTokens: newest(clipTokens.all()),
+    presetFavorites: readIds(FAVORITES_KEY).slice(0, CLAIM_MAX),
+  };
+  const empty =
+    Object.keys(kept.presetEditTokens).length === 0 &&
+    Object.keys(kept.clipEditTokens).length === 0 &&
+    kept.presetFavorites.length === 0;
+  return empty ? null : kept;
+};
+
+// what an account took of this browser: all it kept, a request of CLAIM_MAX of each after the other, forgotten here as
+// each is answered (what a request sent: those the account did not take are of no one, or of another account), but
+// a preset or a clip the server left of no one, of a sound or notes the account has (`left`: their tokens stay, this
+// browser's still; a request after it sends them no more, nor a start signed in: CLAIM_LEFT_KEY, those of `skip`). A
+// request that fails leaves the rest here (the next sign-in, or the next start signed in, sends it), so does a storage
+// that forgets nothing (as many requests as it had at first, no more)
+const claimKept = async (skip: ReadonlySet<string>) => {
+  const claimed: ClaimResponse = { presets: 0, clips: 0, favorites: 0 };
+  const most = Math.max(presetTokens.ids().length, clipTokens.ids().length, readIds(FAVORITES_KEY).length);
+  const sentTokens = new Set(skip);
+  const leftHere = new Set(skip);
+  let kept = keptHere(sentTokens);
+  try {
+    for (let request = 0; kept && request < Math.ceil(most / CLAIM_MAX); request += 1) {
+      const answer = await claimBrowser(kept);
+      const left = new Set([...(answer.left?.presets ?? []), ...(answer.left?.clips ?? [])]);
+      const isLeft = (id: string) => left.has(id.toLowerCase());
+      const sentIds = [...Object.keys(kept.presetEditTokens), ...Object.keys(kept.clipEditTokens)];
+      presetTokens.remove(Object.keys(kept.presetEditTokens).filter((id) => !isLeft(id)));
+      clipTokens.remove(Object.keys(kept.clipEditTokens).filter((id) => !isLeft(id)));
+      sentIds.forEach((id) => sentTokens.add(id));
+      sentIds.filter(isLeft).forEach((id) => leftHere.add(id));
+      const sent = new Set(kept.presetFavorites);
+      const favorites = readIds(FAVORITES_KEY).filter((id) => !sent.has(id));
+      writeStored('localStorage', FAVORITES_KEY, favorites.length > 0 ? favorites : null);
+      claimed.presets += answer.presets;
+      claimed.clips += answer.clips;
+      claimed.favorites += answer.favorites;
+      kept = keptHere(sentTokens);
+    }
+  } catch {
+    // (the rest kept here)
+  } finally {
+    // (those whose tokens are here still)
+    const tokens = { ...presetTokens.all(), ...clipTokens.all() };
+    const stays = [...leftHere].filter((id) => id in tokens);
+    writeStored('localStorage', CLAIM_LEFT_KEY, stays.length > 0 ? stays : null);
+  }
+  return claimed;
+};
 
 export const presets = ({
   soundSwitch: [{ $progress: $switchProgress, $switching }, { switchSound }],
   track: [
-    { $auditioning: $trackAuditioning, $rollOpen, $stops: $trackStops, $passes: $trackPasses },
     {
+      $auditioning: $trackAuditioning,
+      $rollOpen,
+      $stops: $trackStops,
+      $passes: $trackPasses,
+      $linkMissing: $clipLinkMissing,
+    },
+    {
+      loadById: loadClipById,
       openPresetClip,
       auditionClip,
       playAudition,
@@ -319,18 +467,33 @@ export const presets = ({
       keepAudition,
       takeClip: takeTrackClip,
       setRollOpen,
+      clipsFollowed,
     },
   ],
+  account,
 }: Dependencies) =>
   rxModel(() => {
     const $current = new BehaviorSubject<CurrentPreset | null>(null);
     // what the author tells of the current preset (its category, description, tags; null: Init, or not known): the
     // Save dialog starts from it
     const $currentInfo = new BehaviorSubject<PresetInfo | null>(null);
-    // the presets of this browser's lists (ids, the last added first); Mine: those saved from it (their edit tokens)
+    // the presets of this browser's lists (ids, the last added first); Mine: those saved from it (their edit tokens).
+    // Signed in, Favorites and Mine are the account's (Recent stays this browser's)
     const $favorites = new BehaviorSubject<string[]>(readIds(FAVORITES_KEY));
     const $recent = new BehaviorSubject<string[]>(readIds(RECENT_KEY));
     const $mine = new BehaviorSubject<string[]>(editTokenIds());
+    // an account is signed in; its presets, who sees each (null: a guest, or not known yet), whether they load
+    const $signedIn = new PrimitiveBS<boolean>(false);
+    const $own = new BehaviorSubject<OwnPresetItem[] | null>(null);
+    const $ownLoading = new PrimitiveBS<boolean>(false);
+    // a preset of a link not there for this browser, the presets, clips and Favorites an account took from it: told
+    // by toasts (PresetToasts)
+    const $linkMissing = new Subject<LinkMissing>();
+    const $claimed = new Subject<ClaimResponse>();
+    // what the first sign-in took into the account, told over Mine until its × (null: nothing, or dismissed)
+    const $claimNote = new BehaviorSubject<ClaimResponse | null>(null);
+    // the browser asked to open on Mine (the toast of a first sign-in): taken by it
+    const $mineAsked = new PrimitiveBS<boolean>(false);
     // the preset whose clip is heard from the list (its Play: null, none), from the click to Stop; the clip a row of a
     // pack named for it (null: the clip of the preset)
     const $auditioning = new BehaviorSubject<string | null>(null);
@@ -376,6 +539,13 @@ export const presets = ({
       $favorites,
       $recent,
       $mine,
+      $signedIn,
+      $own,
+      $ownLoading,
+      $linkMissing,
+      $claimed,
+      $claimNote,
+      $mineAsked,
       $auditioning,
       $auditionClip,
       $loadedHash,
@@ -400,6 +570,10 @@ export const presets = ({
         $favorites,
         $recent,
         $mine,
+        $signedIn,
+        $own,
+        $ownLoading,
+        $linkMissing,
         $auditioning,
         $auditionClip,
         $loadedHash,
@@ -615,6 +789,9 @@ export const presets = ({
       // again. Its clip heard (the request of a Play: `audition`; the clip of a row of a pack: `clip`); opened by PLAY
       // ALL after the one before: `advanced`
       let lastRequest = 0;
+      // the preset of a link not there for this browser and the request it was (opened again at a sign-in: it may be the
+      // account's)
+      let missingLink: { id: string; request: number } | null = null;
       const loadById = async (
         id: string,
         {
@@ -622,21 +799,36 @@ export const presets = ({
           audition = 0,
           advanced = false,
           clip,
-        }: { errorMessage?: string; audition?: number; advanced?: boolean; clip?: PresetClip } = {}
+          link = false,
+        }: {
+          errorMessage?: string;
+          audition?: number;
+          advanced?: boolean;
+          clip?: PresetClip;
+          // the preset of a link: one not there (deleted, or private) is told, a popular one opens
+          link?: boolean;
+        } = {}
       ) => {
         const request = ++lastRequest;
         const name = $list.value.find((item) => item.id === id)?.name ?? null;
         const token = startOpening({ id, name, requested: true });
         try {
           const preset = await requestPreset(id);
+          if (missingLink?.id === id) missingLink = null;
           // fast ◀ ▶ clicks: only the last requested preset is applied
           if (request === lastRequest) applyPreset(preset, token, { audition, advanced, clip });
           else failAudition(audition);
         } catch (e) {
-          loadFailed(e, errorMessage);
+          const missing = link && e instanceof ApiRequestError && e.status === 404;
+          if (missing) {
+            missingLink = { id, request };
+            $linkMissing.next('preset');
+          } else loadFailed(e, errorMessage);
           failOpening(token);
           failAudition(audition);
+          return missing;
         }
+        return false;
       };
 
       // parallel calls share one request; on failure $top stays null and the next call retries
@@ -670,12 +862,62 @@ export const presets = ({
         browserPlaysOff(model);
         stopAudition();
       };
+      // the presets of the account and its Favorites, as the server has them (a session gone: signed out here too)
+      let ownRequest = 0;
+      // the browser or the Save window opened once: the presets of an account are of use (loaded at its sign-in from
+      // then on); none before (a session that never opens them asks nothing). Each opening asks for them while they
+      // aren't loaded: a load that failed is asked again (else the Save window had no own preset to overwrite)
+      let ownWanted = false;
+      const wantOwn = () => {
+        ownWanted = true;
+        if ($signedIn.value && $own.value === null && !$ownLoading.value) void loadOwn();
+      };
+      // the stars of the account clicked here whose request isn't answered yet: an answer of Mine asked meanwhile may
+      // be of before them, they are laid on its Favorites (but one the server refused); `loadStars`: those of the load
+      // that runs (none: none runs), the unanswered ones as it was asked and those clicked since
+      interface Star {
+        id: string;
+        on: boolean;
+        refused: boolean;
+      }
+      const unansweredStars = new Set<Star>();
+      let loadStars: Set<Star> | null = null;
+      const loadOwn = async () => {
+        const request = ++ownRequest;
+        const stars = new Set(unansweredStars);
+        loadStars = stars;
+        $ownLoading.next(true);
+        try {
+          const { presets: own, favorites } = await getMine();
+          if (request !== ownRequest || !$signedIn.value) return;
+          $own.next(own);
+          $mine.next(own.map(({ id }) => id));
+          $favorites.next(
+            [...stars].reduce(
+              (list, { id, on, refused }) => (refused ? list : withFavorite(list, id, on)),
+              favorites
+            )
+          );
+        } catch (e) {
+          if (request !== ownRequest) return;
+          if (e instanceof ApiRequestError && e.status === 401) account?.[1].sessionGone();
+          else toast.error(e instanceof Error ? e.message : 'Your presets could not be loaded');
+        } finally {
+          if (request === ownRequest) {
+            $ownLoading.next(false);
+            loadStars = null;
+          }
+        }
+      };
+
       // the browser closed (by itself, or for the piano roll: a click on the clip right of the keys), its Play off: a
       // clip heard from it plays on as the clip of the track where the track was free, else the clip of the user is
       // back, the track stopped (one still to come isn't heard)
       const setBrowserOpen = (open: boolean) => {
-        if (open) setRollOpen(false);
-        else {
+        if (open) {
+          setRollOpen(false);
+          wantOwn();
+        } else {
           browserPlaysOff(model);
           if ($auditioning.value !== null) {
             cancelAudition();
@@ -726,6 +968,44 @@ export const presets = ({
         else if (playsOnce()) endBrowserPlay();
       };
 
+      // the rows of Mine of the account as a change made here left them: an answer of the server asked before it is
+      // stale (it would put them back as they were), asked again
+      const setOwn = (rows: OwnPresetItem[]) => {
+        $own.next(rows);
+        if ($ownLoading.value) void loadOwn();
+      };
+      // the rows of own presets changed (who sees them, a name), the current one and the one opened with them
+      const changeOwn = (ids: string[], patch: Partial<OwnPresetItem>) => {
+        if ($own.value)
+          setOwn($own.value.map((item) => (ids.includes(item.id) ? { ...item, ...patch } : item)));
+        const opened = $opened.value;
+        if (opened && ids.includes(opened.id))
+          $opened.next({
+            ...opened,
+            ...(patch.name !== undefined && { name: patch.name }),
+            ...(patch.private !== undefined && { private: patch.private }),
+          });
+        const current = $current.value;
+        if (current && patch.name !== undefined && ids.includes(current.id))
+          $current.next({ ...current, name: patch.name });
+      };
+      // clips of the account that followed its presets (the answer of a save or a change of who sees them): the track
+      // and the clip the preset opened opens with know them as the server has them now
+      const followClips = (clips: readonly FollowedClip[] | undefined) => {
+        if (!clips || clips.length === 0) return;
+        clipsFollowed(clips);
+        const opened = $opened.value;
+        const followed = opened?.clip && clips.find(({ id }) => id === opened.clip?.id);
+        if (!opened?.clip || !followed) return;
+        const { private: _, ...clip } = opened.clip;
+        $opened.next({
+          ...opened,
+          clip: followed.to
+            ? { ...clip, id: followed.to }
+            : { ...clip, ...(followed.private && { private: true }) },
+        });
+      };
+
       const step = async (direction: 1 | -1) => {
         // without a list (Init, a preset from the link) ◀ ▶ walk the popular presets
         if ($list.value.length === 0) {
@@ -746,33 +1026,35 @@ export const presets = ({
         await loadById(list[stepIndex(list.length, index, direction, true)].id);
       };
 
+      // start without a link (or after a link not there): a random popular preset, unless something was loaded, saved
+      // or changed meanwhile; random, not the first: none of them is opened for every visitor; fails silently, the
+      // synth stays in Init. Its request shows in the progress, its name once it is picked
+      const openPopular = async () => {
+        const start = lastRequest;
+        const untouched = () => lastRequest === start && !$current.value && isInit();
+        $popularRequest.next(true);
+        const top = await loadTop({ silent: true });
+        if (!top?.length || !untouched()) {
+          $popularRequest.next(false);
+          return;
+        }
+        const picked = top[Math.floor(Math.random() * top.length)];
+        const token = startOpening({ id: picked.id, name: picked.name, requested: true });
+        const preset = await getPreset(picked.id).catch(() => null);
+        // (data the schema refuses throws before anything changed: it stays in Init too)
+        try {
+          if (preset && untouched()) return applyPreset(preset, token, { auto: true });
+        } catch (e) {
+          console.error('The popular preset could not be applied', e);
+        }
+        failOpening(token);
+      };
+
       return {
         restore,
         loadById,
         loadTop,
-        // start without a link: a random popular preset, unless something was loaded, saved or changed meanwhile;
-        // random, not the first: none of them is opened for every visitor; fails silently, the synth stays in Init.
-        // Its request shows in the progress, its name once it is picked
-        openPopular: async () => {
-          const start = lastRequest;
-          const untouched = () => lastRequest === start && !$current.value && isInit();
-          $popularRequest.next(true);
-          const top = await loadTop({ silent: true });
-          if (!top?.length || !untouched()) {
-            $popularRequest.next(false);
-            return;
-          }
-          const picked = top[Math.floor(Math.random() * top.length)];
-          const token = startOpening({ id: picked.id, name: picked.name, requested: true });
-          const preset = await getPreset(picked.id).catch(() => null);
-          // (data the schema refuses throws before anything changed: it stays in Init too)
-          try {
-            if (preset && untouched()) return applyPreset(preset, token, { auto: true });
-          } catch (e) {
-            console.error('The popular preset could not be applied', e);
-          }
-          failOpening(token);
-        },
+        openPopular,
         // the next or the one before of the list (◀ ▶): opened by the user
         next: () => step(1),
         prev: () => step(-1),
@@ -781,10 +1063,19 @@ export const presets = ({
         // browser, the clip heard); a new one is of Mine (its edit token kept); one overwritten (what its data does
         // told) in the popular presets as saved
         setSaved: (preset: SavedPreset) => {
-          featureUsed('preset', 'save');
+          // (private: a private preset written; a sound saved before is a save as before, whoever sees it)
+          featureUsed('preset', preset.private && !preset.existed ? 'save_private' : 'save');
+          const own = $own.value;
           if (preset.editToken) {
             setEditToken(preset.id, preset.editToken);
             $mine.next(toFront($mine.value, preset.id));
+          } else if ($signedIn.value && (preset.own || own?.some(({ id }) => id === preset.id))) {
+            // (one of the account: its row as the answer tells it; not loaded yet, they load whole, one load asked before
+            // the save again)
+            $mine.next(toFront($mine.value, preset.id));
+            const rows = own && ownSaved(own, preset);
+            if (rows) setOwn(rows);
+            else if (own || $ownLoading.value) void loadOwn();
           }
           const before = $opened.value?.id === preset.id ? $opened.value : null;
           setCurrent(currentOf(preset), currentHash(), macroLevels(getSnapshot()), preset.info);
@@ -793,6 +1084,8 @@ export const presets = ({
           addRecent(preset.id);
           if (preset.dataFeatures && $top.value)
             $top.next(withRow($top.value, preset.id, (item) => savedRow(item, preset)));
+          // (the clip it opens with as written, then as it followed it)
+          followClips(preset.clips);
         },
         // Edit info of an own preset: the current one, the one opening (it becomes current with it) and the popular
         // presets know it (the lists of the browser its queries: InfoDialog)
@@ -802,13 +1095,119 @@ export const presets = ({
           if (opened?.id === id) $opened.next({ ...opened, info });
           if ($top.value) $top.next(withInfo($top.value, id, info));
         },
-        // a star of a row: in Favorites (the last first) or out of it
-        toggleFavorite: (id: string) =>
-          changeIds($favorites, FAVORITES_KEY, (favorites) => {
-            if (favorites.includes(id)) return favorites.filter((other) => other !== id);
-            featureUsed('preset', 'favorites');
-            return toFront(favorites, id, FAVORITES_MAX);
-          }),
+        // a star of a row: in Favorites (the last first) or out of it; signed in, the account's (shown at once, back
+        // where the request fails; an answer of Mine asked before it keeps it)
+        toggleFavorite: (id: string) => {
+          // (of this browser: as stored now, another tab may have changed it)
+          if (!$signedIn.value)
+            return changeIds($favorites, FAVORITES_KEY, (favorites) => {
+              const on = !favorites.includes(id);
+              if (on) featureUsed('preset', 'favorites');
+              return withFavorite(favorites, id, on);
+            });
+          const before = $favorites.value;
+          const on = !before.includes(id);
+          if (on) featureUsed('preset', 'favorites');
+          $favorites.next(withFavorite(before, id, on));
+          const star: Star = { id, on, refused: false };
+          unansweredStars.add(star);
+          loadStars?.add(star);
+          setFavorite(id, on)
+            .catch((e: unknown) => {
+              star.refused = true;
+              $favorites.next(undoFavorite($favorites.value, before, id));
+              toast.error(e instanceof Error ? e.message : 'The favorite was not saved');
+            })
+            .finally(() => unansweredStars.delete(star));
+        },
+        // own presets made private or public (a user's choice): the rows of Mine as the server changed them; those of a
+        // name a public preset has stay private (`taken`: the browser asks for another name). Throws as the request does
+        setVisibility: async (ids: string[], isPrivate: boolean) => {
+          const answer = await setPresetsVisibility(ids, isPrivate);
+          // (none changed, all `taken` or `duplicate`: no use; one renamed then is told by the rename)
+          if (answer.changed.length > 0) featureUsed('preset', isPrivate ? 'make_private' : 'make_public');
+          changeOwn(answer.changed, { private: isPrivate });
+          followClips(answer.clips);
+          return answer;
+        },
+        // an own preset of the account as Edit info changed it (its name, who sees it; its clip as it followed it)
+        changeOwn: (id: string, patch: Partial<OwnPresetItem>, clips?: readonly FollowedClip[]) => {
+          changeOwn([id], patch);
+          followClips(clips);
+        },
+        // own presets deleted (a user's choice): out of Mine and Favorites; the current one among them is no preset
+        // any more (its sound stays). Throws as the request does
+        deleteOwn: async (ids: string[]) => {
+          const { deleted } = await deletePresets(ids);
+          featureUsed('preset', 'delete');
+          const gone = (id: string) => deleted.includes(id);
+          if ($own.value) setOwn($own.value.filter((item) => !gone(item.id)));
+          $mine.next($mine.value.filter((id) => !gone(id)));
+          $favorites.next($favorites.value.filter((id) => !gone(id)));
+          const current = $current.value;
+          if (current && gone(current.id)) {
+            $current.next(null);
+            $currentInfo.next(null);
+            $presetMacros.next(null);
+            clearUrlPresetId();
+          }
+          return deleted;
+        },
+        // the presets of the account signed in again (Mine), its Favorites
+        loadOwn,
+        // the presets of the account are of use (the Save window opened): loaded once
+        wantOwn,
+        // an account signed in: what this browser kept goes to it (its edit tokens and Favorites here no more, a toast
+        // tells how many), then its own presets and Favorites where the browser or the Save window opened since the
+        // page did (else as one of them opens); a preset or a clip of a link that wasn't there may be its own (opened
+        // again)
+        signedIn: async () => {
+          $signedIn.next(true);
+          // (Mine and the Save window wait for the claim as for a load: failed, a Retry would race it; one wanted
+          // meanwhile is loaded after it. What the account left before is not sent again)
+          const left = new Set(readIds(CLAIM_LEFT_KEY));
+          const claiming = keptHere(left) !== null;
+          const request = ownRequest;
+          if (claiming) {
+            $ownLoading.next(true);
+            const claimed = await claimKept(left);
+            if (claimed.presets + claimed.clips + claimed.favorites > 0) {
+              model.$claimNote.next(claimed);
+              model.$claimed.next(claimed);
+            }
+          }
+          if (!$signedIn.value) return;
+          if (ownWanted || $browserOpen.value) await loadOwn();
+          else if (claiming && request === ownRequest) $ownLoading.next(false);
+          // (only over the sound opened in its place, untouched: nothing chosen, opened or changed since)
+          const link = missingLink;
+          const current = $current.value;
+          const untouched =
+            link !== null &&
+            lastRequest === link.request &&
+            (current ? current.auto === true && !$dirty.value : isInit());
+          // (not there again: a popular one in its place, as at the start; the link opened again cut the one that was
+          // coming, a session sent with the first request too: /api/me answered after it)
+          if (link && untouched && $signedIn.value)
+            void loadById(link.id, { link: true }).then((missing) => (missing ? openPopular() : undefined));
+          // (the clip of a link over a track that isn't the user's, as the clip of a preset: no notes, or the
+          // clip a preset opened, unchanged; never over a clip of the user)
+          const clipLink = $clipLinkMissing.value;
+          if (clipLink && $signedIn.value) void loadClipById(clipLink, { ifFree: true });
+        },
+        // signed out (or never in): Mine and Favorites of this browser (what the account took stays its own); out of
+        // an account, what it left goes to the next sign-in again
+        signedOut: () => {
+          if ($signedIn.value) writeStored('localStorage', CLAIM_LEFT_KEY, null);
+          ownRequest++;
+          loadStars = null;
+          $signedIn.next(false);
+          model.$claimNote.next(null);
+          $own.next(null);
+          $ownLoading.next(false);
+          $mine.next(editTokenIds());
+          $favorites.next(readIds(FAVORITES_KEY));
+        },
         // Play of a row: its preset opens and its clip is heard (once its sound plays, from the start, in a loop) in
         // place of the clip of the track, until Stop; a Play of another row takes its place. The track stops at once.
         // The current preset (none opening after it) isn't opened again: its clip is heard with the sound as it is
@@ -861,6 +1260,14 @@ export const presets = ({
         // Play of the browser on (Space, the Play of a clip) or off
         setBrowserPlay: (on: boolean) => $browserPlay.next(on),
         toggleBrowser: () => setBrowserOpen(!$browserOpen.value),
+        // the browser open on Mine (the browser takes the ask), or the ask taken
+        openMine: () => {
+          model.$mineAsked.next(true);
+          setBrowserOpen(true);
+        },
+        mineShown: () => model.$mineAsked.next(false),
+        // the note over Mine of what the first sign-in took: dismissed
+        dismissClaimNote: () => model.$claimNote.next(null),
         // back to Init: the default sound without a preset
         reset: () => {
           endBrowserPlay();
@@ -878,7 +1285,8 @@ export const presets = ({
       };
     })
     .subscriptions((model, { restore, loadById, loadTop, openPopular }) => {
-      const { $current, $currentInfo, $loadedHash, $presetMacros, $dirty, $favorites, $recent } = model;
+      const { $current, $currentInfo, $loadedHash, $presetMacros, $dirty, $favorites, $recent, $signedIn } =
+        model;
       // a clean preset opens from the url by itself, a start without one opens a popular preset instead of Init
       const saveTabState = (data = getSnapshot(), hash = hashOf(data)) => {
         const current = $current.value;
@@ -903,11 +1311,14 @@ export const presets = ({
             restore(saved);
             return loadTop({ silent: true });
           }
-          // with a link only its preset opens, the popular list loads meanwhile for ◀ ▶
+          // with a link only its preset opens, the popular list loads meanwhile for ◀ ▶; one not there for this
+          // browser (deleted, or private) is told and a popular one opens in its place
           return urlId
             ? Promise.all([
                 loadTop({ silent: true }),
-                loadById(urlId, { errorMessage: 'Preset from the link was not found' }),
+                loadById(urlId, { errorMessage: 'Preset from the link was not found', link: true }).then(
+                  (missing) => (missing ? openPopular() : undefined)
+                ),
               ])
             : openPopular();
         }).subscribe(),
@@ -927,10 +1338,21 @@ export const presets = ({
         ),
         // another tab changed a list of this browser (null: the storage cleared): this one shows it
         fromEvent<StorageEvent>(window, 'storage').subscribe(({ key }) => {
-          if (key === null || key === FAVORITES_KEY) $favorites.next(readIds(FAVORITES_KEY));
+          if ((key === null || key === FAVORITES_KEY) && !$signedIn.value)
+            $favorites.next(readIds(FAVORITES_KEY));
           if (key === null || key === RECENT_KEY) $recent.next(readIds(RECENT_KEY));
         }),
       ];
+    })
+    // an account signed in or out (none: a guest)
+    .subscriptions((_, { signedIn, signedOut }) => {
+      const $user: Observable<unknown> = account?.[0].$user ?? EMPTY;
+      return $user
+        .pipe(
+          map((user) => user !== null),
+          distinctUntilChanged()
+        )
+        .subscribe((on) => (on ? void signedIn() : signedOut()));
     })
     // the progress of an opening follows its request, then the switch of the sound
     .subscriptions(({ $opening, $popularRequest, $openingFailed, $loadProgress }) =>

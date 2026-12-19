@@ -4,7 +4,7 @@ import hexToRgba from 'hex-to-rgba';
 import { Tooltip } from 'antd';
 import { AiOutlineIdcard } from 'react-icons/ai';
 import { SwitchKey, SwitchKeys, text10, text12, theme } from '@chisper/ui-kit';
-import { PresetSort } from '@chisper/preset-schema';
+import { useBehaviorSubject } from '@chisper/rxjs-react';
 import {
   Bar,
   BarTitle,
@@ -21,9 +21,11 @@ import {
 import { packCount, PACK_SEARCH_HINT } from '../hooks/pack-list';
 import { BrowserScreen } from '../hooks/use-pack-browser';
 import { PresetBrowserState } from '../hooks/use-preset-browser';
+import { usePresets } from '../modules/presets';
 import {
   CloseKey,
   countLabel,
+  counted,
   listKeys,
   NARROWER_WINDOW,
   searchHint,
@@ -40,6 +42,16 @@ import {
   TextKey,
 } from './preset-filters';
 import { PresetList } from './preset-list';
+import {
+  BulkBar,
+  ClaimNote,
+  GUEST_MINE_HEADING,
+  ListHeading,
+  MINE_SORTS,
+  mineCount,
+  MineInvite,
+  VisibilityRows,
+} from './own-parts';
 import { BrowseKeys, PacksSummary } from './packs/browse-keys';
 import { PackCard } from './packs/pack-card';
 import { PackFilterGroups, GenreColumn } from './packs/pack-filters';
@@ -267,17 +279,19 @@ interface ScreenProps {
 }
 
 // the sorts of a list on its strip, the one on lit
-const SortKeys = ({
+const SortKeys = <T extends string>({
   label,
+  options,
   value,
   onChange,
 }: {
   label: string;
-  value: PresetSort;
-  onChange: (sort: PresetSort) => void;
+  options: { name: string; label: string; hint?: string; value: T }[];
+  value: T;
+  onChange: (sort: T) => void;
 }) => (
   <Sort aria-label={label}>
-    {SORTS.map(({ name, label: plate, hint, value: sort }) => (
+    {options.map(({ name, label: plate, hint, value: sort }) => (
       <SwitchKey
         key={sort}
         name={name}
@@ -324,6 +338,13 @@ const KeysHint = ({ play }: { play: string }) => (
   </>
 );
 
+// what the first sign-in took, over Mine of the account until its ×
+const MineClaimNote = () => {
+  const [{ $claimNote }, { dismissClaimNote }] = usePresets();
+  const claimed = useBehaviorSubject($claimNote);
+  return claimed && <ClaimNote claimed={claimed} onDismiss={dismissClaimNote} />;
+};
+
 const PresetsScreen = ({
   browser,
   narrow,
@@ -340,6 +361,12 @@ const PresetsScreen = ({
   return (
     <>
       <Nav aria-label='Categories and filters'>
+        {browser.ownMine && (
+          <>
+            <GroupHead>Who sees it</GroupHead>
+            <VisibilityRows browser={browser} />
+          </>
+        )}
         <GroupHead>Categories</GroupHead>
         {/* the categories of every preset, or of the list of this browser: those it has, how many of it in each */}
         <CategoryColumn counts={browser.categoryCounts} filter={filter} onChange={changeFilter} />
@@ -361,7 +388,17 @@ const PresetsScreen = ({
         <Main>
           <Toolbar>
             <SearchField $search={browser.$search} placeholder={searchHint(tab)} />
-            {!browser.personal && <SortKeys label='Sort' value={browser.sort} onChange={browser.setSort} />}
+            {!browser.personal && (
+              <SortKeys label='Sort' options={SORTS} value={browser.sort} onChange={browser.setSort} />
+            )}
+            {browser.ownMine && (
+              <SortKeys
+                label='Sort'
+                options={MINE_SORTS}
+                value={browser.mineSort}
+                onChange={browser.setMineSort}
+              />
+            )}
             {narrow && (
               <CardToggle
                 title={browser.selected ? 'The card of the selected preset' : 'No preset is open'}
@@ -370,9 +407,19 @@ const PresetsScreen = ({
               />
             )}
           </Toolbar>
+          {browser.guestMine && <MineInvite />}
+          {browser.guestMine && <ListHeading>{GUEST_MINE_HEADING}</ListHeading>}
+          {browser.ownMine && <MineClaimNote />}
+          {browser.ownMine && <BulkBar browser={browser} />}
           <PresetList key={tab} browser={browser} />
           <Footer>
-            <span role='status'>{countLabel(browser.total)}</span>
+            <span role='status'>
+              {browser.ownMine && browser.total !== null
+                ? mineCount(browser.visibilityCounts)
+                : browser.guestMine && browser.total !== null
+                  ? `${counted(browser.total, 'preset', 'presets')} saved from this browser`
+                  : countLabel(browser.total)}
+            </span>
             <Spacer />
             <KeysHint play='Play clip' />
           </Footer>
@@ -400,7 +447,7 @@ const PacksScreen = ({ browser, narrow }: ScreenProps) => {
         <Main>
           <Toolbar>
             <SearchField $search={packs.$search} placeholder={PACK_SEARCH_HINT} />
-            <SortKeys label='Sort packs' value={packs.sort} onChange={packs.setSort} />
+            <SortKeys label='Sort packs' options={SORTS} value={packs.sort} onChange={packs.setSort} />
             {narrow && (
               <CardToggle
                 title={packs.slug ? 'The card of the pack chosen' : 'No pack is chosen'}

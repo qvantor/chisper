@@ -206,12 +206,15 @@ const savedClipSchema = clipSchema.refine(({ name }) => clipNameAllowed(name), {
 export const saveClipRequestSchema = z.object({
   clip: savedClipSchema,
   turnstileToken: turnstileTokenSchema,
+  // its link opens for its owner alone (a save signed in; missing: for everyone)
+  private: z.boolean().optional(),
 });
 export type SaveClipRequest = z.input<typeof saveClipRequestSchema>;
 
 export const updateClipRequestSchema = z.object({
   clip: savedClipSchema,
-  editToken: editTokenSchema,
+  // the secret of the browser it was saved from; missing: the owner of the session edits it
+  editToken: editTokenSchema.optional(),
 });
 export type UpdateClipRequest = z.input<typeof updateClipRequestSchema>;
 
@@ -219,6 +222,8 @@ export interface ClipResponse {
   id: string;
   clip: Clip;
   createdAt: string;
+  // its link opens for its owner alone (the answer of its owner; missing: for everyone)
+  private?: boolean;
 }
 
 export interface SaveClipResponse {
@@ -227,6 +232,9 @@ export interface SaveClipResponse {
   existed: boolean;
   // the secret for editing the clip later, only when it was created
   editToken?: string;
+  // its link opens for its owner alone (missing: for everyone; a private save of notes a public preset or a pack plays
+  // leaves them public)
+  private?: boolean;
 }
 
 export interface UpdateClipResponse {

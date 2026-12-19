@@ -7,6 +7,7 @@ import { useBehaviorSubject } from '@chisper/rxjs-react';
 import { theme, useIsMobile } from '@chisper/ui-kit';
 import { Dialog } from '../../common/components';
 import { TURNSTILE_SITE_KEY } from '../../presets/services/turnstile';
+import { SIGNED_IN_TOAST } from '../hooks/use-signed-in';
 import { useAccount } from '../modules/account';
 import { AccountError, getMe } from '../services/api';
 import { GOOGLE_SITE, googleHere } from '../services/availability';
@@ -419,7 +420,7 @@ const Steps = () => {
   };
 
   const signedIn = (address: string) => {
-    toast.success(`Signed in as ${address}`, { duration: 3000 });
+    toast.success(`Signed in as ${address}`, { id: SIGNED_IN_TOAST, duration: 3000 });
     closeSignIn();
   };
 

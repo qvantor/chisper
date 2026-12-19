@@ -6,8 +6,9 @@
 // file of the repository. A table of ours (its file `Chisper …`) the map hasn't stays as it is, its presets listed;
 // any other key that is neither in the map nor a key of now (one the map moves to, a table of the library:
 // assets/wavetables/manifest.json) stops the run; so do presets that become one sound (two keys of before that are
-// one table now: the hash is unique, one of them has to go first) and a preset the schema rejects whose table the
-// map moves (it is left as it is: on a table of before, which the bucket hasn't).
+// one table now, where the hash is unique: among the public presets, among those of an account; one of them has to
+// go first) and a preset the schema rejects whose table the map moves (it is left as it is: on a table of before,
+// which the bucket hasn't).
 //   node scripts/presets/retable.mjs --map=<file> [--apply]
 import { readFileSync } from 'node:fs';
 import { loadApp } from '../bench-perf/util.mjs';
@@ -79,7 +80,8 @@ const main = async () => {
     name: 'retable',
   });
   await withPresetsDb(async (sql) => {
-    const rows = await sql`SELECT id, hash, data FROM presets ORDER BY created_at, id`;
+    const rows =
+      await sql`SELECT id, hash, data, private, owner_id AS "ownerId" FROM presets ORDER BY created_at, id`;
     const { changes, lines, unknown, collided, stuck } = plan(
       rows,
       map,

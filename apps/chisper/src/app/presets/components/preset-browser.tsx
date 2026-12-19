@@ -21,8 +21,9 @@ export const PresetBrowserProvider = ({ children }: React.PropsWithChildren) => 
   return (
     <BrowserContext.Provider value={browser}>
       {children}
-      <InfoDialog preset={browser.editing} onClose={browser.closeEditing} />
+      <InfoDialog preset={browser.editing} onClose={browser.closeEditing} own={browser.own} />
       {browser.replaceDialog}
+      {browser.own.dialogs}
     </BrowserContext.Provider>
   );
 };

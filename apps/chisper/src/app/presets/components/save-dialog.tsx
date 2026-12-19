@@ -2,8 +2,8 @@ import React from 'react';
 import { styled } from 'styled-components';
 import { Checkbox, Input, Tooltip } from 'antd';
 import { LoadingOutlined } from '@ant-design/icons';
-import { AiOutlineSave } from 'react-icons/ai';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AiOutlineGlobal, AiOutlineSave } from 'react-icons/ai';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Turnstile, TurnstileInstance } from '@marsidev/react-turnstile';
 import toast from 'react-hot-toast';
 import { distinctUntilChanged, map } from 'rxjs';
@@ -22,8 +22,8 @@ import {
   PresetData,
   presetFeatures,
   PresetInfo,
-  presetNameSchema,
   SavePresetRequest,
+  SavePresetResponse,
   tagLabel,
   UpdatePresetRequest,
 } from '@chisper/preset-schema';
@@ -43,12 +43,12 @@ import { useTrack } from '../../synth/track/modules/track';
 import { usePersistClip } from '../../synth/track/components/use-clip-saving';
 import { forgetClips } from '../../synth/track/services/clip-edit-tokens';
 import { CurrentPreset, usePresets, WrittenPreset } from '../modules/presets';
-import { useDebounced } from '../hooks/use-debounced';
+import { useNameAvailable, useTypedName } from '../hooks/use-name-check';
 import {
   ApiRequestError,
   getEditToken,
-  isNameAvailable,
   presetUrl,
+  PRIVATE_PRESET_SHARED,
   savePreset,
   sharePreset,
   TURNSTILE_SITE_KEY,
@@ -57,8 +57,7 @@ import {
 import { DrawnTablesNote } from '../../synth/wave-table-editor/edited-tables';
 import { patchListedSave } from './info-dialog';
 import { draftOf, EMPTY_DRAFT, InfoDraft, InfoFields, infoOfDraft } from './info-fields';
-
-const NAME_CHECK_DEBOUNCE_MS = 300;
+import { GuestBlock, Visibility, VisibilityTiles } from './visibility';
 
 // https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/
 const captchaErrorMessage = (code: string) => {
@@ -114,6 +113,8 @@ const ErrorText = styled.div`
 interface SavedResult {
   id: string;
   message: string;
+  // its link opens for the account alone
+  isPrivate: boolean;
 }
 
 // the clip of the track as the dialog names it; null: no notes (a preset isn't saved with it)
@@ -144,13 +145,43 @@ const infoSummary = ({ category, subcategory, tags }: PresetInfo) => {
   return parts.length ? parts.join(' · ') : 'none';
 };
 
+// what a save tells: a new preset, or the one of the sound saved before (`clipKept`: it keeps its clip), the account's
+// as it is (`askedPrivate`: who the save asked to see it; Mine makes it so)
+const savedMessage = (result: SavePresetResponse, clipKept: boolean, askedPrivate: boolean) => {
+  if (!result.existed) return `“${result.name}” has been saved.`;
+  const kept = `${clipKept ? ' Its clip is unchanged.' : ''} Its category and tags stay as they were: ${infoSummary(result.info)}.`;
+  if (!result.own) return `This sound is already saved as “${result.name}”.${kept}`;
+  const isPrivate = result.private === true;
+  const visibility =
+    isPrivate === askedPrivate
+      ? ''
+      : ` Make it ${askedPrivate ? 'private' : 'public'} in Mine to change who sees it.`;
+  return `This sound is already your ${isPrivate ? 'private' : 'public'} preset “${result.name}”.${visibility}${kept}`;
+};
+
 interface Props {
   open: boolean;
   onClose: () => void;
 }
 
+// who sees a new preset of an account: what each choice means
+const VISIBILITY_LINES: Record<Visibility, string> = {
+  private: 'Only you can open it: in Mine, and by its link when you are signed in.',
+  public: 'In the browser for everyone. Its link plays for anyone.',
+};
+
+// what the name of a new preset of an account has to differ from (`overwrite`: of a dialog that can overwrite the
+// current preset too)
+const nameNote = (visibility: Visibility, overwrite: boolean) =>
+  (visibility === 'private'
+    ? 'Its name only has to differ from your other presets.'
+    : 'Its name has to differ from every public preset.') +
+  (overwrite ? ' Save as new makes it, Save keeps who sees the preset it overwrites.' : '');
+
 export const SaveDialog = ({ open, onClose }: Props) => {
-  const [{ $current, $currentInfo }, { setSaved }] = usePresets();
+  const [{ $current, $currentInfo, $signedIn, $own, $ownLoading }, { setSaved, wantOwn }] = usePresets();
+  const signedIn = useBehaviorSubject($signedIn);
+  const ownLoading = useBehaviorSubject($ownLoading);
   const [{ $clip, $id: $clipId, $dirty: $clipDirty }] = useTrack();
   // (the dialog stays mounted while closed: not rendered again by every edit of the notes)
   const $clipLabel = React.useMemo(() => $clip.pipe(map(clipLabel), distinctUntilChanged()), [$clip]);
@@ -162,8 +193,13 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   const [token, setToken] = React.useState<string | null>(null);
   const [captchaError, setCaptchaError] = React.useState<string | null>(null);
   const [saved, setSavedResult] = React.useState<SavedResult | null>(null);
-  // the current preset was created from this browser, so it can be overwritten
-  const [editable, setEditable] = React.useState<(CurrentPreset & { editToken: string }) | null>(null);
+  // the current preset was created from this browser (its edit token) or is the account's (`isPrivate` who sees it),
+  // so it can be overwritten
+  const [editable, setEditable] = React.useState<
+    (CurrentPreset & { editToken?: string; isPrivate: boolean }) | null
+  >(null);
+  // who sees a new preset of an account (a guest's is public)
+  const [visibility, setVisibility] = React.useState<Visibility>('public');
   // the preset is saved with the clip of the track: it opens with it
   const [withClip, setWithClip] = React.useState(false);
   // its category, tags and description: of the current preset when they are known (an overwrite keeps them; the
@@ -176,27 +212,50 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   const sound = React.useRef<PresetData>(PRESET_DEFAULTS);
   const turnstile = React.useRef<TurnstileInstance | undefined>(undefined);
   const queryClient = useQueryClient();
+  // the dialog set up as it opened (false: closed, or the presets of the account still loading: which of them it may
+  // overwrite by its session)
+  const [ready, setReady] = React.useState(false);
+
+  // (once an opening: a load that fails isn't asked again until the next one)
+  React.useEffect(() => {
+    if (open) wantOwn();
+  }, [open, wantOwn]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setReady(false);
+      return;
+    }
+    if (ready || ($signedIn.value && $own.value === null && $ownLoading.value)) return;
+    setReady(true);
     const current = $current.value;
     const editToken = current && getEditToken(current.id);
+    // (of an account signed in alone)
+    const own = current ? $own.value?.find(({ id }) => id === current.id) : undefined;
     const known = $currentInfo.value;
     setName(current?.name ?? '');
     setSavedResult(null);
     setCaptchaError(null);
-    setEditable(current && editToken ? { ...current, editToken } : null);
+    setVisibility('public');
+    setEditable(
+      current && (editToken || own)
+        ? { ...current, ...(editToken && { editToken }), isPrivate: own?.private ?? false }
+        : null
+    );
     // as the preset was: with a clip when it has one
     setWithClip(current?.clipId !== undefined);
     sound.current = soundOf();
     infoKnown.current = known !== null;
     // (a category of the preset stays; none known or none at all: guessed)
-    const start = known ? { ...draftOf(known), ...(editToken ? {} : { description: '' }) } : EMPTY_DRAFT;
+    const start = known
+      ? { ...draftOf(known), ...(editToken || own ? {} : { description: '' }) }
+      : EMPTY_DRAFT;
     categoryChosen.current = start.category !== null;
     setDraft(
       start.category ? start : { ...start, category: guessedCategory(current?.name ?? '', sound.current) }
     );
-  }, [open, $current, $currentInfo]);
+    // (`ownLoading`: set up once they are here)
+  }, [open, ready, ownLoading, $current, $currentInfo, $signedIn, $own, $ownLoading]);
 
   // the guess follows the name until a category is chosen
   React.useEffect(() => {
@@ -214,19 +273,24 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   const info = infoOfDraft(draft);
 
   const attach = withClip && label !== null;
+  // a new preset of an account private
+  const newPrivate = signedIn && visibility === 'private';
 
   // names are unique, check while typing so the captcha isn't spent on a taken name
-  const validName = presetNameSchema.safeParse(name).success;
-  const key = nameKey(name);
-  const debouncedKey = useDebounced(key, NAME_CHECK_DEBOUNCE_MS);
-  const isOwnName = editable !== null && key === nameKey(editable.name);
-  const nameCheck = useQuery({
-    queryKey: ['presets', 'name-available', debouncedKey],
-    queryFn: () => isNameAvailable(debouncedKey),
-    enabled: open && !saved && validName && !isOwnName && debouncedKey === key,
-    staleTime: 10 * 1000,
-  });
-  const nameTaken = !isOwnName && debouncedKey === key && nameCheck.data?.available === false;
+  const typed = useTypedName(name);
+  const validName = typed.valid;
+  const isOwnName = editable !== null && typed.key === nameKey(editable.name);
+  const checking = open && !saved && validName && !isOwnName;
+  // Save keeps who sees the preset it overwrites: its name is checked where that one is (a private one among the presets
+  // of the account alone), apart where the new one is elsewhere
+  const overwritePrivate = editable?.isPrivate ?? false;
+  const apart = editable !== null && overwritePrivate !== newPrivate;
+  // (a new preset; the one overwritten)
+  const available = useNameAvailable(typed, newPrivate, checking);
+  const overwriteAvailable = useNameAvailable(typed, overwritePrivate, checking && apart);
+  const nameTaken = !isOwnName && available === false;
+  const overwriteTaken = apart ? !isOwnName && overwriteAvailable === false : nameTaken;
+  const anyTaken = nameTaken || overwriteTaken;
 
   // `clip`: the one it was sent with (the server has it no more: the track saves its clip anew at the next Save)
   const onSaveError = (e: unknown, { clip }: { clip: PresetClip | null }) => {
@@ -245,12 +309,11 @@ export const SaveDialog = ({ open, onClose }: Props) => {
     mutationFn: ({ body }: { body: SavePresetRequest; clip: PresetClip | null }) => savePreset(body),
     onSuccess: (result, { body, clip }) => {
       // the sound saved before keeps its clip and its info
-      const clipKept = body.clipId && result.clipId !== body.clipId ? ' Its clip is unchanged.' : '';
+      const clipKept = !!body.clipId && result.clipId !== body.clipId;
       setSavedResult({
         id: result.id,
-        message: result.existed
-          ? `This sound is already saved as “${result.name}”.${clipKept} Its category and tags stay as they were: ${infoSummary(result.info)}.`
-          : `“${result.name}” has been saved.`,
+        message: savedMessage(result, clipKept, body.private === true),
+        isPrivate: result.private === true,
       });
       // (a sound saved before is as it was: its clip, its info; the answer of the server tells it)
       if (result.existed) return setSaved(result);
@@ -279,10 +342,19 @@ export const SaveDialog = ({ open, onClose }: Props) => {
       clip: PresetClip | null;
     }) => updatePreset(id, body),
     onSuccess: (result, { body, before, clip }) => {
-      setSavedResult({ id: result.id, message: `“${result.name}” has been updated.` });
-      // (what its sound does as the server works it out)
+      setSavedResult({
+        id: result.id,
+        message: `“${result.name}” has been updated.`,
+        isPrivate: editable?.isPrivate ?? false,
+      });
+      // (what its sound does as the server works it out; who sees it as it did: an overwrite keeps it)
       const written = writtenOf(body.data, clip);
-      const saved = { ...result, written, dataFeatures: presetFeatures(written.data) };
+      const saved = {
+        ...result,
+        ...(editable?.isPrivate && { private: true }),
+        written,
+        dataFeatures: presetFeatures(written.data),
+      };
       setSaved(saved);
       // its rows in the lists of the browser and its card: an Edit info of one starts from what it has now
       patchListedSave(queryClient, saved, before);
@@ -292,17 +364,18 @@ export const SaveDialog = ({ open, onClose }: Props) => {
 
   const busy = isPending || overwriteMutation.isPending || clipSaving.busy;
   const canSave = validName && !nameTaken && !isOwnName && token !== null && info !== null;
-  const canOverwrite = validName && !nameTaken && editable !== null && info !== null;
+  const canOverwrite = validName && !overwriteTaken && editable !== null && info !== null;
   // the preset sent with the clip it opens with (null: none): the clip of the track, saved first unless it is so
   // already; its save failed (a toast told why): the preset isn't sent
-  const sendWithClip = async (send: (clip: PresetClip | null) => void) => {
+  // (a new clip takes the visibility of the preset)
+  const sendWithClip = async (isPrivate: boolean, send: (clip: PresetClip | null) => void) => {
     if (!attach) return send(null);
-    const saved = await clipSaving.persist();
+    const saved = await clipSaving.persist('save', { isPrivate });
     if (saved) send({ id: saved.id, clip: saved.clip });
   };
   const save = () => {
     if (!canSave || busy) return;
-    sendWithClip((clip) =>
+    sendWithClip(newPrivate, (clip) =>
       mutate({
         body: {
           name,
@@ -310,6 +383,7 @@ export const SaveDialog = ({ open, onClose }: Props) => {
           turnstileToken: token,
           clipId: clip?.id ?? null,
           info: info ?? undefined,
+          ...(newPrivate && { private: true }),
         },
         clip,
       })
@@ -318,16 +392,22 @@ export const SaveDialog = ({ open, onClose }: Props) => {
   // (an info not known, not changed: the one of the preset stays)
   const overwrite = () => {
     if (!canOverwrite || busy) return;
-    const { id, editToken } = editable;
+    const { id, editToken, isPrivate } = editable;
     const sent =
       infoKnown.current || categoryChosen.current || draft.tags.length > 0 || draft.description.trim()
         ? info
         : undefined;
     const before = $currentInfo.value;
-    sendWithClip((clip) =>
+    sendWithClip(isPrivate, (clip) =>
       overwriteMutation.mutate({
         id,
-        body: { name, data: getSnapshot(), editToken, clipId: clip?.id ?? null, info: sent },
+        body: {
+          name,
+          data: getSnapshot(),
+          ...(editToken && { editToken }),
+          clipId: clip?.id ?? null,
+          info: sent,
+        },
         before,
         clip,
       })
@@ -344,13 +424,25 @@ export const SaveDialog = ({ open, onClose }: Props) => {
 
   return (
     <Dialog title='Save preset' open={open} onCancel={onClose} width={520} destroyOnHidden>
-      {saved ? (
+      {!ready && ownLoading ? (
+        <>
+          <DialogIntro>
+            <LoadingOutlined /> Loading your presets…
+          </DialogIntro>
+          <Bar>
+            <Spacer />
+            <Key onClick={onClose}>Cancel</Key>
+          </Bar>
+        </>
+      ) : saved ? (
         <>
           <DialogIntro>{saved.message}</DialogIntro>
           <DialogScreen>
             <Field>
               <Input variant='borderless' value={presetUrl(saved.id)} readOnly aria-label='Preset link' />
-              <Key onClick={() => sharePreset(saved.id)}>Copy link</Key>
+              <Key onClick={() => sharePreset(saved.id, saved.isPrivate ? PRIVATE_PRESET_SHARED : undefined)}>
+                Copy link
+              </Key>
             </Field>
           </DialogScreen>
           <Bar>
@@ -363,11 +455,21 @@ export const SaveDialog = ({ open, onClose }: Props) => {
           <DialogIntro>
             {editable
               ? `Save overwrites “${editable.name}”, its links will play the updated sound. Save as new keeps it unchanged.`
-              : 'A new preset will be created. You can overwrite it later from this browser.'}
+              : signedIn
+                ? 'A new preset will be saved to your profile and kept for good. You can change who sees it later in Mine.'
+                : 'A new preset will be created. You can overwrite it later from this browser.'}
           </DialogIntro>
           <DrawnTablesNote />
+          {!signedIn && !editable && (
+            <GuestBlock
+              icon={<AiOutlineGlobal aria-hidden />}
+              title='Public, deleted after 90 days'
+              text='Anyone can find it in the browser and open its link. Unless it finds listeners, it is deleted 90 days after you last save or open it.'
+              invite='Sign in to save it to your profile: kept for good, private or public.'
+            />
+          )}
           <DialogScreen>
-            <Field className={nameTaken ? 'error' : undefined}>
+            <Field className={anyTaken ? 'error' : undefined}>
               <Input
                 variant='borderless'
                 autoFocus
@@ -377,16 +479,29 @@ export const SaveDialog = ({ open, onClose }: Props) => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onPressEnter={editable ? overwrite : save}
-                status={nameTaken ? 'error' : undefined}
+                status={anyTaken ? 'error' : undefined}
               />
             </Field>
+            {signedIn && (
+              <VisibilityTiles
+                value={visibility}
+                onChange={setVisibility}
+                lines={VISIBILITY_LINES}
+                note={nameNote(visibility, editable !== null)}
+              />
+            )}
             {label !== null && (
               <ClipRow>
                 <Checkbox checked={withClip} onChange={(e) => setWithClip(e.target.checked)}>
                   <ClipName>Default clip: {label}</ClipName>
                 </Checkbox>
                 {attach && (clipId === null || clipDirty) && (
-                  <Details>The clip is saved too, the preset opens with it.</Details>
+                  <Details>
+                    The clip is saved too, the preset opens with it.{' '}
+                    {signedIn
+                      ? `${(editable ? editable.isPrivate : newPrivate) ? 'Private' : 'Public'} as the preset is.`
+                      : 'It is public and kept as long as the preset.'}
+                  </Details>
                 )}
                 {hadClip && !attach && <Details>Save leaves the preset without a clip.</Details>}
                 {hadClip && attach && clipId !== editable?.clipId && (
@@ -397,7 +512,7 @@ export const SaveDialog = ({ open, onClose }: Props) => {
             {label === null && hadClip && <Note>Save leaves the preset without a clip.</Note>}
             <InfoFields draft={draft} onChange={changeDraft} />
           </DialogScreen>
-          {nameTaken && <ErrorText>Name is already taken</ErrorText>}
+          {anyTaken && <ErrorText>Name is already taken</ErrorText>}
           {captchaError && <ErrorText>{captchaError}</ErrorText>}
           {clipSaving.captcha}
           <Turnstile
@@ -433,7 +548,13 @@ export const SaveDialog = ({ open, onClose }: Props) => {
                 <TipWrap>
                   <Key onClick={save} disabled={!canSave || overwriteMutation.isPending}>
                     {saveIcon(newMain, newLoading)}
-                    {token ? (editable ? 'Save as new' : 'Save') : 'Checking...'}
+                    {token
+                      ? editable
+                        ? 'Save as new'
+                        : signedIn
+                          ? `Save ${visibility}`
+                          : 'Save'
+                      : 'Checking...'}
                   </Key>
                 </TipWrap>
               </Tooltip>

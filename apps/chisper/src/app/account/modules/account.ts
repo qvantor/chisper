@@ -114,3 +114,5 @@ export const {
   useModel: useAccount,
   Context: AccountContext,
 } = rxModelReact('account', account);
+
+export type AccountModule = ReturnType<typeof useAccount>;

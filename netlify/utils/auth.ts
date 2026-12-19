@@ -79,30 +79,39 @@ const keyed = (secret: string, value: string) =>
 const storedIdentifier = (secret: string, identifier: string) => keyed(secret, `identifier:${identifier}`);
 
 // The account deleted in one transaction of ours: its sessions and accounts by their foreign keys, the codes of its
-// address, its presets and clips by theirs (their ids are for the purge of the CDN). A preset of the site stays, of no
-// one: one of the synth (factory), one a row of a pack plays (the cascade would take the row out of its pack, whose
-// pages keep it). So does a clip another plays: one a row of a pack plays (pack_items holds it), one a preset of
-// someone else or of no one opens with (those kept above too). A clip someone else saved again is its own still: their
-// link of it goes (saveClip of clips.mts). The user locked first: a preset or a clip saved under it meanwhile waits and
-// then fails (its user gone), or was saved before and is among the ids. Then its clips: a preset of someone else that
-// takes one meanwhile waits for the check, then has it or fails, never loses it to the cascade. A save of the owner
-// holding one of its clips as it waits for the user (a preset with its clip) is a deadlock the DB ends in a second, one
-// of the two failing. A user no more (a deletion at once) deletes nothing
+// address, its presets, clips and Favorites by theirs (their ids are for the purge of the CDN). A preset of the site
+// stays, of no one: one of the synth (factory), one a row of a pack plays (the cascade would take the row out of its
+// pack, whose pages keep it). A public one stays public; a private one stays as deleted to everyone: hidden and private
+// (a row of no one is private only so: 012_private.sql), it holds neither a public name nor a public sound (once
+// 013_private_unique.sql dropped the unique keys of the whole table), the pages
+// of its pack lose it at their next build (the API of the packs has it no more already). So does a public clip another
+// plays: one a row of a pack plays (pack_items holds it: its notes are the pack's), one a preset of someone else or of
+// no one opens with, but one hidden here (a private clip never is: followClips of presets.mts). Any other preset or
+// clip goes, a private one was as deleted to anyone else already. A clip someone else saved again is its own still:
+// their link of it goes (saveClip of clips.mts). The user locked first: a preset or a clip saved under it meanwhile
+// waits and then fails (its user gone), or was saved before and is among the ids. Then its clips: a preset of someone
+// else that takes one meanwhile waits for the check, then has it or fails, never loses it to the cascade. A save of the
+// owner holding one of its clips as it waits for the user (a preset with its clip) is a deadlock the DB ends in a
+// second, one of the two failing. A user no more (a deletion at once) deletes nothing
 const deleteAccountRows = (userId: string, email: string, secret: string) =>
   db().begin(async (sql): Promise<Deleted> => {
     const [user] = await sql`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
     if (!user) return { presets: [], clips: [] };
     await sql`SELECT id FROM clips WHERE owner_id = ${userId} ORDER BY id FOR UPDATE`;
-    await sql`
-      UPDATE presets SET owner_id = NULL
-      WHERE owner_id = ${userId} AND (
-        factory OR EXISTS (SELECT 1 FROM pack_items WHERE preset_id = presets.id))`;
+    const kept = () => sql`
+      owner_id = ${userId} AND (factory OR EXISTS (SELECT 1 FROM pack_items WHERE preset_id = presets.id))`;
+    // (never answered to anyone: no tag to purge)
+    const hidden = await sql<{ id: string }[]>`
+      UPDATE presets SET owner_id = NULL, hidden = true WHERE ${kept()} AND private RETURNING id`;
+    await sql`UPDATE presets SET owner_id = NULL WHERE ${kept()}`;
     await sql`
       UPDATE clips SET owner_id = NULL
-      WHERE owner_id = ${userId} AND (
+      WHERE owner_id = ${userId} AND NOT private AND (
         EXISTS (SELECT 1 FROM pack_items WHERE clip_id = clips.id)
         OR EXISTS (
-          SELECT 1 FROM presets WHERE clip_id = clips.id AND owner_id IS DISTINCT FROM ${userId}))`;
+          SELECT 1 FROM presets
+          WHERE clip_id = clips.id AND owner_id IS DISTINCT FROM ${userId}
+            AND id <> ALL(${hidden.map(({ id }) => id)}::uuid[])))`;
     const presets = await sql<{ id: string }[]>`SELECT id FROM presets WHERE owner_id = ${userId}`;
     const clips = await sql<{ id: string }[]>`SELECT id FROM clips WHERE owner_id = ${userId}`;
     await sql`

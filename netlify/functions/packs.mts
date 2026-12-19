@@ -88,9 +88,11 @@ interface ListRow extends PackRow {
   names: string[];
 }
 
-// the rows of packs of their presets to show (a row: a preset and the clip it plays)
+// the rows of packs of their presets to show (a row: a preset and the clip it plays; neither private: the script of
+// the packs writes none such)
 const shownRows = (sql: postgres.Sql) => sql`
-  pack_items i JOIN presets p ON p.id = i.preset_id AND NOT p.hidden JOIN clips c ON c.id = i.clip_id`;
+  pack_items i JOIN presets p ON p.id = i.preset_id AND NOT p.hidden AND NOT p.private
+    JOIN clips c ON c.id = i.clip_id AND NOT c.private`;
 
 // every pack that has a row to show, whole: the browser filters, sorts and counts them itself (a few dozen). In the
 // order of popular: the featured ones first, then by score (recompute-scores: the listeners of its presets who stayed);

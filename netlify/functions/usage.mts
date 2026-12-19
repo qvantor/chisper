@@ -25,7 +25,7 @@ export default async (req: Request, context: Context) => {
     await sql`
       INSERT INTO listens (preset_id, ip_hash, heard, stayed)
       SELECT id, ${ipHash}, current_date, ${stay ? sql`current_date` : sql`NULL::date`} FROM presets
-      WHERE id = ${parsed.data.presetId} AND NOT hidden AND ip_hash <> ${ipHash}
+      WHERE id = ${parsed.data.presetId} AND NOT hidden AND NOT private AND ip_hash <> ${ipHash}
       ON CONFLICT (preset_id, ip_hash) DO UPDATE SET ${
         stay
           ? sql`heard = EXCLUDED.heard, stayed = EXCLUDED.stayed

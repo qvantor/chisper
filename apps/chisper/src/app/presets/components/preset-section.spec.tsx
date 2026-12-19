@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import type { Preset } from '@chisper/preset-schema';
 import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
-import { getPreset, getTopPresets, listPresets, sharePreset } from '../services';
+import { getPreset, getTopPresets, listPresets, PRIVATE_PRESET_SHARED, sharePreset } from '../services';
 import { PresetBrowser } from './preset-browser';
 import { PresetSection } from './preset-section';
 
@@ -210,7 +210,15 @@ describe('PresetSection', () => {
 
     act(() => presets[1].setSaved({ id: 'a', name: 'Bright pad' }));
     await user.click(screen.getByRole('button', { name: 'Share' }));
-    expect(sharePreset).toHaveBeenCalledWith('a');
+    expect(sharePreset).toHaveBeenCalledWith('a', undefined);
+  });
+
+  it('tells the link of a private preset opens only for its owner', async () => {
+    getPresetMock.mockImplementation(async (id) => ({ ...(await fakePreset(id)), private: true }));
+    const { user, presets } = setupSection();
+    await act(() => presets[1].loadById('p'));
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    expect(sharePreset).toHaveBeenCalledWith('p', PRIVATE_PRESET_SHARED);
   });
 
   it('renders extra actions after Save and Share', () => {

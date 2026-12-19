@@ -295,6 +295,11 @@ The names of the synth (knobs, sections, modes, buttons, presets, tables) stay i
 | person (the key of the account in the header)        | el icono de persona              | das Personen-Icon           | es: la silueta; de: die Figur, das Personen-Symbol            |
 | initial (on the key, signed in)                      | la inicial                       | der Anfangsbuchstabe        | de: die Initiale                                              |
 | to delete (an account, a preset)                     | eliminar                         | löschen                     | es: borrar                                                    |
+| link (of a preset or a clip)                         | el enlace                        | der Link                    | es: el vínculo; de: die Verknüpfung                           |
+| edit key (a browser's, to overwrite its preset)      | la clave de edición              | der Bearbeitungsschlüssel   | es: el token; de: das Token                                   |
+| public (a preset or a clip anyone may open)          | público                          | öffentlich                  | es: abierto; de: offen                                        |
+| private (a preset or a clip its owner alone opens)   | privado                          | privat                      | es: oculto; de: versteckt, verborgen                          |
+| to move (presets of a browser into the account)      | pasar                            | übernehmen                  | es: migrar; de: migrieren                                     |
 | Privacy Policy                                       | la Política de privacidad        | die Datenschutzerklärung    | es: aviso de privacidad; de: Datenschutzrichtlinie            |
 | personal data                                        | los datos personales             | die personenbezogenen Daten | de: persönliche Daten                                         |
 | processor (a service that handles data for Chisper)  | el encargado del tratamiento     | der Auftragsverarbeiter     | es: el procesador; de: der Dienstleister alone                |

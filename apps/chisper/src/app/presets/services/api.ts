@@ -1,5 +1,10 @@
 import {
   type ApiError,
+  type ClaimRequest,
+  type ClaimResponse,
+  type DeletePresetsRequest,
+  type DeletePresetsResponse,
+  type MineResponse,
   type NameAvailableResponse,
   type Pack,
   type PackListItem,
@@ -12,6 +17,8 @@ import {
   type PresetOpenedRequest,
   type PresetSort,
   type PresetsPage,
+  type PresetVisibilityRequest,
+  type PresetVisibilityResponse,
   type SavePresetRequest,
   type SavePresetResponse,
   type UpdatePresetInfoRequest,
@@ -34,36 +41,51 @@ export class ApiRequestError extends Error {
   }
 }
 
-// JSON in and out, the message of an error as an ApiRequestError; an answer with an error reported (`report`) or
-// left on the error for the query cache
-const send = async <T>(path: string, init: RequestInit | undefined, report: boolean): Promise<T> => {
+// what becomes of an answer with an error of a status: reported, left on the error for the query cache, or neither
+// (an answer the caller expects: a probe)
+type Report = (status: number) => 'now' | 'query' | 'never';
+
+// JSON in and out, the message of an error as an ApiRequestError
+const send = async <T>(path: string, init: RequestInit | undefined, report: Report): Promise<T> => {
   const response = await fetch(path, {
     ...init,
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
   });
   if (!response.ok) {
     const method = init?.method ?? 'GET';
-    if (report) captureApiError(path, method, response.status);
+    const reported = report(response.status);
+    if (reported === 'now') captureApiError(path, method, response.status);
     const body: Partial<ApiError> = await response.json().catch(() => ({}));
     const message = body.error ?? 'Something went wrong, try again';
-    throw new ApiRequestError(response.status, message, report ? null : { path, method });
+    throw new ApiRequestError(response.status, message, reported === 'query' ? { path, method } : null);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 };
 
-// a request of our API (clips use it too): an answer with an error is reported
-export const request = <T>(path: string, init?: RequestInit) => send<T>(path, init, true);
+// a request of our API (clips use it too): an answer with an error is reported, but one of a status the caller expects
+// (`expected`: it goes on without, as an answer)
+export const request = <T>(path: string, init?: RequestInit, expected: readonly number[] = []) =>
+  send<T>(path, init, (status) => (expected.includes(status) ? 'never' : 'now'));
 
 // a GET of a query of react-query: it retries, so the query cache reports its last failure, once
 // (app/query-client.ts)
-const queryGet = <T>(path: string) => send<T>(path, undefined, false);
+const queryGet = <T>(path: string) => send<T>(path, undefined, () => 'query');
 
 export const getPreset = (id: string) => request<Preset>(`/api/presets/${encodeURIComponent(id)}`);
 // the same, of a query (the card of the browser: the current preset of no row nor opening)
 export const queryPreset = (id: string) => queryGet<Preset>(`/api/presets/${encodeURIComponent(id)}`);
 
-export const isNameAvailable = (name: string) =>
-  queryGet<NameAvailableResponse>(`/api/presets/name-available?${new URLSearchParams({ name })}`);
+// a name free for a new preset: a public one among the public presets (and those of the account signed in), a private
+// one (`isPrivate`, signed in) among those of the account; `except`: a preset of the account renamed or made public
+// (its own name is no other's)
+export const isNameAvailable = (name: string, isPrivate = false, except?: string) =>
+  queryGet<NameAvailableResponse>(
+    `/api/presets/name-available?${new URLSearchParams({
+      name,
+      ...(isPrivate && { private: '1' }),
+      ...(except && { except }),
+    })}`
+  );
 
 export const getTopPresets = () => request<PresetListItem[]>('/api/presets/top');
 
@@ -103,7 +125,31 @@ export const getPacks = () => queryGet<PackListItem[]>('/api/packs');
 // a pack and its presets in their order
 export const getPack = (slug: string) => queryGet<Pack>(`/api/packs/${encodeURIComponent(slug)}`);
 
-// Edit info: the category, description and tags of an own preset
+// the presets of the account signed in (Mine) and its Favorites
+export const getMine = () => request<MineResponse>('/api/presets/mine');
+
+// own presets made private or public at once (those a public preset has the name of stay private: `taken`)
+export const setPresetsVisibility = (ids: string[], isPrivate: boolean) =>
+  request<PresetVisibilityResponse>('/api/presets/mine/visibility', {
+    method: 'POST',
+    body: JSON.stringify({ ids, private: isPrivate } satisfies PresetVisibilityRequest),
+  });
+
+export const deletePresets = (ids: string[]) =>
+  request<DeletePresetsResponse>('/api/presets/mine/delete', {
+    method: 'POST',
+    body: JSON.stringify({ ids } satisfies DeletePresetsRequest),
+  });
+
+// a Favorite of the account signed in added or removed
+export const setFavorite = (id: string, on: boolean) =>
+  request<void>(`/api/presets/${encodeURIComponent(id)}/favorite`, { method: on ? 'PUT' : 'DELETE' });
+
+// the first sign-in of this browser: the account takes the presets and clips saved from it and its Favorites
+export const claimBrowser = (body: ClaimRequest) =>
+  request<ClaimResponse>('/api/presets/claim', { method: 'POST', body: JSON.stringify(body) });
+
+// Edit info: the category, description and tags of an own preset (of an account: its name and who sees it too)
 export const updatePresetInfo = (id: string, body: UpdatePresetInfoRequest) =>
   request<UpdatePresetInfoResponse>(`/api/presets/${encodeURIComponent(id)}/info`, {
     method: 'PUT',

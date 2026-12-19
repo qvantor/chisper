@@ -14,7 +14,14 @@ import {
   AiOutlineUser,
 } from 'react-icons/ai';
 import { text12, theme } from '@chisper/ui-kit';
-import { categoryPath, PresetInfo, PresetListItem, PresetSort, tagLabel } from '@chisper/preset-schema';
+import {
+  categoryPath,
+  ClaimResponse,
+  PresetInfo,
+  PresetListItem,
+  PresetSort,
+  tagLabel,
+} from '@chisper/preset-schema';
 import { PrimitiveBS, useBehaviorSubject } from '@chisper/rxjs-react';
 import { Choice, Key, RetryKey, ScreenKey, ScreenTheme, TipWrap } from '../../common/components';
 import { ListTab, PresetBrowserState, RowActions } from '../hooks/use-preset-browser';
@@ -67,6 +74,31 @@ export const SORTS: { name: string; label: string; hint: string; value: PresetSo
 // the placeholder of the search of a list
 export const searchHint = (tab: ListTab) =>
   tab === 'all' ? 'Search all presets' : `Search ${LISTS[tab].label}`;
+
+// a number of things: "1 preset", "3 presets"
+export const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// what a first sign-in took into the account: "3 presets saved in this browser and 12 favorites"
+export const claimedParts = ({ presets, clips, favorites }: ClaimResponse) => {
+  const saved = [
+    ...(presets > 0 ? [counted(presets, 'preset', 'presets')] : []),
+    ...(clips > 0 ? [counted(clips, 'clip', 'clips')] : []),
+  ];
+  return [
+    ...(saved.length > 0 ? [`${saved.join(' and ')} saved in this browser`] : []),
+    ...(favorites > 0 ? [counted(favorites, 'favorite', 'favorites')] : []),
+  ].join(' and ');
+};
+
+// a day: "17 Dec", of another year "17 Dec 2025"
+export const shortDate = (at: string, now = new Date()) => {
+  const date = new Date(at);
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  });
+};
 
 // the presets of a list as a number (null: not known yet)
 export const countLabel = (total: number | null) =>

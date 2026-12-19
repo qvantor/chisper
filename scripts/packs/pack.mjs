@@ -50,15 +50,18 @@ export const readPacks = (schema, slugs, dir = PACKS_DIR) => {
 };
 
 // what a run writes (pure: the test of the script). `packs`: the files read (readPacks); `presets`: the rows of the
-// database of their presets and of the presets of their packs now ({id, name, hidden, factory, clipId, packSlug});
+// database of their presets and of the presets of their packs now ({id, name, hidden, private, factory, clipId,
+// packSlug});
 // `known`: the slugs of the packs of the database; `clips`: the clips the files name that the database has; `seconds`:
-// the seconds of the clips the rows play, by their ids (one missing: not checked)
-export const plan = (packs, presets, { known = [], clips = [], seconds = {} } = {}) => {
+// the seconds of the clips the rows play, by their ids (one missing: not checked); `privateClips`: the ids of those of
+// them that are private (its owner alone opens one: packs.mts shows no row of it, a deletion of its account none)
+export const plan = (packs, presets, { known = [], clips = [], seconds = {}, privateClips = [] } = {}) => {
   const lines = [];
   const problems = [];
   const rows = new Map(presets.map((row) => [row.id.toLowerCase(), row]));
   const clipsKnown = new Set(clips.map((id) => id.toLowerCase()));
   const secondsOf = new Map(Object.entries(seconds).map(([id, s]) => [id.toLowerCase(), s]));
+  const privateOf = new Set(privateClips.map((id) => id.toLowerCase()));
   const written = new Set(packs.map(({ slug }) => slug));
   const owner = new Map();
   const assignments = [];
@@ -75,10 +78,13 @@ export const plan = (packs, presets, { known = [], clips = [], seconds = {} } = 
       if (!row) return problems.push(`${at}: no preset ${id}`);
       if (row.name !== preset.name) problems.push(`${at}: the preset ${id} is “${row.name}”`);
       if (row.hidden) problems.push(`${at}: hidden`);
+      // (its owner alone opens it: packs.mts shows no row of it)
+      if (row.private) problems.push(`${at}: private`);
       if (!row.factory) problems.push(`${at}: not a preset of the synth (factory)`);
       const clip = preset.clip?.toLowerCase() ?? row.clipId?.toLowerCase() ?? null;
       if (!clip) problems.push(`${at}: no clip`);
       else if (preset.clip && !clipsKnown.has(clip)) problems.push(`${at}: no clip ${clip}`);
+      else if (privateOf.has(clip)) problems.push(`${at}: its clip ${clip} is private`);
       else if (sounds.has(`${id} ${clip}`)) problems.push(`${at}: its clip ${clip} in another row`);
       const clipSeconds = clip ? secondsOf.get(clip) : undefined;
       // (a sound cut out of its clip from `from`: there to its end)
@@ -347,7 +353,7 @@ const main = async () => {
     const ids = packs.flatMap(({ pack }) => (pack ? pack.presets.map(({ id }) => id.toLowerCase()) : []));
     const slugsWritten = packs.map(({ slug }) => slug);
     const presets = await sql`
-      SELECT p.id, p.name, p.hidden, p.factory, p.clip_id AS "clipId", pk.slug AS "packSlug"
+      SELECT p.id, p.name, p.hidden, p.private, p.factory, p.clip_id AS "clipId", pk.slug AS "packSlug"
       FROM presets p LEFT JOIN packs pk ON pk.id = p.pack_id
       WHERE p.id = ANY(${ids}::uuid[]) OR pk.slug = ANY(${slugsWritten}::text[])`;
     const known = (await sql`SELECT slug FROM packs WHERE slug = ANY(${slugsWritten}::text[])`).map(
@@ -357,15 +363,17 @@ const main = async () => {
       pack ? pack.presets.flatMap(({ clip }) => (clip ? [clip.toLowerCase()] : [])) : []
     );
     const clips = (await sql`SELECT id FROM clips WHERE id = ANY(${named}::uuid[])`).map(({ id }) => id);
-    // the seconds of every clip a row plays: the clips the files name and those the presets open with
+    // the seconds of every clip a row plays (the clips the files name and those the presets open with), whether it is
+    // private
     const played = [...named, ...presets.flatMap(({ clipId }) => (clipId ? [clipId] : []))];
     const lengths = await sql`
-      SELECT id, (data->>'length')::float AS length, (data->>'bpm')::float AS bpm
+      SELECT id, (data->>'length')::float AS length, (data->>'bpm')::float AS bpm, private
       FROM clips WHERE id = ANY(${played}::uuid[])`;
     const seconds = Object.fromEntries(
       lengths.map(({ id, length, bpm }) => [id, (length / schema.CLIP_PPQ) * (60 / bpm)])
     );
-    const result = plan(packs, presets, { known, clips, seconds });
+    const privateClips = lengths.flatMap(({ id, private: isPrivate }) => (isPrivate ? [id] : []));
+    const result = plan(packs, presets, { known, clips, seconds, privateClips });
     result.lines.forEach((line) => console.log(line));
     if (result.blocked) {
       process.exitCode = 1;

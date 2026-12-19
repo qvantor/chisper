@@ -96,16 +96,22 @@ ventana sigue abierta, así que puedes probarlos uno detrás de otro.
   **Clear all** quita los filtros; la categoría se queda.
 - Las pestañas a la derecha de la cabecera de la ventana eligen la lista: **All**, todos los presets; **Favorites**,
   los presets que marcaste con la estrella; **Recent**, los que abriste; **Mine**, los que se guardaron desde este
-  navegador. La elegida se ve en blanco y la búsqueda nombra su lista. Las categorías y los filtros también acotan tus
-  listas; la columna muestra entonces solo las categorías que tiene la lista, con cuántos de sus presets hay en cada
-  una. El orden es solo de **All**: tus listas tienen el suyo, el último primero. La estrella al final de una fila
-  añade un preset a **Favorites** o lo quita. Estas listas se quedan en este navegador.
+  navegador o, con la sesión iniciada, los de tu cuenta. La elegida se ve en blanco y la búsqueda nombra su lista.
+  Las categorías y los filtros también acotan tus listas; la columna muestra entonces solo las categorías que tiene la
+  lista, con cuántos de sus presets hay en cada una. El orden es solo de **All**: tus listas tienen el suyo, el último
+  primero. La estrella al final de una fila añade un preset a **Favorites** o lo quita. **Recent** se queda en este
+  navegador; **Favorites** y **Mine** también, hasta que
+  [inicias sesión](#cómo-inicio-sesión-y-para-qué-sirve-la-cuenta): entonces son de tu cuenta, en todos tus
+  dispositivos. Sin cuenta, **Mine** dice en cada fila en cuántos días se eliminará el preset, o que se queda porque
+  tiene oyentes.
 - Una etiqueta **FACTORY** tras un nombre marca un preset hecho para Chisper.
 - La ficha de la derecha habla del preset seleccionado, el que abriste: su clip (sus notas sobre sus compases, su
   longitud y su tempo y **PLAY CLIP**; **NO CLIP** si no tiene), sus macros, su número en la lista, **Factory** o
-  **Community**, sus oyentes, su nombre y su tipo, sus etiquetas, la descripción que escribió su autor y lo que hace,
-  casi todo con una línea que explica qué significa. Debajo están **FAVORITE**, **COPY LINK**, **EDIT INFO** (solo
-  funciona en un preset guardado desde este navegador) y la bandera para denunciar el preset.
+  **Community** (en un preset de tu cuenta, **PUBLIC** o **PRIVATE**), sus oyentes, su nombre y su tipo, sus etiquetas,
+  la descripción que escribió su autor y lo que hace, casi todo con una línea que explica qué significa. Debajo están
+  **FAVORITE**, **COPY LINK**, **EDIT INFO** (solo funciona en un preset guardado desde este navegador o de tu cuenta) y
+  la bandera para denunciar el preset; en **Mine**, la estrella sin su texto y **LINK** en lugar de **COPY LINK**. En un
+  preset de tu cuenta, la ficha tiene su enlace con **COPY** y sus teclas son la estrella, **EDIT INFO** y **DELETE**.
 - En un ordenador, **.mid** y **.wav** junto a **PLAY CLIP** descargan el clip del preset: **.mid** sus notas como
   archivo MIDI, **.wav** su sonido como archivo de audio, con la misma ventana que en el piano roll. El archivo de
   audio es el clip tocado por el preset tal como se guardó, al tempo del clip, aunque hayas girado sus perillas desde
@@ -376,6 +382,9 @@ una envolvente que abre el filtro en cada nota.
    encontrarlo en la lista; solo el nombre es obligatorio.
 4. Pulsa **Save**. La ventana muestra el enlace de tu preset y **Copy link**.
 
+Sin cuenta, la ventana dice que el preset será público y se eliminará a los 90 días, con **Sign in** al lado; con la
+sesión iniciada, pregunta [quién lo ve](#quién-ve-un-preset-public-o-private).
+
 Quien abra el enlace oirá tu sonido: cada perilla, cada modulación y cada efecto. Más adelante, **Share** en la
 cabecera vuelve a copiar el enlace del preset. El enlace toca el sonido tal como se guardó, así que guarda otra vez
 antes de compartir un cambio.
@@ -388,10 +397,16 @@ sonido. Guardado con la [sesión iniciada](#cómo-inicio-sesión-y-para-qué-sir
 pertenece a tu cuenta: eliminar la cuenta lo elimina.
 
 Si el mismo sonido ya está guardado, la ventana lo dice y da su enlace: ese preset conserva su nombre, su clip, su
-categoría y sus etiquetas.
+categoría y sus etiquetas. Con la sesión iniciada, un sonido de tu cuenta conserva también quién lo ve: si elegiste
+otra cosa, la ventana lo dice, y **Mine** lo cambia; guardado como privado, un sonido que otra persona tiene público
+pasa a ser un preset tuyo.
 
 Si el piano roll tiene notas, la ventana también ofrece **Default clip**: el preset se abre entonces con esa
 melodía, y su enlace también la toca.
+
+**Save** en la cabecera del piano roll guarda el clip solo, con un enlace propio. La primera vez, la ventana
+**Save clip** pide su nombre (y, con la sesión iniciada, quién lo ve; sin cuenta dice que el enlace es público y se
+elimina a los 180 días); después, **Save** sobrescribe el clip y lo avisa. **Share** ahí copia el enlace del clip.
 
 <Note>
 
@@ -420,6 +435,45 @@ sesión iniciada 30 días, y más mientras lo sigas usando.
 sesión iniciada en ella: sus enlaces dejan de funcionar para todos. Necesita un inicio de sesión de las últimas 24
 horas: si es más antiguo, primero **Sign in again**. Qué guarda Chisper y para qué está en la
 [Política de privacidad](/es/privacidad/).
+
+## ¿Quién ve un preset: Public o Private?
+
+Con la sesión iniciada, **Save** pregunta **Who sees it**: **Public** (por defecto), cualquiera con su enlace puede
+abrirlo y aparece en la lista de presets; **Private**, solo se abre para ti. Un clip guardado con el preset
+(**Default clip**) es como el preset; la ventana **Save clip** del piano roll lo pregunta de un clip guardado solo.
+Después, un clip cambia con los presets de tu cuenta que se abren con él, y sigue público mientras se abre con él un
+preset público o un pack.
+
+Para cualquier otra persona, un preset privado es como uno eliminado: no está en la lista, en una búsqueda ni en un
+pack, ni en sus **Favorites** o **Recent**, y su enlace le abre en su lugar un preset popular. No tiene oyentes mientras
+es privado. **COPY** de su ficha y **Share** siguen copiando su enlace, que solo se abre para ti. El nombre de un preset
+privado solo tiene que ser distinto de los demás presets de tu cuenta; un nombre público, de todos los presets públicos.
+
+Los presets y clips de tu cuenta nunca se eliminan por falta de oyentes: se quedan hasta que los eliminas.
+
+**Mine** de una cuenta los muestra todos:
+
+- **Who sees it**, en la columna de las categorías, muestra **All**, los **Private** o los **Public**, cada uno con
+  cuántos hay, y el orden también es de **Mine**: **New**, **Name** o **Listeners**.
+- **PRIVATE** o **PUBLIC** en una fila hace el preset público o privado. Las casillas al principio de las filas eligen
+  varios; la barra sobre la lista dice entonces cuántos y tiene **Make private**, **Make public**, **Delete** y la ×
+  que los suelta.
+- Hacer privado un preset que tiene oyentes o está en un pack pregunta primero: sale de la lista, del pack y de los
+  **Favorites** de otros; hecho público otra vez, vuelve como estaba, también sus oyentes. Hacer público un preset
+  cuyo nombre tiene otro preset público pide un nombre nuevo; uno cuyo sonido tiene otro preset público sigue privado,
+  y un mensaje lo dice.
+- La ficha de un preset tuyo muestra quién lo ve y te deja cambiarlo, y su enlace con **COPY**. Su **EDIT INFO** cambia
+  su nombre, quién lo ve, su categoría, sus etiquetas y su descripción, y también tiene **Delete**. Un preset del
+  sintetizador o de un pack no se puede eliminar.
+
+La primera vez que inicias sesión en un navegador, los presets y clips guardados desde él y sus **Favorites** pasan a tu
+cuenta, y el navegador los olvida; un mensaje dice cuántos, y **Open Mine** los muestra. **Mine** también lo dice, sobre
+la lista, hasta que lo cierras con su ×. Un preset cuyo sonido ya tiene tu cuenta, o un clip cuyas notas ya tiene, se
+queda en el navegador. **Recent** se queda en el navegador. Cerrar sesión lo deja todo en la cuenta.
+
+Un enlace a un preset privado o eliminado dice *The preset from the link isn’t here: it was deleted, or its author
+made it private.* y suena un preset popular. Sin cuenta pregunta además *Is it yours? Sign in to open it.* con
+**Sign in**: con la sesión iniciada, el enlace se abre. Un enlace a un clip hace lo mismo.
 
 ## ¿Cómo exporto un clip como WAV?
 
@@ -480,6 +534,13 @@ completa de un ordenador). Su cabecera tiene los mismos presets, **Save** y **Sh
   octava; la rueda de pitch está al lado.
 - **Synth**: las partes del sintetizador una debajo de otra (Sub, Osc 1, Osc 2, Noise, Filter, Macros, ENV, LFO, VELO,
   Voicing) para recorrerlas deslizando; **CLIP** abre el piano roll a pantalla completa.
+
+En un móvil, **Mine** de una cuenta tiene los chips **Public** y **Private** sobre la lista (pulsado otra vez, un chip
+vuelve a mostrarlos todos) y, en lugar de la estrella de una fila, el candado (privado) o el globo (público), que lo
+hace público o privado. Mantener pulsada una fila empieza a elegir: casillas en lugar de Play, cuántos hay elegidos y
+**ALL** arriba, y **MAKE PRIVATE**, **MAKE PUBLIC** y la papelera en lugar del reproductor; × termina. Sin cuenta, cada
+fila de **Mine** dice en cuántos días se eliminará el preset (en naranja cuando falta poco), o que se queda porque tiene
+oyentes.
 
 El piano roll de un móvil toca las [líneas de los macros](/es/manual/modulacion-envolventes-lfo/) y **REC** graba
 en ellas los macros, pero no tiene carril para dibujarlas: dibújalas en un ordenador.

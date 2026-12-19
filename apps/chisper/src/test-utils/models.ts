@@ -5,6 +5,7 @@ import {
   clipHash,
   ClipResponse,
   emptyClip,
+  FollowedClip,
   MacroId,
   MACROS,
   TEMPO_DEFAULT,
@@ -33,6 +34,8 @@ import { dirtyOf, track } from '../app/synth/track/modules/track';
 import type { AuditionBlock, TrackModule } from '../app/synth/track/modules/track';
 import type { CreateTrackClock } from '../app/synth/track/track-clock';
 import type { LoadNoiseSample, LoadWavetable } from '../app/synth/services';
+import type { AccountModule } from '../app/account/modules/account';
+import type { AccountUser } from '../app/account/services/api';
 import { initModel } from './model-registry';
 import { MessageChannelStub } from './worker-stub';
 
@@ -187,6 +190,17 @@ export const immediateSoundSwitch = () =>
 // `$auditioning` until endAudition, or keepAudition (the track free: it plays on); the clip of a preset taken by hand
 // (takeClip) unless REC records (`$auditionBlocked` 'rec'), the one heard plays on; a pass of the clip heard is the
 // spec's `$passes.next()` (one played once, `playAudition(true)`, stops the track as the track does)
+// the account model as the presets see it: its user (null: a guest), the sign-in asked (a spec signs in by `$user`)
+export const fakeAccount = (user: AccountUser | null = null) =>
+  [
+    {
+      $user: new BehaviorSubject<AccountUser | null>(user),
+      $signInOpen: new BehaviorSubject(false),
+      available: true,
+    },
+    { openSignIn: jest.fn(), sessionGone: jest.fn() },
+  ] as unknown as AccountModule;
+
 export const fakeTrack = () => {
   const $clip = new BehaviorSubject<Clip>(emptyClip(TEMPO_DEFAULT));
   const $id = new PrimitiveBS<string | null>(null);
@@ -211,10 +225,22 @@ export const fakeTrack = () => {
   });
   // the macros a hand took from the lines of the clip until Stop (a spec sets them)
   const $takenOver = new ArrayBS<boolean[]>(MACROS.map(() => false));
+  // the clip of a link not there for this browser (a spec sets it); whether the clip saved is private
+  const $linkMissing = new BehaviorSubject<string | null>(null);
+  const $clipPrivate = new PrimitiveBS<boolean>(false);
   combineLatest([$clip, $savedHash]).subscribe(([clip, hash]) => $dirty.next(dirtyOf(clip, hash)));
-  const setSaved = jest.fn((id: string, clip: Clip) => {
+  const setSaved = jest.fn((id: string, clip: Clip, isPrivate?: boolean) => {
     $id.next(id);
     $savedHash.next(clipHash(clip));
+    if (isPrivate !== undefined) $clipPrivate.next(isPrivate);
+  });
+  // clips that followed a preset of the account: the clip held as the server has it now (no clip aside here)
+  const clipsFollowed = jest.fn((clips: readonly FollowedClip[]) => {
+    const followed = clips.find(({ id }) => id === $id.value);
+    if (followed?.to) {
+      $id.next(followed.to);
+      $clipPrivate.next(false);
+    } else if (followed) $clipPrivate.next(followed.private);
   });
   const auditionClip = jest.fn(() => {
     if ($auditionBlocked.value !== null) return false;
@@ -275,11 +301,16 @@ export const fakeTrack = () => {
       $stops,
       $passes,
       $takenOver,
+      $linkMissing,
+      $clipPrivate,
       // where the output plays in the loop: its start while it plays (a spec sets another)
       positionAt: jest.fn(() => ($playing.value ? 0 : null)),
     },
     {
       setSaved,
+      clipsFollowed,
+      setName: jest.fn((name: string) => $clip.next({ ...$clip.value, name })),
+      loadById: jest.fn(async () => undefined),
       setRollOpen: jest.fn((open: boolean) => $rollOpen.next(open)),
       openPresetClip: jest.fn(),
       auditionClip,

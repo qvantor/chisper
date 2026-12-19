@@ -3,9 +3,10 @@
 // `ai_generated` for every one of them named "[AI] …" and for the ids of `--ai=<file>` (a JSON list of ids, or an
 // object of them as keys: the edit-tokens.json of a batch of ported presets). Such a name loses the prefix "[AI] " and
 // then "FX " (that preset is of the category FX: its name said so), RENAMES where the bare name is taken. A preset of
-// a user named "[AI] …" (a copy of one of the author's, saved with a change) stays as it is. Names are unique: a
-// name two presets would have stops the run. A dry run unless `--apply` (DATABASE_URL of .env or of the
-// environment); then `netlify api purgeCache` (the CDN keeps the presets of before a day).
+// a user named "[AI] …" (a copy of one of the author's, saved with a change) stays as it is. Names are unique where
+// the DB holds them so (012_private.sql: among the public presets, among those of an account): a name two presets
+// would have there stops the run. A dry run unless `--apply` (DATABASE_URL of .env or of the environment); then
+// `netlify api purgeCache` (the CDN keeps the presets of before a day).
 //   node scripts/presets/flags.mjs [--ai=<file>] [--apply]
 import { readFileSync } from 'node:fs';
 import { parseArgs } from '../bench-common.mjs';
@@ -32,7 +33,7 @@ export const bareName = (name) => {
 };
 
 // the rows to write and a report (pure: the test of the script); rows: {id, name, ipHash, factory, aiGenerated,
-// category}
+// category, private, ownerId} (none of the last two: a public one of no one)
 export const plan = (rows, { aiIds = [] } = {}) => {
   const hashes = [
     ...new Set(rows.map(({ ipHash }) => ipHash).filter((hash) => hash.startsWith(FACTORY_IP_PREFIX))),
@@ -49,7 +50,9 @@ export const plan = (rows, { aiIds = [] } = {}) => {
   const unknown = [...ai].filter((id) => !known.has(id));
 
   const changes = [];
+  // the names of the presets in each of the places a name is unique in (an empty one: one of its own)
   const finalNames = new Map();
+  const add = (key, label) => finalNames.set(key, [...(finalNames.get(key) ?? []), label]);
   for (const row of rows) {
     const bare = row.ipHash === factoryHash ? bareName(row.name) : { name: row.name, fx: false };
     const next = {
@@ -66,12 +69,14 @@ export const plan = (rows, { aiIds = [] } = {}) => {
       next.category !== row.category;
     if (changed) changes.push({ ...next, from: row.name });
     const key = next.name.trim().toLowerCase();
-    finalNames.set(key, [
-      ...(finalNames.get(key) ?? []),
-      next.name === row.name ? row.name : `${row.name} → ${next.name}`,
-    ]);
+    const label = next.name === row.name ? row.name : `${row.name} → ${next.name}`;
+    if (key === '') add('', label);
+    if (!row.private) add(`public ${key}`, label);
+    if (row.ownerId) add(`${row.ownerId} ${key}`, label);
   }
-  const collisions = [...finalNames.entries()].filter(([key, names]) => key === '' || names.length > 1);
+  // (the public presets of an account collide in both places alike: once)
+  const collided = [...finalNames.entries()].filter(([key, names]) => key === '' || names.length > 1);
+  const collisions = [...new Map(collided.map(([key, names]) => [names.join(), [key, names]])).values()];
   const renamed = changes.filter(({ name, from }) => name !== from);
   const changed = new Map(changes.map((change) => [change.id, change]));
   const count = (key) => rows.filter((row) => row[key] || changed.get(row.id)?.[key]).length;
@@ -90,7 +95,8 @@ const main = async () => {
   const aiIds = args.ai ? idsOf(JSON.parse(readFileSync(args.ai, 'utf8'))) : [];
   await withPresetsDb(async (sql) => {
     const rows = await sql`
-      SELECT id, name, ip_hash AS "ipHash", factory, ai_generated AS "aiGenerated", category
+      SELECT id, name, ip_hash AS "ipHash", factory, ai_generated AS "aiGenerated", category, private,
+        owner_id AS "ownerId"
       FROM presets ORDER BY created_at, id`;
     const { changes, lines, blocked } = plan(rows, { aiIds });
     lines.forEach((line) => console.log(line));

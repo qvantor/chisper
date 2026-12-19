@@ -55,7 +55,7 @@ export const RollWindow = ({ bottom, presetId }: Props) => {
   const [, { setRollOpen, importMidi }] = useTrack();
   const editor = useRollEditor();
   useRollKeys(editor);
-  const { save, busy, captcha } = useClipSaving(presetId);
+  const { save, busy, captcha, dialog } = useClipSaving(presetId);
   const [dropping, setDropping] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -89,6 +89,7 @@ export const RollWindow = ({ bottom, presetId }: Props) => {
         {captcha}
       </Root>
       <MidiImportDialog />
+      {dialog}
     </>
   );
 };
