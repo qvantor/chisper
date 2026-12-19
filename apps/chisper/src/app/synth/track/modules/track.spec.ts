@@ -16,6 +16,7 @@ import { voiceEvents } from '../../../../test-utils/voice-events';
 import { NoteOff, NoteOn, NoteSource } from '../../common/modules/input-controller';
 import { getFq, midiToNote, noteToString, stringToNote } from '../../services';
 import { writeMidiFile } from '../midi-file';
+import { ApiRequestError } from '../../../presets/services/api';
 import { forgetClips } from '../services/clip-edit-tokens';
 import { flush } from '../../../../test-utils/flush';
 import { TRACK_LEAD } from './track';
@@ -1172,6 +1173,56 @@ describe('track', () => {
       expect(model.$clip.value.notes).toEqual([]);
     });
 
+    it('a clip of the link not there for this browser (deleted, private) is told, out of the url', async () => {
+      window.history.replaceState(null, '', '/?preset=p1&clip=hidden');
+      const loadClip = jest.fn().mockRejectedValue(new ApiRequestError(404, 'Clip not found'));
+      const { model, actions } = await setup(loadClip);
+      await flush();
+      expect(model.$linkMissing.value).toBe('hidden');
+      expect(window.location.search).toBe('?preset=p1');
+      expect(toast.error).not.toHaveBeenCalled();
+      // opened again (its owner signed in): no more missing, private as the server said
+      loadClip.mockResolvedValue({ id: 'hidden', clip: saved, createdAt: '', private: true });
+      await actions.loadById('hidden');
+      expect(model.$linkMissing.value).toBeNull();
+      expect(model.$clipPrivate.value).toBe(true);
+    });
+
+    it('opens the clip of the link again at a sign-in in place of the clip a preset opened, unchanged', async () => {
+      window.history.replaceState(null, '', '/?preset=p1&clip=hidden');
+      const loadClip = jest.fn().mockRejectedValue(new ApiRequestError(404, 'Clip not found'));
+      const { model, actions } = await setup(loadClip);
+      await flush();
+      const riff: Clip = { bpm: 100, length: CLIP_BAR, notes: [note(0, 1, 60)], name: 'Riff' };
+      actions.openPresetClip({ id: 'c1', clip: riff });
+      loadClip.mockResolvedValue({ id: 'hidden', clip: saved, createdAt: '', private: true });
+      await actions.loadById('hidden', { ifFree: true });
+      expect(model.$id.value).toBe('hidden');
+      expect(model.$clip.value).toEqual(saved);
+      expect(model.$linkMissing.value).toBeNull();
+      expect(window.location.search).toBe('?preset=p1&clip=hidden');
+    });
+
+    it('never opens it again over notes of the user, written before or while it loads', async () => {
+      window.history.replaceState(null, '', '/?clip=hidden');
+      const loadClip = jest.fn().mockRejectedValue(new ApiRequestError(404, 'Clip not found'));
+      const { model, actions } = await setup(loadClip);
+      await flush();
+      let resolve: (value: unknown) => void = () => undefined;
+      loadClip.mockImplementation(() => new Promise((r) => (resolve = r)));
+      const loading = actions.loadById('hidden', { ifFree: true });
+      expect(loadClip).toHaveBeenCalledTimes(2);
+      actions.setNotes([note(0, 2, 62)]);
+      resolve({ id: 'hidden', clip: saved, createdAt: '', private: true });
+      await loading;
+      expect(model.$id.value).toBeNull();
+      expect(model.$clip.value.notes).toEqual([note(0, 2, 62)]);
+      // (asked no more over them)
+      await actions.loadById('hidden', { ifFree: true });
+      expect(loadClip).toHaveBeenCalledTimes(2);
+      expect(model.$clip.value.notes).toEqual([note(0, 2, 62)]);
+    });
+
     it('keeps the clip in the tab: a reload restores it, not the clip of the server', async () => {
       const first = await setup();
       first.actions.setNotes([note(0, 1, 70)]);
@@ -1229,6 +1280,36 @@ describe('track', () => {
       expect(model.$dirty.value).toBe(true);
     });
 
+    it('a clip that followed its preset made private or public is as the server has it now', async () => {
+      const { actions, model } = await setup();
+      actions.setNotes([note(0, 1)]);
+      actions.setSaved('c1', model.$clip.value);
+      expect(model.$clipPrivate.value).toBe(false);
+      actions.clipsFollowed([{ id: 'c1', private: true }]);
+      expect(model.$clipPrivate.value).toBe(true);
+      // (another clip: as it is)
+      actions.clipsFollowed([{ id: 'other', private: false }]);
+      expect(model.$clipPrivate.value).toBe(true);
+      actions.clipsFollowed([{ id: 'c1', private: false }]);
+      expect(model.$clipPrivate.value).toBe(false);
+      expect(model.$id.value).toBe('c1');
+      expect(window.location.search).toBe('?clip=c1');
+    });
+
+    it('a clip left private while its preset opens with a public clip of the same notes is that one', async () => {
+      const { actions, model } = await setup();
+      actions.setNotes([note(0, 1)]);
+      actions.setSaved('c1', model.$clip.value, true);
+      const hash = model.$savedHash.value;
+      actions.clipsFollowed([{ id: 'c1', private: true, to: 'c2' }]);
+      expect(model.$id.value).toBe('c2');
+      expect(model.$clipPrivate.value).toBe(false);
+      expect(model.$savedHash.value).toBe(hash);
+      expect(window.location.search).toBe('?clip=c2');
+      await wait(150);
+      expect(model.$dirty.value).toBe(false);
+    });
+
     it('keeps nothing for an empty clip of no id', async () => {
       const { actions } = await setup();
       actions.setNotes([note(0, 1)]);
@@ -1255,6 +1336,24 @@ describe('track', () => {
       expect(window.location.search).toBe('?clip=c1');
       await wait(150);
       expect(model.$dirty.value).toBe(false);
+    });
+
+    it('knows the clip of an own private preset private (its link opens for its owner alone), a reload too', async () => {
+      const first = await setup();
+      first.actions.openPresetClip({ ...ofPreset('c1', riff), private: true });
+      expect(first.model.$clipPrivate.value).toBe(true);
+      first.actions.openPresetClip(ofPreset('c2', bass));
+      expect(first.model.$clipPrivate.value).toBe(false);
+      // saved private (the answer of the server)
+      first.actions.setNotes([note(0, 2, 62)]);
+      first.actions.setSaved('c3', first.model.$clip.value, true);
+      expect(first.model.$clipPrivate.value).toBe(true);
+      await wait(250);
+      stopModels();
+      const { model } = await setup(jest.fn());
+      await flush();
+      expect(model.$id.value).toBe('c3');
+      expect(model.$clipPrivate.value).toBe(true);
     });
 
     it('takes the place of the clip a preset opened, unchanged', async () => {
@@ -1466,6 +1565,24 @@ describe('track', () => {
       expect(model.$clip.value).toBe(before);
       expect(model.$id.value).toBeNull();
       expect(model.$savedHash.value).toBeNull();
+    });
+
+    it('the clip of the user aside that followed its preset comes back as the server has it now', async () => {
+      const { actions, model } = await withMine();
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.clipsFollowed([{ id: 'c0', private: true }]);
+      expect(model.$clipPrivate.value).toBe(false);
+      actions.endAudition();
+      expect(model.$id.value).toBe('c0');
+      expect(model.$clipPrivate.value).toBe(true);
+
+      actions.auditionClip(ofPreset('c1', riff));
+      actions.clipsFollowed([{ id: 'c0', private: true, to: 'c5' }]);
+      expect(window.location.search).toBe('?clip=c5');
+      expect(model.$id.value).toBe('c1');
+      actions.endAudition();
+      expect(model.$id.value).toBe('c5');
+      expect(model.$clipPrivate.value).toBe(false);
     });
 
     it('the tab keeps the clip of the user meanwhile: a reload has it', async () => {

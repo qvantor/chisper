@@ -26,14 +26,25 @@ const Root = styled.div`
   align-items: center;
 `;
 
-const Indicator = styled.div`
+const Indicator = styled.div<{ $size?: number }>`
   ${checkboxOff};
-  width: 12px;
-  height: 12px;
+  flex: none;
+  box-sizing: border-box;
+  width: ${({ $size = 14 }) => $size}px;
+  height: ${({ $size = 14 }) => $size}px;
   transition: all 150ms;
 
   &.checked {
     ${checkboxLit};
+  }
+
+  &[role='checkbox'] {
+    cursor: pointer;
+  }
+
+  &:focus-visible {
+    outline: 1px solid ${theme.colors.secondAccent};
+    outline-offset: 2px;
   }
 `;
 
@@ -43,16 +54,42 @@ interface Props {
   onChange: (value: boolean) => void;
   // its id of MIDI Learn (a CC switches it)
   midiTarget?: string;
+  // a box alone that a user checks (not the light of a key): its name, a checkbox of its own in the tab order
+  'aria-label'?: string;
+  // its side in px, its border inside (14)
+  size?: number;
 }
 
 type OnChangeInternal = { onChangeInternal: () => void };
 
 type CheckboxProps = Partial<Pick<Props, 'label' | 'onChange'>> & Omit<Props, 'label' | 'onChange'>;
-type SimpleCheckboxProps = Pick<Props, 'checked' | 'midiTarget'> & OnChangeInternal;
+type SimpleCheckboxProps = Pick<Props, 'checked' | 'midiTarget' | 'aria-label' | 'size'> & OnChangeInternal;
 type LabeledCheckboxProps = Omit<Props, 'onChange'> & OnChangeInternal;
 
-const SimpleCheckbox = ({ onChangeInternal, checked, midiTarget }: SimpleCheckboxProps) => (
-  <Indicator onClick={onChangeInternal} className={cls({ checked: checked })} {...useMidiAttrs(midiTarget)} />
+const SimpleCheckbox = ({
+  onChangeInternal,
+  checked,
+  midiTarget,
+  'aria-label': name,
+  size,
+}: SimpleCheckboxProps) => (
+  <Indicator
+    onClick={onChangeInternal}
+    className={cls({ checked: checked })}
+    $size={size}
+    {...(name !== undefined && {
+      role: 'checkbox',
+      'aria-checked': checked,
+      'aria-label': name,
+      tabIndex: 0,
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key !== ' ' && e.key !== 'Enter') return;
+        e.preventDefault();
+        onChangeInternal();
+      },
+    })}
+    {...useMidiAttrs(midiTarget)}
+  />
 );
 
 const LabeledCheckbox = ({ onChangeInternal, checked, label, midiTarget }: LabeledCheckboxProps) => {
@@ -64,7 +101,14 @@ const LabeledCheckbox = ({ onChangeInternal, checked, label, midiTarget }: Label
   );
 };
 
-export const Checkbox = ({ checked, label, onChange, midiTarget }: CheckboxProps) => {
+export const Checkbox = ({
+  checked,
+  label,
+  onChange,
+  midiTarget,
+  'aria-label': name,
+  size,
+}: CheckboxProps) => {
   const onChangeInternal = () => onChange?.(!checked);
   return label ? (
     <LabeledCheckbox
@@ -74,6 +118,12 @@ export const Checkbox = ({ checked, label, onChange, midiTarget }: CheckboxProps
       midiTarget={midiTarget}
     />
   ) : (
-    <SimpleCheckbox checked={checked} onChangeInternal={onChangeInternal} midiTarget={midiTarget} />
+    <SimpleCheckbox
+      checked={checked}
+      onChangeInternal={onChangeInternal}
+      midiTarget={midiTarget}
+      aria-label={name}
+      size={size}
+    />
   );
 };

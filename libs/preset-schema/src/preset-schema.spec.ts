@@ -27,6 +27,11 @@ import {
   profaneMacroName,
   savedPresetInfoSchema,
   savePresetRequestSchema,
+  presetVisibilityRequestSchema,
+  deletePresetsRequestSchema,
+  claimRequestSchema,
+  OWN_IDS_MAX,
+  updatePresetInfoRequestSchema,
   SUB_DEFAULTS,
   WARP_MODES,
   SUB_SHAPES,
@@ -1294,7 +1299,49 @@ describe('requests', () => {
     expect(
       updatePresetRequestSchema.safeParse({ name: 'Pad', data: preset, editToken: 'short' }).success
     ).toBe(false);
-    expect(updatePresetRequestSchema.safeParse({ name: 'Pad', data: preset }).success).toBe(false);
+    // no secret: the owner of the session edits it
+    expect(updatePresetRequestSchema.safeParse({ name: 'Pad', data: preset }).success).toBe(true);
+  });
+
+  it('takes who sees a preset: at a save, in an Edit info with its name', () => {
+    const save = { name: 'Pad', data: preset, turnstileToken: 't' };
+    expect(savePresetRequestSchema.parse({ ...save, private: true }).private).toBe(true);
+    expect(savePresetRequestSchema.parse(save).private).toBeUndefined();
+    expect(savePresetRequestSchema.safeParse({ ...save, private: 'yes' }).success).toBe(false);
+    expect(updatePresetInfoRequestSchema.parse({ name: ' Deep  Pad ', private: false })).toEqual({
+      name: 'Deep Pad',
+      private: false,
+    });
+    expect(updatePresetInfoRequestSchema.safeParse({ name: '  ' }).success).toBe(false);
+  });
+
+  it('takes own presets made private, public or deleted: 1 to OWN_IDS_MAX ids', () => {
+    const id = '5b6a2f2e-4f7c-4c2a-9a39-6f1f3f0b2a11';
+    expect(presetVisibilityRequestSchema.parse({ ids: [id], private: true })).toEqual({
+      ids: [id],
+      private: true,
+    });
+    expect(presetVisibilityRequestSchema.safeParse({ ids: [], private: true }).success).toBe(false);
+    expect(presetVisibilityRequestSchema.safeParse({ ids: ['x'], private: true }).success).toBe(false);
+    expect(presetVisibilityRequestSchema.safeParse({ ids: [id] }).success).toBe(false);
+    expect(
+      deletePresetsRequestSchema.safeParse({ ids: Array.from({ length: OWN_IDS_MAX + 1 }, () => id) }).success
+    ).toBe(false);
+  });
+
+  it('takes what a browser kept before its first sign-in: secrets by the ids of their presets and clips', () => {
+    const id = '5b6a2f2e-4f7c-4c2a-9a39-6f1f3f0b2a11';
+    const token = 'x'.repeat(43);
+    const claim = {
+      presetEditTokens: { [id]: token },
+      clipEditTokens: { [id]: token },
+      presetFavorites: [id],
+    };
+    expect(claimRequestSchema.parse(claim)).toEqual(claim);
+    expect(claimRequestSchema.parse({})).toEqual({});
+    expect(claimRequestSchema.safeParse({ presetEditTokens: { x: token } }).success).toBe(false);
+    expect(claimRequestSchema.safeParse({ clipEditTokens: { [id]: 'short' } }).success).toBe(false);
+    expect(claimRequestSchema.safeParse({ presetFavorites: ['x'] }).success).toBe(false);
   });
 
   it('refuses to save a filter of a type or of units it does not know (opened, they are the defaults)', () => {

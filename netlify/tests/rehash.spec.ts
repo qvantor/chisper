@@ -84,11 +84,41 @@ describe('rehashPresets', () => {
     expect(changes.map(({ id }) => id)).toEqual(['ok']);
   });
 
-  it('presets that become one sound are reported: their hash is unique in the table', () => {
+  it('presets that become one sound are reported: their hash is unique among the public presets', () => {
     // the same sound saved twice by schemas apart: one with the filter at its defaults, one without it
     const rows = [stored(SOUND, 'new'), before(SOUND, 'old'), before({}, 'other')];
     const { collisions, changes } = rehashPresets(rows);
     expect(collisions).toEqual([['new', 'old']]);
     expect(changes.map(({ id }) => id)).toEqual(['old', 'other']);
+  });
+
+  // (012_private.sql: among the public presets, hidden ones too, among those of an account)
+  it('presets that become one sound collide only where the hash is unique', () => {
+    const apart = [
+      // a public one, a private one of an account, one of another, a private one an account left (hidden, of no one)
+      { ...stored(SOUND, 'public'), ownerId: null },
+      { ...before(SOUND, 'private'), ownerId: 'a', private: true },
+      { ...before(SOUND, 'other'), ownerId: 'b', private: true },
+      { ...before(SOUND, 'left'), ownerId: null, private: true },
+    ];
+    expect(rehashPresets(apart).collisions).toEqual([]);
+    const rows = [
+      // a public one hidden by reports holds its sound
+      { ...stored(SOUND, 'shown'), ownerId: null },
+      { ...before(SOUND, 'reported'), ownerId: null },
+      // the presets of an account, a private one among them
+      { ...stored({}, 'mine'), ownerId: 'a', private: true },
+      { ...before({}, 'also'), ownerId: 'a' },
+    ];
+    expect(rehashPresets(rows).collisions).toEqual([
+      ['shown', 'reported'],
+      ['mine', 'also'],
+    ]);
+    // the public presets of an account: once, colliding among the public ones and its own alike
+    const both = [
+      { ...stored(SOUND, 'one'), ownerId: 'a' },
+      { ...before(SOUND, 'two'), ownerId: 'a' },
+    ];
+    expect(rehashPresets(both).collisions).toEqual([['one', 'two']]);
   });
 });

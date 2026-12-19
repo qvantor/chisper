@@ -83,7 +83,7 @@ export const MobileRoll = ({ presetId }: { presetId: () => string | null }) => {
   const editor = useRollEditor({ follow: true });
   const { clip, notes, workspace, startDrag, endDrag, step, newLength, setLastLength, apply, audition } =
     editor;
-  const { save, busy, captcha } = useClipSaving(presetId);
+  const { save, busy, captcha, dialog } = useClipSaving(presetId);
   const [ref, [width, height]] = useElementSize<HTMLDivElement>();
   const [view, setView] = useRollView(ref, width, height, editor, { row: ROW, span: fitSpan });
   const press = React.useRef<Press | null>(null);
@@ -238,6 +238,7 @@ export const MobileRoll = ({ presetId }: { presetId: () => string | null }) => {
         </Body>
       </Screen>
       {captcha}
+      {dialog}
     </Root>
   );
 };

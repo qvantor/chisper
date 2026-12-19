@@ -2,7 +2,7 @@
 title: 'Política de privacidad de Chisper, el sintetizador online gratis'
 h1: 'Política de privacidad'
 description: 'Qué guarda Chisper de ti y por qué: la cuenta con un código por correo o Google, los presets que guardas, las estadísticas de uso y cómo eliminarlos.'
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 Chisper es un sintetizador gratis en tu navegador, hecho por Qvantor. Puedes tocarlo, guardar presets y compartirlos
@@ -12,10 +12,11 @@ lo guarda y cómo pedir que lo elimine.
 ## Sin cuenta
 
 - **En tu navegador.** Tus ajustes, las asignaciones de MIDI Learn, tus favoritos, los presets que abriste hace poco,
-  el clip del piano roll y las claves que te dejan editar los presets que guardaste se quedan en el almacenamiento
-  del navegador, en tu dispositivo. Una clave de edición solo llega a Chisper con un cambio de su preset.
-- **Los presets y clips que guardas.** Un preset o un clip que guardas es público: cualquiera con su enlace puede
-  abrirlo, y un preset aparece en la lista de presets. Chisper guarda con él un hash con sal de tu dirección IP (para
+  el clip del piano roll y las claves que te dejan editar los presets y clips que guardaste se quedan en el
+  almacenamiento del navegador, en tu dispositivo. Una clave de edición solo llega a Chisper con un cambio de su preset
+  o su clip, o cuando inicias sesión (más abajo).
+- **Los presets y clips que guardas.** Un preset o un clip que guardas sin cuenta es público: cualquiera con su enlace
+  puede abrirlo, y un preset aparece en la lista de presets. Chisper guarda con él un hash con sal de tu dirección IP (para
   limitar cuántas veces se puede guardar) y un hash de su clave de edición. Un preset que no ha encontrado unos
   cuantos oyentes que se quedan con él se elimina 90 días después de que su autor lo guardó, cambió o abrió por última
   vez; un clip, 180 días después de que se guardó, cambió o abrió por última vez, salvo que un preset se abra con él.
@@ -50,8 +51,19 @@ lo guarda y cómo pedir que lo elimine.
 La cuenta es opcional. Inicias sesión con un código que llega a tu dirección de correo o con Google.
 
 - **Qué contiene:** tu dirección de correo, tu nombre si iniciaste sesión con Google (no su foto), cuándo se creó la
-  cuenta y cómo iniciaste sesión, y los presets y clips que guardas con la sesión iniciada. Los presets que guardaste
-  antes de iniciar sesión no forman parte de la cuenta.
+  cuenta y cómo iniciaste sesión, los presets y clips que guardas con la sesión iniciada, y tus favoritos.
+- **Tu primer inicio de sesión en un navegador.** Los presets y clips que se guardaron desde ese navegador (aquellos de
+  los que guarda claves de edición) y sus favoritos pasan a tu cuenta, y el navegador los olvida: Chisper elimina los
+  hashes de sus claves de edición, desde entonces los edita la cuenta. Un preset cuyo sonido ya tiene tu cuenta y un
+  clip cuyas notas ya tiene se quedan como estaban, y el navegador guarda sus claves de edición. Los presets que abriste
+  hace poco se quedan en el navegador. Cerrar sesión no le devuelve nada.
+- **Privado o público.** Un preset de tu cuenta es público o privado, como eliges al guardarlo y puedes cambiar
+  después. Un clip también, como eliges al guardarlo por primera vez; después cambia junto con los presets de tu cuenta
+  que se abren con él (sigue público mientras se abre con él un preset público, un preset de otra persona o un pack).
+  Uno privado solo se abre para ti: no está en ninguna lista, búsqueda ni pack, ni en los favoritos
+  de nadie más, no se cuentan sus escuchas y su enlace no se abre para nadie más. Un preset o un clip de una cuenta
+  nunca se elimina por falta de oyentes: se queda hasta que lo eliminas (**Delete** en Mine o en su ficha, al momento
+  y para siempre, con su clip si es privado y nada más lo abre) o eliminas la cuenta.
 - **Códigos de acceso.** Un código tiene 6 cifras y sirve 10 minutos, 3 intentos como mucho. Chisper guarda un hash
   con clave de él, nunca el código, y lo elimina en cuanto se usa o un día después de caducar. El correo con el código
   lo envía Mailtrap.
@@ -69,10 +81,12 @@ La cuenta es opcional. Inicias sesión con un código que llega a tu dirección 
 ## Eliminar tu cuenta
 
 **Delete account** en la ventana de la cuenta (la tecla arriba a la derecha del sintetizador) elimina al momento y
-para siempre tu cuenta, sus sesiones y códigos de acceso, y cada preset y clip que guardaste con la sesión iniciada en
-ella: sus enlaces dejan de funcionar para todos. Un preset o un clip que también es un sonido de un pack del sitio se
-queda, sin dueño, igual que un clip con el que se abre un preset que no guardaste en tu cuenta. Las copias en las
-copias de seguridad de la base de datos desaparecen cuando caducan esas copias.
+para siempre tu cuenta, sus sesiones y códigos de acceso, tus favoritos y cada preset y clip de la cuenta: sus enlaces
+dejan de funcionar para todos. Un preset que también es un sonido de un pack del sitio se queda sin dueño: público si
+lo era, y si no, como eliminado para todos, en ninguna lista, búsqueda ni pack, y su enlace no se abre para nadie. Un
+clip público que también es un sonido de un pack del sitio, o con el que se abre un preset que no es de tu cuenta,
+también se queda, sin dueño; cualquier otro preset o clip se va. Las copias en las copias de seguridad de la base de
+datos desaparecen cuando caducan esas copias.
 
 ## Quién trata los datos por Chisper
 

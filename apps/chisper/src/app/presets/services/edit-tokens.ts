@@ -12,22 +12,22 @@ export const editTokenStore = (key: string) => {
   return {
     get: (id: string): string | undefined => readTokens()[id],
     set: (id: string, token: string) => writeStored('localStorage', key, { ...readTokens(), [id]: token }),
-    // those of what is gone (an account deleted with its presets)
+    // those of what is gone (an account deleted with its presets), or taken by an account (none left: nothing stored)
     remove: (ids: readonly string[]) => {
       const tokens = readTokens();
       if (!ids.some((id) => id in tokens)) return;
-      writeStored(
-        'localStorage',
-        key,
-        Object.fromEntries(Object.entries(tokens).filter(([id]) => !ids.includes(id)))
-      );
+      const gone = new Set(ids);
+      const rest = Object.entries(tokens).filter(([id]) => !gone.has(id));
+      writeStored('localStorage', key, rest.length > 0 ? Object.fromEntries(rest) : null);
     },
     // the ids of all of them, the newest last
     ids: (): string[] => Object.keys(readTokens()),
+    // all of them by their ids (the first sign-in of an account takes them)
+    all: (): Record<string, string> => readTokens(),
   };
 };
 
-const presetTokens = editTokenStore('presetEditTokens');
+export const presetTokens = editTokenStore('presetEditTokens');
 
 export const getEditToken = presetTokens.get;
 

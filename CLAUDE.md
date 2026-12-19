@@ -973,11 +973,48 @@ an oscillator) are read, never written.
   (`auth-limits.ts`, `auth_attempts`); a request about a session only from an Origin of ours (403). `presets.mts` and
   `clips.mts` read the session by SQL (`session.ts`): a save signed in is its user's (`owner_id`), deleted with the
   account (a sign-in of the last day, `freshAge`; one transaction of ours before Better Auth's, the user locked, then
-  its clips: `deleteAccountRows`; their CDN tags purged; a clip of a pack or of a preset of another
-  stays, no owner). Not in a deploy preview (no keys: 503). The client, `app/account/`: the model `account` (`/api/me`
-  only while localStorage `signedIn` says so), the key of the header, the sign-in dialog, the account window; Google in
+  its clips: `deleteAccountRows`; their CDN tags purged; a preset of the synth or of a pack and a public clip of a pack
+  or of a preset of another stay, no owner, public: a private preset hidden and private, as deleted to everyone, its
+  private clip deleted). Not in a deploy
+  preview (no keys: 503). The client, `app/account/`: the model `account` (`/api/me` only while localStorage
+  `signedIn` says so), the key of the header, the sign-in dialog, the account window; Google in
   a window of its own, whose `/auth/done` tells the tab by BroadcastChannel `chisper-auth`. Everyone out at once (a
-  leaked secret or dump): the head of `011_auth.sql`. Favorites and Mine of an account: not yet (edit tokens stay the right to edit).
+  leaked secret or dump): the head of `011_auth.sql`.
+- Private presets and clips (`012_private.sql` before the deploy, `013_private_unique.sql` after it: the unique keys of
+  the whole table go once no code saves by them): `private` of a row of an account (a guest's is public; never deleted by
+  the cleanup, an owned row); to anyone else as deleted (no list, search, `/top`, counts, pack, listens, nor Favorites
+  and Recent of another: `listedPresets` and its `viewer`, `NOT private`; `GET /:id` and a clip by its link a 404). A
+  private one is read by the session of a GET (`readSessionUserId`: a GET of ours sends no Origin; an answer of a
+  session `PRIVATE_HEADERS`, never the CDN's; a public preset never looks a session up). A public name is unique among
+  the public presets and those of its owner, a private one among its owner's (`presets_public_name_key`,
+  `presets_owner_name_key`); so is a sound, the notes of a clip among the public clips and those of an account
+  (`*_public_hash_key`, `*_owner_hash_key`: `ON CONFLICT (hash) WHERE NOT private`; a preset hidden by reports holds
+  both, shown again it has them; one an account left private is hidden and private, of no one, and holds none; a
+  private row of another is never met: a save of its sound or notes is a row of its own,
+  `ownAndShared`/`savedBefore` of `queries.ts`; a save of the sound of a preset of the account answers it as it is,
+  who sees it changed in Mine alone, a save of the notes of its clip makes the clip private or public as asked, where
+  it can). An account edits its own by its session, no edit token (none given at its saves);
+  `/api/presets/mine` (its presets and its Favorites: the table `favorites`), `mine/visibility` (a public name or sound
+  taken stays private: `taken`, `duplicate`), `mine/delete`, `/:id/favorite`, `/claim` (the first sign-in of a browser:
+  its presets and clips by their tokens, but a sound or notes the account has: those stay the browser's, `left`, their
+  tokens kept; its Favorites); each in a transaction.
+  An own clip follows its presets (`followClips`: private with them but one a public preset, a preset of another or a
+  pack plays; public with them, but notes another public clip has: they open with that one; a private preset opens with
+  its owner's private clip alone). Made private or public: the tags of the preset, its clip, its pack, `packs` and the
+  summaries (`SUMMARY_TAGS`: `/top`, the counts, the lists) purged, no build of the site (its pages keep the row until
+  the next). The client: the presets model takes the account (`account`, optional: `$signedIn`, `$own`),
+  at a sign-in claims what this browser kept and forgets it here (`presetEditTokens`, `clipEditTokens`,
+  `presetFavorites`, in requests of `CLAIM_MAX`; a toast of `PresetToasts` tells how many), then Mine and Favorites are
+  the account's (`loadOwn`, once the browser or the Save window opened: `wantOwn`; a save puts its row into them,
+  `ownSaved`; a load asked before a change made here is asked again, `setOwn`; a sign-out gives back this browser's,
+  Recent stays local); a preset or a clip of a link the
+  server answers 404 is `$linkMissing` (a toast that never tells whether it is private; a guest may sign in, the link is
+  opened again over the sound opened in its place, untouched). Mine of an account (`ownMine` of `usePresetBrowser`): who
+  sees each, a filter, a sort, boxes to choose several (`useOwnActions` of `own-dialogs.tsx`: Make private asks where it
+  has listeners or a pack, Make public asks a new name of a `taken` one, Delete asks, none of the synth nor of a pack:
+  `isDeletable`; a phone chooses them from a long press of a row, `pick`, until its ×). A clip's first save (a new
+  link) opens the Save clip window (`SaveClipDialog`: its name, who sees it); then it changes with its preset alone; an
+  overwrite is quiet, by its token or the session.
 - Loading shows: a preset opening shows its name at once (`$opening`) over a bar (`$loadProgress`: its request,
   then `$progress` of the sound switch — the fade, then the downloads of its tables/noise and their store,
   `load-share.ts`); the table and noise selectors show their own loads. Both draw `LoadProgress` (ui-kit, a canvas).

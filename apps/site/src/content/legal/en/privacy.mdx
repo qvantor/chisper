@@ -2,7 +2,7 @@
 title: 'Privacy Policy of Chisper, the Free Online Synth'
 h1: 'Privacy Policy'
 description: 'What Chisper keeps about you and why: the account by an email code or Google, the presets you save, usage statistics, who handles them, how to delete them.'
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 Chisper is a free synthesizer in your browser, made by Qvantor. You can play it, save presets and share them without
@@ -12,10 +12,10 @@ and how to have it deleted.
 ## Without an account
 
 - **In your browser.** Your settings, the MIDI Learn map, your favorites, the presets you opened lately, the clip of
-  the piano roll and the keys that let you edit the presets you saved stay in the storage of your browser, on your
-  device. An edit key goes to Chisper only with a change of its preset.
-- **Presets and clips you save.** A preset or a clip you save is public: anyone with its link can open it, and a
-  preset shows in the list of presets. Chisper keeps with it a salted hash of your IP address (to limit how often one
+  the piano roll and the keys that let you edit the presets and clips you saved stay in the storage of your browser,
+  on your device. An edit key goes to Chisper only with a change of its preset or clip, or when you sign in (below).
+- **Presets and clips you save.** A preset or a clip you save without an account is public: anyone with its link can
+  open it, and a preset shows in the list of presets. Chisper keeps with it a salted hash of your IP address (to limit how often one
   can save) and a hash of its edit key. A preset that hasn't found a few listeners who stay with it is deleted 90 days
   after its author last saved, changed or opened it; a clip 180 days after it was last saved, changed or opened,
   unless a preset opens with it.
@@ -47,8 +47,19 @@ and how to have it deleted.
 The account is optional. You sign in with a code sent to your email address or with Google.
 
 - **What it holds:** your email address, your name if you signed in with Google (not its picture), when the account
-  was made and how you signed in, and the presets and clips you save while you are signed in. Presets you saved
-  before you signed in are not part of the account.
+  was made and how you signed in, the presets and clips you save while you are signed in, and your favorites.
+- **Your first sign-in on a browser.** The presets and clips saved from that browser (those it keeps edit keys for) and
+  its favorites move into your account, and the browser forgets them: Chisper deletes the hashes of their edit keys, the
+  account edits them from then on. A preset whose sound your account already has, and a clip whose notes it already has,
+  stay as they were, and the browser keeps their edit keys. The presets you opened lately stay in the browser. Signing
+  out takes nothing back into it.
+- **Private or public.** A preset of your account is public or private, as you choose when you save it and change
+  later. So is a clip, as you choose when you first save it; after that it changes along with the presets of your
+  account that open with it (it stays public while a public preset, a preset of someone else or a pack opens with it).
+  A private one opens for you alone: it is in no list, search or pack, nor in the favorites of anyone
+  else, no listens are counted for it, and its link opens for no one else. A preset or a clip of an account is never
+  deleted for lack of listeners: it stays until you delete it (**Delete** in Mine or on its card, at once and for
+  good, with its clip if that is private and nothing else opens it) or the account.
 - **Sign-in codes.** A code has 6 digits and works for 10 minutes, 3 tries at most. Chisper keeps a keyed hash of it,
   never the code, and deletes it once it is used or a day after it expired. The email with the code is sent by
   Mailtrap.
@@ -66,10 +77,11 @@ The account is optional. You sign in with a code sent to your email address or w
 ## Deleting your account
 
 **Delete account** in the account window (the key at the top right of the synth) deletes at once and for good your
-account, its sessions and sign-in codes, and every preset and clip you saved signed in to it: their links stop working
-for everyone. A preset or a clip that is also a sound of a pack of the site stays, without its owner, and so does a
-clip that a preset not saved to your account opens with. Copies in the backups of the database go as those backups
-expire.
+account, its sessions and sign-in codes, your favorites, and every preset and clip of the account: their links stop
+working for everyone. A preset that is also a sound of a pack of the site stays without its owner: public if it was,
+else as deleted for everyone, in no list, search or pack, its link opening for no one. A public clip that is also a
+sound of a pack of the site, or that a preset not of your account opens with, stays too, without its owner; any other
+preset or clip goes. Copies in the backups of the database go as those backups expire.
 
 ## Who handles the data for Chisper
 

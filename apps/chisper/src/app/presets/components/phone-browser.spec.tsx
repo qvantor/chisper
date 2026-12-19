@@ -1,6 +1,8 @@
 import React from 'react';
 import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { fakeTrack } from '../../../test-utils/models';
+import { LONG_PRESS, theme } from '@chisper/ui-kit';
+import { cssColor } from '@chisper/ui-kit/test-utils';
+import { fakeAccount, fakeTrack } from '../../../test-utils/models';
 import { listItem } from '../../../test-utils/presets-fixtures';
 import {
   answerPresets,
@@ -12,14 +14,26 @@ import {
   rowKey,
   rowOf,
   openedPreset,
+  ownItem,
   top,
   withMacros,
 } from '../../../test-utils/preset-browser';
-import { getPreset, listPresets } from '../services';
+import {
+  deletePresets,
+  getMine,
+  getPreset,
+  getPresetsByIds,
+  listPresets,
+  setPresetsVisibility,
+} from '../services';
 import { PhonePresetBrowser } from './preset-browser';
 
 jest.mock('../services', () => ({
   ...jest.requireActual('../services'),
+  claimBrowser: jest.fn(),
+  deletePresets: jest.fn(),
+  getMine: jest.fn(),
+  setPresetsVisibility: jest.fn(),
   getPreset: jest.fn(),
   getPresetCounts: jest.fn(),
   getPresetsByIds: jest.fn(),
@@ -36,12 +50,20 @@ const listPresetsMock = jest.mocked(listPresets);
 
 // the browser of a phone in place of the screen of its mode, opened on the preset opened on start (the first
 // popular one)
-const setup = async ({ portrait = true, track = fakeTrack() } = {}) => {
+const setup = async ({
+  portrait = true,
+  track = fakeTrack(),
+  account,
+}: {
+  portrait?: boolean;
+  track?: ReturnType<typeof fakeTrack>;
+  account?: ReturnType<typeof fakeAccount>;
+} = {}) => {
   const result = renderBrowser(
     <PhonePresetBrowser portrait={portrait}>
       <div data-testid='mode-screen' />
     </PhonePresetBrowser>,
-    { track }
+    { track, account }
   );
   await waitFor(() => expect(result.presets[0].$current.value?.id).toBe('t1'));
   await rowOf('Top one');
@@ -472,5 +494,171 @@ describe('PhonePresetBrowser', () => {
     await waitFor(() => expect(presets[0].$auditioning.value).toBe('t2'));
     act(() => presets[1].setBrowserOpen(false));
     expect(presets[0].$auditioning.value).toBeNull();
+  });
+
+  describe('Mine', () => {
+    const user = { email: 'a@b.c', name: null, method: 'email' as const };
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const own = [
+      ownItem('m1', 'Night lock', { private: true, category: 'pad', subcategory: 'warm' }),
+      ownItem('m2', 'Sun pad', { uniqueUsers: 12, category: 'pad', subcategory: 'warm' }),
+      ownItem('m3', 'Quiet bass', { uniqueUsers: 1 }),
+    ];
+    const openMine = async (signedIn: boolean) => {
+      const account = fakeAccount(signedIn ? user : null);
+      const result = await setup({ account });
+      await result.user.click(listKey('Mine'));
+      return { ...result, account };
+    };
+    // a finger held still on a row
+    const longPress = async (name: string) => {
+      const row = await rowOf(name);
+      fireEvent.pointerDown(row, { clientX: 10, clientY: 10, pointerType: 'touch' });
+      act(() => jest.advanceTimersByTime(LONG_PRESS));
+      fireEvent.pointerUp(row);
+      fireEvent.click(row);
+    };
+
+    beforeEach(() => jest.mocked(getMine).mockResolvedValue({ presets: own, favorites: [] }));
+
+    it('of a guest: invites to sign in, tells in each row when it is deleted', async () => {
+      localStorage.setItem('presetEditTokens', JSON.stringify({ g1: 'token-of-g1', g2: 'token-of-g2' }));
+      jest.mocked(getPresetsByIds).mockResolvedValue([
+        listItem('g1', 'Fading pad', {
+          category: 'pad',
+          subcategory: 'warm',
+          expires: new Date(Date.now() + 11.5 * DAY_MS).toISOString(),
+        }),
+        listItem('g2', 'Loved lead', { expires: null }),
+      ]);
+      const { account, user: events } = await openMine(false);
+      const invite = within(screen.getByTestId('mine-invite'));
+      await events.click(invite.getByRole('button', { name: 'Sign in' }));
+      expect(account[1].openSignIn).toHaveBeenCalled();
+      const soon = within(await rowOf('Fading pad')).getByText('deleted in 12 days');
+      expect(soon.closest('span')?.parentElement).toHaveTextContent('Pad › Warm · deleted in 12 days');
+      expect(getComputedStyle(soon).color).toBe(cssColor(theme.colors.fifthAccent));
+      const kept = within(await rowOf('Loved lead')).getByText('kept: it has listeners');
+      expect(getComputedStyle(kept).color).toBe(cssColor(theme.colors.accent));
+      localStorage.clear();
+    });
+
+    it('of an account: who sees each in place of its star, its listeners, chips of who sees them', async () => {
+      jest.mocked(setPresetsVisibility).mockResolvedValue({ changed: ['m1'], taken: [], duplicate: [] });
+      const { user: events } = await openMine(true);
+      const locked = within(await rowOf('Night lock'));
+      expect(locked.getByText('Pad › Warm · Private')).toBeInTheDocument();
+      expect(locked.queryByRole('button', { name: /Favorites/ })).not.toBeInTheDocument();
+      const key = locked.getByRole('button', { name: 'Private, make it public' });
+      expect(getComputedStyle(key).color).toBe(cssColor(theme.colors.secondAccent));
+      expect(within(await rowOf('Sun pad')).getByText('Pad › Warm · 12 listeners')).toBeInTheDocument();
+      expect(within(await rowOf('Quiet bass')).getByText('1 listener')).toBeInTheDocument();
+
+      // (Public and Private, no All: a press on the lit one takes it off)
+      expect(group('Who sees it').queryByRole('button', { name: /All/ })).not.toBeInTheDocument();
+      const hidden = group('Who sees it').getByRole('button', { name: 'Private 1' });
+      await events.click(hidden);
+      expect(hidden).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByText('Sun pad', { selector: '[data-preset] *' })).not.toBeInTheDocument();
+      await events.click(hidden);
+      expect(hidden).toHaveAttribute('aria-pressed', 'false');
+      await rowOf('Sun pad');
+
+      await events.click(key);
+      expect(setPresetsVisibility).toHaveBeenCalledWith(['m1'], false);
+    });
+
+    it('chooses several by a long press: boxes in place of Play, ALL, what to do with them in place of the player', async () => {
+      jest
+        .mocked(setPresetsVisibility)
+        .mockResolvedValue({ changed: ['m1', 'm3'], taken: [], duplicate: [] });
+      jest.mocked(deletePresets).mockResolvedValue({ deleted: ['m3'] });
+      const { user: events, presets } = await openMine(true);
+      const current = presets[0].$current.value?.id;
+      await longPress('Night lock');
+      // (the press opened nothing)
+      expect(presets[0].$current.value?.id).toBe(current);
+      const head = within(screen.getByRole('toolbar', { name: 'Choosing presets' }));
+      expect(head.getByRole('status')).toHaveTextContent('1 selected');
+      expect(screen.getByRole('checkbox', { name: 'Select “Night lock”' })).toHaveAttribute(
+        'aria-checked',
+        'true'
+      );
+      expect(
+        within(await rowOf('Sun pad')).queryByRole('button', { name: 'Play its clip' })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Player' })).not.toBeInTheDocument();
+
+      // a tap chooses another, ALL every one
+      await events.click(await rowOf('Quiet bass'));
+      expect(head.getByRole('status')).toHaveTextContent('2 selected');
+      await events.click(head.getByRole('button', { name: 'ALL' }));
+      expect(head.getByRole('status')).toHaveTextContent('3 selected');
+      await events.click(head.getByRole('button', { name: 'ALL' }));
+      expect(head.getByRole('status')).toHaveTextContent('None selected');
+      await events.click(screen.getByRole('checkbox', { name: 'Select “Night lock”' }));
+      await events.click(screen.getByRole('checkbox', { name: 'Select “Quiet bass”' }));
+
+      const keys = group('Selected presets');
+      expect(keys.getByRole('button', { name: /MAKE PRIVATE/ })).toBeEnabled();
+      await events.click(keys.getByRole('button', { name: /MAKE PUBLIC/ }));
+      expect(setPresetsVisibility).toHaveBeenCalledWith(['m1'], false);
+
+      await events.click(keys.getByRole('button', { name: 'Delete' }));
+      await events.click(
+        within(screen.getByRole('dialog', { name: 'Delete' })).getByRole('button', { name: 'Delete' })
+      );
+      expect(deletePresets).toHaveBeenCalledWith(['m1', 'm3']);
+      // done: the player back
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Player' })).toBeInTheDocument());
+      expect(screen.queryByRole('toolbar', { name: 'Choosing presets' })).not.toBeInTheDocument();
+    });
+
+    it('chooses nothing by a long press on a key of a row: its Play, who sees it', async () => {
+      jest.mocked(setPresetsVisibility).mockResolvedValue({ changed: [], taken: [], duplicate: [] });
+      jest.mocked(getMine).mockResolvedValue({ presets: [{ ...own[0], features: ['clip'] }], favorites: [] });
+      await openMine(true);
+      const row = within(await rowOf('Night lock'));
+      for (const key of [
+        row.getByRole('button', { name: 'Private, make it public' }),
+        row.getByRole('button', { name: 'Play its clip' }),
+      ]) {
+        fireEvent.pointerDown(key, { clientX: 10, clientY: 10, pointerType: 'touch' });
+        act(() => jest.advanceTimersByTime(LONG_PRESS));
+        fireEvent.contextMenu(key);
+        fireEvent.pointerUp(key);
+      }
+      expect(screen.queryByRole('toolbar', { name: 'Choosing presets' })).not.toBeInTheDocument();
+    });
+
+    it('deletes no preset of a pack: its trash off where it alone is chosen', async () => {
+      jest.mocked(getMine).mockResolvedValue({
+        presets: [{ ...own[1], pack: { slug: 'house', name: 'House Loops' } }],
+        favorites: [],
+      });
+      await openMine(true);
+      await longPress('Sun pad');
+      expect(group('Selected presets').getByRole('button', { name: 'Delete' })).toBeDisabled();
+    });
+
+    it('stops choosing by its ×', async () => {
+      const { user: events } = await openMine(true);
+      await longPress('Sun pad');
+      await events.click(screen.getByRole('button', { name: 'Stop choosing' }));
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Player' })).toBeInTheDocument();
+    });
+
+    it('shows an own preset on its card: who sees it, its trash, EDIT INFO, back to Mine', async () => {
+      const { user: events, presets } = await openMine(true);
+      await events.click(await rowOf('Night lock'));
+      await waitFor(() => expect(presets[0].$current.value?.id).toBe('m1'));
+      await events.click(player().getByRole('button', { name: /Open the card/ }));
+      expect(card().getByRole('radio', { name: 'Private' })).toHaveAttribute('aria-checked', 'true');
+      expect(card().getByText('no listeners while private')).toBeInTheDocument();
+      expect(card().getByRole('button', { name: 'Delete preset' })).toBeInTheDocument();
+      expect(card().getByRole('button', { name: 'Edit info' })).toBeEnabled();
+      expect(card().getByRole('button', { name: 'Back to the list' })).toHaveTextContent('Mine');
+    });
   });
 });

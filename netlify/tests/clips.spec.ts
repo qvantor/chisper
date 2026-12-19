@@ -24,6 +24,7 @@ import {
   request,
   SESSION_QUERY,
   sessionRequest,
+  settled,
   signedIn,
   USER_ID,
 } from './helpers';
@@ -60,7 +61,8 @@ const normalized = {
 const EDIT_TOKEN = 'e'.repeat(43);
 
 const Q = {
-  findByHash: /^SELECT id FROM clips WHERE hash =/,
+  findByHash: /^SELECT id, owner_id AS "ownerId", private FROM clips WHERE hash =/,
+  visibility: /^UPDATE clips c SET private =/,
   disown: /^UPDATE clips SET owner_id/,
   count: /^SELECT count\(\*\)::int AS count FROM "clips" WHERE ip_hash/,
   insert: /^INSERT INTO clips/,
@@ -68,6 +70,7 @@ const Q = {
   update: /^UPDATE clips SET hash/,
   opened: /^UPDATE clips SET opened_at/,
   get: /^SELECT id, name, data, created_at/,
+  held: /^SELECT EXISTS \(SELECT 1 FROM "clips" WHERE hash = \$1\) AS held/,
 };
 
 const call = caller(handler);
@@ -143,10 +146,12 @@ describe('POST /api/clips', () => {
     expect(verifyTurnstileMock).toHaveBeenCalledWith('turnstile', '1.2.3.4');
 
     const [insert] = mockSql.find(Q.insert);
-    expect(insert.text).toContain('ON CONFLICT (hash) DO NOTHING');
-    const [hash, name, stored, ipHash, editTokenHash, ownerId] = insert.values;
+    // (the notes are one public clip: their partial index)
+    expect(insert.text).toContain('ON CONFLICT (hash) WHERE NOT private DO NOTHING');
+    const [hash, name, stored, ipHash, editTokenHash, isPrivate, ownerId] = insert.values;
     expect(hash).toBe(clipHash(clip));
-    // no account: no owner
+    // no account: public, no owner
+    expect(isPrivate).toBe(false);
     expect(ownerId).toBeNull();
     expect(name).toBe('My Loop');
     // the name is a column of its own, not in the data
@@ -171,10 +176,132 @@ describe('POST /api/clips', () => {
       mockSql.respond(Q.insert, [{ id: ID }]);
     });
 
-    it('saves the clip as its own', async () => {
+    it('saves the clip as its own, public, giving the browser no token: its session edits it', async () => {
       mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
-      expect((await saveAs()).status).toBe(201);
-      expect(mockSql.find(Q.insert)[0].values.slice(-1)[0]).toBe(USER_ID);
+      expect(await saveAs()).toEqual({ status: 201, body: { id: ID, existed: false } });
+      // edit_token_hash, private, owner_id
+      expect(mockSql.find(Q.insert)[0].values.slice(-3)).toEqual([null, false, USER_ID]);
+    });
+
+    it('saves a private clip', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      const response = await handler(
+        sessionRequest('POST', '/api/clips', { clip, turnstileToken: 't', private: true }),
+        context
+      );
+      expect(response.status).toBe(201);
+      expect(mockSql.find(Q.insert)[0].values.slice(-2)).toEqual([true, USER_ID]);
+    });
+
+    const saveWith = async (isPrivate: boolean) => {
+      const response = await handler(
+        sessionRequest('POST', '/api/clips', { clip, turnstileToken: 't', private: isPrivate }),
+        context
+      );
+      await settled();
+      return { status: response.status, body: await response.json() };
+    };
+
+    // the notes of a private clip of another account are not there for it: a clip of its own, public (the private one
+    // made private after a public preset of another opened with its notes: a new row of them, the preset theirs)
+    it('saves notes another account keeps private as a clip of its own, looking up only those it may meet', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      expect(await saveAs()).toEqual({ status: 201, body: { id: ID, existed: false } });
+      const [lookup] = mockSql.find(Q.findByHash);
+      expect(lookup.text).toContain('WHERE hash = $1 AND (NOT private OR owner_id = $2)');
+      expect(lookup.values).toEqual([clipHash(clip), USER_ID]);
+      expect(mockSql.find(Q.insert)[0].values.slice(-2)).toEqual([false, USER_ID]);
+    });
+
+    it('returns its own private clip of the same notes to a private save, as it is', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: USER_ID, private: true }]);
+      expect(await saveWith(true)).toEqual({
+        status: 200,
+        body: { id: OTHER_ID, existed: true, private: true },
+      });
+      expect(mockSql.queries.filter(({ text }) => /^(UPDATE|INSERT)/.test(text))).toEqual([]);
+      expect(verifyTurnstileMock).not.toHaveBeenCalled();
+    });
+
+    it('saves notes public as another account has them in a private save as a private clip of its own', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: OTHER_ID, private: false }]);
+      expect(await saveWith(true)).toEqual({ status: 201, body: { id: ID, existed: false, private: true } });
+      expect(mockSql.find(Q.insert)[0].values.slice(-2)).toEqual([true, USER_ID]);
+    });
+
+    // (until 013_private_unique.sql the unique notes of the whole table hold them: ON CONFLICT takes the public clip)
+    it('refuses a private save of notes a public clip has with 409 while the key of the whole table holds them', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: OTHER_ID, private: false }]);
+      mockSql.respond(Q.insert, []);
+      mockSql.respond(Q.held, [{ held: true }]);
+      expect(await saveWith(true)).toEqual({
+        status: 409,
+        body: { error: 'Another clip has the same notes' },
+      });
+      expect(mockSql.find(Q.held)[0].values).toEqual([clipHash(clip)]);
+    });
+
+    it('makes its own public clip of the notes private in a private save, where nothing else plays it', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: USER_ID, private: false }]);
+      mockSql.respond(Q.visibility, [{ id: OTHER_ID }]);
+      expect(await saveWith(true)).toEqual({
+        status: 200,
+        body: { id: OTHER_ID, existed: true, private: true },
+      });
+      const [made] = mockSql.find(Q.visibility);
+      expect(made.values.slice(0, 3)).toEqual([true, OTHER_ID, USER_ID]);
+      // (no public preset, no preset of another, no pack plays it)
+      expect(made.text).toContain('(NOT p.private OR p.owner_id IS DISTINCT FROM');
+      expect(made.text).toContain('NOT EXISTS (SELECT 1 FROM pack_items i WHERE i.clip_id = c.id)');
+      expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`clip-${OTHER_ID}`] });
+      expect(mockSql.find(Q.insert)).toHaveLength(0);
+    });
+
+    it('leaves its own public clip public where a public preset or a pack plays it (the client tells)', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: USER_ID, private: false }]);
+      mockSql.respond(Q.visibility, []);
+      expect(await saveWith(true)).toEqual({ status: 200, body: { id: OTHER_ID, existed: true } });
+      expect(purgeCacheMock).not.toHaveBeenCalled();
+    });
+
+    it('makes its own private clip of the notes public in a public save, where no public clip has them', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: USER_ID, private: true }]);
+      mockSql.respond(Q.visibility, [{ id: OTHER_ID }]);
+      expect(await saveAs()).toEqual({ status: 200, body: { id: OTHER_ID, existed: true } });
+      const [made] = mockSql.find(Q.visibility);
+      expect(made.values.slice(0, 3)).toEqual([false, OTHER_ID, USER_ID]);
+      expect(made.text).toContain(
+        'NOT EXISTS (SELECT 1 FROM clips d WHERE d.hash = c.hash AND NOT d.private)'
+      );
+    });
+
+    it('answers a public save with the public clip of the notes over its own private one', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.findByHash, [
+        { id: ID, ownerId: USER_ID, private: true },
+        { id: OTHER_ID, ownerId: OTHER_ID, private: false },
+      ]);
+      expect(await saveAs()).toEqual({ status: 200, body: { id: OTHER_ID, existed: true } });
+      expect(mockSql.queries.filter(({ text }) => /^(UPDATE|INSERT)/.test(text))).toEqual([]);
+    });
+
+    it('takes the clip of its own of the notes a concurrent save made', async () => {
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      let lookups = 0;
+      mockSql.respond(Q.findByHash, () =>
+        lookups++ === 0 ? [] : [{ id: OTHER_ID, ownerId: USER_ID, private: true }]
+      );
+      mockSql.respond(Q.insert, pgError('23505', 'clips_owner_hash_key'));
+      expect(await saveWith(true)).toEqual({
+        status: 200,
+        body: { id: OTHER_ID, existed: true, private: true },
+      });
     });
 
     it('leaves a clip it saves again, its own or of another account, to its owner', async () => {
@@ -195,6 +322,13 @@ describe('POST /api/clips', () => {
       await handler(sessionRequest('GET', `/api/clips/${ID}`), context);
       expect(mockSql.find(SESSION_QUERY)).toEqual([]);
     });
+  });
+
+  it('refuses a private clip of a guest with 401, before anything', async () => {
+    const { status, body } = await save({ clip, turnstileToken: 't', private: true });
+    expect(status).toBe(401);
+    expect(body).toEqual({ error: 'Sign in to save a private clip' });
+    expect(mockSql.queries).toEqual([]);
   });
 
   it.each([
@@ -276,6 +410,8 @@ describe('POST /api/clips', () => {
 
   it('fails with 500 when the conflicting clip is gone', async () => {
     expect((await save()).status).toBe(500);
+    // (no row of the notes is there at all)
+    expect(mockSql.find(Q.held)).toHaveLength(1);
   });
 
   it('fails with 500 on database errors', async () => {
@@ -373,8 +509,64 @@ describe('POST /api/clips', () => {
 describe('PUT /api/clips/:id', () => {
   const update = (body: unknown = { clip: { ...clip, name: 'New name' }, editToken: EDIT_TOKEN }, id = ID) =>
     call('PUT', `/api/clips/${id}`, body);
-  const editable = (row: Partial<{ editTokenHash: string | null; throttled: boolean }>) =>
-    mockSql.respond(Q.editable, [{ editTokenHash: sha256(EDIT_TOKEN), throttled: false, ...row }]);
+  const editable = (
+    row: Partial<{
+      editTokenHash: string | null;
+      throttled: boolean;
+      ownerId: string | null;
+      private: boolean;
+    }>
+  ) =>
+    mockSql.respond(Q.editable, [
+      { editTokenHash: sha256(EDIT_TOKEN), throttled: false, ownerId: null, private: false, ...row },
+    ]);
+  const updateAs = async (body: unknown = { clip }) => {
+    const response = await handler(sessionRequest('PUT', `/api/clips/${ID}`, body), context);
+    await settled();
+    return { status: response.status, body: await response.json() };
+  };
+
+  describe('of an account', () => {
+    beforeEach(() => signedIn());
+
+    it('lets its owner overwrite it by its session, without a token', async () => {
+      editable({ editTokenHash: null, ownerId: USER_ID });
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      expect(await updateAs()).toEqual({ status: 200, body: { id: ID } });
+      expect(mockSql.find(Q.update)).toHaveLength(1);
+    });
+
+    it('refuses another account with 403, and tells of a private clip of another nothing (404)', async () => {
+      editable({ editTokenHash: null, ownerId: OTHER_ID });
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      expect((await updateAs()).status).toBe(403);
+      editable({ editTokenHash: null, ownerId: OTHER_ID, private: true });
+      expect(await updateAs()).toEqual({ status: 404, body: { error: 'Clip not found' } });
+      expect(mockSql.find(Q.update)).toHaveLength(0);
+    });
+
+    it('rejects the notes of another clip of its own with 409 and that clip', async () => {
+      editable({ editTokenHash: null, ownerId: USER_ID, private: true });
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      mockSql.respond(Q.update, pgError('23505', 'clips_owner_hash_key'));
+      mockSql.respond(Q.findByHash, [
+        { id: OTHER_ID, ownerId: USER_ID, private: false },
+        { id: ID, ownerId: null, private: false },
+      ]);
+      expect(await updateAs()).toEqual({
+        status: 409,
+        body: { error: 'These notes are already saved as another clip', id: OTHER_ID },
+      });
+      // (a private clip of another account is none of its business)
+      expect(mockSql.find(Q.findByHash)[0].values).toEqual([clipHash(clip), USER_ID]);
+    });
+  });
+
+  it('refuses an edit without a token nor a session with 403', async () => {
+    editable({});
+    expect((await update({ clip })).status).toBe(403);
+    expect(mockSql.find(Q.update)).toHaveLength(0);
+  });
 
   it('overwrites the notes and the name', async () => {
     editable({});
@@ -501,15 +693,39 @@ describe('PUT /api/clips/:id', () => {
     expect(purgeCacheMock).not.toHaveBeenCalled();
   });
 
+  // (a clip of an account saved before 012_private.sql has the token of its browser too)
+  it('takes no token for a clip of an account: its owner signs in, a private one is not there', async () => {
+    editable({ ownerId: OTHER_ID });
+    const { status, body } = await update();
+    expect(status).toBe(401);
+    expect(body).toEqual({ error: 'Sign in to edit your clip' });
+    editable({ ownerId: OTHER_ID, private: true });
+    const missing = await update();
+    expect(missing.status).toBe(404);
+    expect(missing.body).toEqual({ error: 'Clip not found' });
+    expect(mockSql.find(Q.update)).toHaveLength(0);
+    expect(purgeCacheMock).not.toHaveBeenCalled();
+  });
+
   it('rejects the notes of another clip with 409 and returns that clip', async () => {
     editable({});
-    mockSql.respond(Q.update, pgError('23505', 'clips_hash_key'));
+    mockSql.respond(Q.update, pgError('23505', 'clips_public_hash_key'));
     mockSql.respond(Q.findByHash, [{ id: OTHER_ID }]);
     const { status, body } = await update();
     expect(status).toBe(409);
     expect(body).toEqual({ error: 'These notes are already saved as another clip', id: OTHER_ID });
     expect(mockSql.find(Q.findByHash)[0].values).toEqual([clipHash(clip)]);
     expect(purgeCacheMock).not.toHaveBeenCalled();
+  });
+
+  // (until 013_private_unique.sql: the unique notes of the whole table, of a clip of anyone)
+  it('rejects notes the key of the whole table holds with 409, returning the clip it meets', async () => {
+    editable({});
+    mockSql.respond(Q.update, pgError('23505', 'clips_hash_key'));
+    mockSql.respond(Q.findByHash, [{ id: OTHER_ID, ownerId: null, private: false }]);
+    const { status, body } = await update();
+    expect(status).toBe(409);
+    expect(body).toEqual({ error: 'These notes are already saved as another clip', id: OTHER_ID });
   });
 
   it('fails with 500 on other database errors', async () => {
@@ -521,7 +737,6 @@ describe('PUT /api/clips/:id', () => {
 
   it.each([
     ['invalid JSON', '{'],
-    ['a missing token', { clip }],
     ['a short token', { clip, editToken: 'short' }],
     ['an invalid clip', { clip: { ...clip, length: 0 }, editToken: EDIT_TOKEN }],
   ])('rejects %s with 400', async (_, body) => {
@@ -597,5 +812,41 @@ describe('GET /api/clips/:id', () => {
     expect(status).toBe(400);
     expect(body).toEqual({ error: 'Invalid clip id' });
     expect(mockSql.queries).toHaveLength(0);
+  });
+
+  describe('private', () => {
+    const own = { ...row, ownerId: USER_ID, private: true };
+    const getAs = async (origin: string | null = null) => {
+      const response = await handler(sessionRequest('GET', `/api/clips/${ID}`, undefined, origin), context);
+      return { status: response.status, headers: response.headers, body: await response.json() };
+    };
+
+    beforeEach(() => signedIn());
+
+    it('opens for its owner alone, by its session, never kept', async () => {
+      mockSql.respond(Q.get, [own]);
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      const { status, headers, body } = await getAs();
+      expect(status).toBe(200);
+      expect(body).toEqual({
+        id: ID,
+        clip: { ...normalized, name: 'Loop' },
+        createdAt: '2026-01-01T00:00:00Z',
+        private: true,
+      });
+      expect(headers.get('Cache-Control')).toBe('private, no-store');
+    });
+
+    it('is not there for anyone else', async () => {
+      mockSql.respond(Q.get, [own]);
+      expect(await call('GET', `/api/clips/${ID}`)).toMatchObject({
+        status: 404,
+        body: { error: 'Clip not found' },
+      });
+      mockSql.respond(SESSION_QUERY, [{ userId: OTHER_ID }]);
+      expect((await getAs()).status).toBe(404);
+      mockSql.respond(SESSION_QUERY, [{ userId: USER_ID }]);
+      expect((await getAs('https://evil.example')).status).toBe(404);
+    });
   });
 });

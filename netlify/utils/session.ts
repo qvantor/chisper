@@ -67,16 +67,46 @@ export const setSessionTokenHash = (response: Response) => {
   return null;
 };
 
-// The user of the session of a request that writes something (a preset, a clip saved): none without a session (or
-// where accounts aren't configured: a deploy preview). A cookie sent from a page of another site is refused (403): a
-// write on behalf of a session comes from ours. The session is looked up by the hash of its token, as Better Auth
-// stores it, and is never renewed here. Handlers the CDN keeps never call it
-export const sessionUserId = async (req: Request): Promise<string | null> => {
-  if (!hasSessionCookie(req) || !process.env.BETTER_AUTH_SECRET) return null;
-  if (!isOwnOrigin(req)) throw new HttpError(403, 'Forbidden');
+// the user of the session of the cookie of a request, while it lasts (looked up by the hash of its token, as Better
+// Auth stores it; never renewed here)
+const userOfSession = async (req: Request) => {
   const token = sessionTokenHash(req);
   if (!token) return null;
   const [row] = await db()<{ userId: string }[]>`
     SELECT user_id AS "userId" FROM sessions WHERE token = ${token} AND expires_at > now()`;
   return row?.userId ?? null;
 };
+
+// The user of the session of a request that writes something (a preset, a clip saved): none without a session (or
+// where accounts aren't configured: a deploy preview). A cookie sent from a page of another site is refused (403): a
+// write on behalf of a session comes from ours. Handlers the CDN keeps never call it
+export const sessionUserId = async (req: Request): Promise<string | null> => {
+  if (!hasSessionCookie(req) || !process.env.BETTER_AUTH_SECRET) return null;
+  if (!isOwnOrigin(req)) throw new HttpError(403, 'Forbidden');
+  return await userOfSession(req);
+};
+
+// The user of the session of a request that reads what is its own (a private preset, Mine): a GET of a page of ours
+// sends no Origin, so a request a page of another site sent (an Origin not ours, or Sec-Fetch-Site cross-site: a link
+// followed) is read as one without a session. Its answer is never one the CDN keeps (`Cache-Control: private`)
+export const readSessionUserId = async (req: Request): Promise<string | null> => {
+  if (!hasSessionCookie(req) || !process.env.BETTER_AUTH_SECRET) return null;
+  if (req.headers.get('origin') !== null && !isOwnOrigin(req)) return null;
+  if (req.headers.get('sec-fetch-site') === 'cross-site') return null;
+  return await userOfSession(req);
+};
+
+// a request about what is an account's alone without a session
+export const signInError = (what: string) => new HttpError(401, `Sign in to ${what}`);
+
+// the session of a request that writes something is of the owner of a row (none: of no one)
+export const isOwnerSession = async (req: Request, ownerId: string | null) =>
+  ownerId !== null && (await sessionUserId(req)) === ownerId;
+
+// a row opens for the request: a public one for anyone, a private one for the session of its owner alone (looked up
+// only then)
+export const opensFor = async (req: Request, row: { private: boolean; ownerId: string | null }) =>
+  !row.private || (await readSessionUserId(req)) === row.ownerId;
+
+// the headers of an answer of the session of its request: neither the CDN nor the browser keeps it
+export const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };

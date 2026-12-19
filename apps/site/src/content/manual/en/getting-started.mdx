@@ -90,17 +90,22 @@ through them one after another.
   or **Community**: the presets made for Chisper, or the ones its users saved. **Clear all** takes the filters off;
   the category stays.
 - The tabs on the right of the header of the window choose the list: **All**, every preset; **Favorites**, the presets
-  you starred; **Recent**, the ones you opened; **Mine**, the ones saved from this browser. The chosen one is white,
-  and the search names its list. The categories and the filters narrow your lists too; the column then shows only the
-  categories the list has, with how many of its presets are in each. The sort is of **All** alone: your lists keep
-  their own order, the last first. The star at the end of a row adds a preset to **Favorites** or takes it out. These
-  lists stay in this browser.
+  you starred; **Recent**, the ones you opened; **Mine**, the ones saved from this browser, or, signed in, the ones of
+  your account. The chosen one is white, and the search names its list. The categories and the filters narrow your
+  lists too; the column then shows only the categories the list has, with how many of its presets are in each. The
+  sort is of **All** alone: your lists keep their own order, the last first. The star at the end of a row adds a preset
+  to **Favorites** or takes it out. **Recent** stays in this browser; so do **Favorites** and **Mine** until you
+  [sign in](#how-do-i-sign-in-and-what-is-the-account-for), then they are your account's, on every device. Without an
+  account, **Mine** tells in each row in how many days the preset will be deleted, or that it is kept because it has
+  listeners.
 - A **FACTORY** badge after a name marks a preset made for Chisper.
 - The card on the right tells about the selected preset, the one you opened: its clip (its notes over its bars, its
   length and tempo and **PLAY CLIP**; **NO CLIP** if it has none), its macros, its number in the list, **Factory** or
-  **Community**, its listeners, its name and type, its tags, the description its author wrote and what it does, most
-  of it with a line on what that means. Under it are **FAVORITE**, **COPY LINK**, **EDIT INFO** (it works only on a
-  preset saved from this browser) and the flag that reports the preset.
+  **Community** (on a preset of your account, **PUBLIC** or **PRIVATE**), its listeners, its name and type, its tags,
+  the description its author wrote and what it does, most of it with a line on what that means. Under it are
+  **FAVORITE**, **COPY LINK**, **EDIT INFO** (it works only on a preset saved from this browser or of your account) and
+  the flag that reports the preset; in **Mine** the star without its label and **LINK** in place of **COPY LINK**. On a
+  preset of your account the card has its link with **COPY** and its keys are the star, **EDIT INFO** and **DELETE**.
 - On a computer, **.mid** and **.wav** beside **PLAY CLIP** download the clip of the preset: **.mid** its notes as a
   MIDI file, **.wav** its sound as an audio file, through the same dialog as in the piano roll. The audio file is the
   clip played by the preset as it was saved, at the tempo of the clip, even after you have turned its knobs.
@@ -362,6 +367,9 @@ note.
    list; only the name is needed.
 4. Press **Save**. The dialog shows the link of your preset and **Copy link**.
 
+Without an account the dialog says that the preset will be public and deleted after 90 days, with **Sign in** beside
+it; signed in, it asks [who sees it](#who-sees-a-preset-public-or-private).
+
 Whoever opens the link hears your sound: every knob, every modulation and every effect. **Share** in the header
 copies the link of the preset again later. It plays the sound as it was saved, so save again before you share a
 change.
@@ -374,10 +382,16 @@ category, tags and description without saving the sound again. Saved while you a
 account deletes it.
 
 If the same sound is already saved, the dialog says so and gives its link: that preset keeps its name, its clip, its
-category and its tags.
+category and its tags. Signed in, a sound of your account also keeps who sees it: if you chose otherwise, the dialog
+says so, and **Mine** changes it; saved private, a sound someone else has public becomes a preset of your own.
 
 If the piano roll has notes, the dialog also offers **Default clip**: the preset then opens with that melody, and
 its link plays it too.
+
+**Save** in the header of the piano roll saves the clip alone, with a link of its own. The first time, the
+**Save clip** dialog asks for its name (and, signed in, who sees it; without an account it says that the link is
+public and deleted after 180 days); after that, **Save** overwrites the clip and says so. **Share** there copies the
+link of the clip.
 
 <Note>
 
@@ -404,6 +418,44 @@ as you keep using it.
 **Delete account** asks first, then deletes the account and every preset and clip you saved signed in to it, for
 good: their links stop working for everyone. It takes a sign-in of the last 24 hours: after that, **Sign in again**
 first. What Chisper keeps and why is in the [Privacy Policy](/privacy/).
+
+## Who sees a preset: Public or Private?
+
+Signed in, **Save** asks **Who sees it**: **Public** (the default), anyone with its link can open it and it shows in
+the list of presets; **Private**, it opens for you alone. A clip saved with the preset (**Default clip**) is as the
+preset is; the **Save clip** dialog of the piano roll asks it of a clip saved alone. After that a clip changes with
+the presets of your account that open with it, and stays public while a public preset or a pack opens with it.
+
+To anyone else a private preset is as a deleted one: it isn't in the list, a search or a pack, nor in their
+**Favorites** or **Recent**, and its link opens a popular preset for them instead. It has no listeners while it is
+private. **COPY** of its card and **Share** still copy its link, which opens for you alone. The name of a private preset
+only has to differ from the other presets of your account; a public name from every public preset.
+
+The presets and clips of your account are never deleted for lack of listeners: they stay until you delete them.
+
+**Mine** of an account lists every one of them:
+
+- **Who sees it** in the column of the categories shows **All**, the **Private** ones or the **Public** ones, each with
+  how many there are, and the sort is of **Mine** too: **New**, **Name** or **Listeners**.
+- **PRIVATE** or **PUBLIC** in a row makes the preset public or private. The boxes at the start of the rows choose
+  several; the bar over the list then tells how many and has **Make private**, **Make public**, **Delete** and the ×
+  that lets them go.
+- Making private a preset that has listeners or is in a pack asks first: it leaves the list, the pack and the
+  **Favorites** of others; made public again, it comes back as it was, its listeners too. Making public a preset whose
+  name another public preset has asks for a new name; one whose sound another public preset has stays private, and a
+  message says so.
+- The card of a preset of yours shows who sees it and lets you change it, and its link with **COPY**. Its **EDIT INFO**
+  changes its name, who sees it, its category, tags and description, and has **Delete** too. A preset of the synth or of
+  a pack can't be deleted.
+
+The first time you sign in on a browser, the presets and clips saved from it and its **Favorites** move into your
+account, and the browser forgets them; a message tells how many, and **Open Mine** shows them. **Mine** tells it too,
+over the list, until you close it with its ×. A preset whose sound your account already has, or a clip whose notes it
+already has, stays in the browser. **Recent** stays in the browser. Signing out leaves everything in the account.
+
+A link to a preset that is private or deleted says *The preset from the link isn’t here: it was deleted, or its
+author made it private.* and a popular preset plays. Without an account it asks *Is it yours? Sign in to open it.*
+with **Sign in**: signed in, the link opens. A link to a clip does the same.
 
 ## How do I export a clip as a WAV?
 
@@ -460,6 +512,13 @@ header has the same presets, **Save** and **Share**, the screens **OSC**, **FX**
   upright and two on its side. Each row has octave keys of its own; the pitch wheel is at the side.
 - **Synth**: the parts of the synth one under the other (Sub, Osc 1, Osc 2, Noise, Filter, Macros, ENV, LFO, VELO,
   Voicing) to scroll through; **CLIP** opens the piano roll on the whole screen.
+
+On a phone, **Mine** of an account has the chips **Public** and **Private** over the list (pressed again, a chip shows
+them all again), and in place of the star of a row the lock (private) or the globe (public), which makes it public or
+private. A long press on a row starts choosing: boxes in place of Play, how many are chosen and **ALL** on top, and
+**MAKE PRIVATE**, **MAKE PUBLIC** and the trash in place of the player; × ends it. Without an account each row of
+**Mine** tells in how many days the preset will be deleted (in orange when it is close), or that it is kept because it
+has listeners.
 
 The piano roll of a phone plays the
 [lines of the macros](/manual/modulation-envelopes-lfo/#lines-of-the-macros-in-the-clip) and **REC** records the

@@ -3,11 +3,19 @@ import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { Clip, CLIP_NAME_REFUSED, clipHash, clipNameAllowed } from '@chisper/preset-schema';
-import { shareClip, TURNSTILE_SITE_KEY, useCaptchaTimeout } from '../../../presets/services';
+import { AccountContext } from '../../../account/modules/account';
+import { featureUsed } from '../../../common/services/analytics';
+import {
+  PRIVATE_CLIP_SHARED,
+  shareClip,
+  TURNSTILE_SITE_KEY,
+  useCaptchaTimeout,
+} from '../../../presets/services';
 import { ApiRequestError } from '../../../presets/services/api';
 import { useTrack } from '../modules/track';
 import { forgetClips, getClipEditToken, setClipEditToken } from '../services/clip-edit-tokens';
 import { saveClip, updateClip } from '../services/clips-api';
+import { ClipChoice, SaveClipDialog } from './save-clip-dialog';
 
 // save: the clip saved from this browser overwritten, another one saved anew; new: a new link whatever it is
 type PersistMode = 'save' | 'new';
@@ -22,6 +30,13 @@ interface PersistedClip {
   id: string;
   clip: Clip;
   existed: boolean;
+}
+
+// how a new link is saved: private (an account's) or public; `ask` asks it (the Save clip window: its name too) before
+// the captcha, null: not saved
+interface PersistOptions {
+  isPrivate?: boolean;
+  ask?: () => Promise<ClipChoice | null>;
 }
 
 // a save waiting for the captcha: the token it gave (null: none)
@@ -39,34 +54,53 @@ const Captcha = styled.div`
 `;
 
 // the clip of the track saved quietly: a new clip with a Turnstile token of its own (`captcha`, its widget made for it
-// and removed once it gave one, where the caller puts it), one of this browser overwritten by its edit token (one the
-// server has no more saved as a new one). A save gives the clip saved (null: it failed, a toast told why)
+// and removed once it gave one, where the caller puts it), one of this browser overwritten by its edit token, one of
+// the account signed in by its session (one the server has no more, or not of this browser nor of the account, saved
+// as a new one). A save gives the clip saved (null: it failed, a toast told why)
 export const usePersistClip = () => {
-  const [{ $clip, $id, $savedHash }, { setSaved }] = useTrack();
+  const [{ $clip, $id, $savedHash }, { setSaved, setName }] = useTrack();
+  const account = React.useContext(AccountContext);
+  const $user = account?.[0].$user;
   const [busy, setBusy] = React.useState(false);
   const [pending, setPending] = React.useState<Pending | null>(null);
   const keys = React.useRef(0);
 
   const persist = React.useCallback(
-    async (mode: PersistMode = 'save'): Promise<PersistedClip | null> => {
+    async (mode: PersistMode = 'save', options: PersistOptions = {}): Promise<PersistedClip | null> => {
+      let isPrivate = options.isPrivate ?? false;
+      let asked = false;
       // the clip as it is: again once the captcha gave its token (an edit meanwhile is saved)
       const attempt = async (turnstileToken?: string): Promise<PersistedClip | null> => {
         const clip = $clip.value;
         const id = $id.value;
-        if (mode === 'save' && id !== null) {
+        if (mode === 'save' && id !== null && !asked) {
           if (clipHash(clip) === $savedHash.value) return { id, clip, existed: false };
           const editToken = getClipEditToken(id);
-          if (editToken) {
+          if (editToken || $user?.value) {
             try {
-              await updateClip(id, clip, editToken);
+              // (a 403 of a signed-in user whose clip is another's, a 404 of one gone: saved anew, nothing to report)
+              await updateClip(id, clip, editToken, true);
               setSaved(id, clip);
               return { id, clip, existed: false };
             } catch (e) {
-              // the server has it no more (its account deleted it): saved anew
-              if (!(e instanceof ApiRequestError && e.status === 404)) throw e;
-              forgetClips([id]);
+              // the server has it no more (its account deleted it), or it is not the account's: saved anew
+              const status = e instanceof ApiRequestError ? e.status : 0;
+              if (status !== 404 && !(status === 403 && !editToken)) throw e;
+              if (editToken) forgetClips([id]);
             }
           }
+        }
+        // a new link: the window asks its name and who sees it first (then the captcha: the clip saved is the one named)
+        if (options.ask && !asked) {
+          const choice = await options.ask();
+          if (!choice) return null;
+          if (!clipNameAllowed(choice.name)) {
+            toast.error(CLIP_NAME_REFUSED);
+            return null;
+          }
+          asked = true;
+          isPrivate = choice.isPrivate;
+          if (choice.name !== ($clip.value.name ?? '')) setName(choice.name);
         }
         if (!turnstileToken) {
           const token = await new Promise<string | null>((resolve) =>
@@ -74,9 +108,15 @@ export const usePersistClip = () => {
           );
           return token === null ? null : attempt(token);
         }
-        const result = await saveClip(clip, turnstileToken);
+        const result = await saveClip(clip, turnstileToken, isPrivate);
+        // (private as the window chose it; one saved with a preset is told by the save of the preset)
+        if (asked && isPrivate) featureUsed('track', 'save_private');
         if (result.editToken) setClipEditToken(result.id, result.editToken);
-        setSaved(result.id, clip);
+        // (as the server has it: the notes saved before of the account made private or public as asked where they could
+        // be, another's public ones as they are)
+        setSaved(result.id, clip, result.private === true);
+        if (asked && isPrivate && !result.private)
+          toast('These notes stay public: a public preset or a pack plays them', { id: 'clip-public' });
         return { id: result.id, clip, existed: result.existed };
       };
       // the server would refuse the name: told before the captcha
@@ -94,7 +134,7 @@ export const usePersistClip = () => {
         setBusy(false);
       }
     },
-    [$clip, $id, $savedHash, setSaved]
+    [$clip, $id, $savedHash, $user, setSaved, setName]
   );
 
   // the captcha gave no token: the save failed
@@ -126,17 +166,34 @@ export const usePersistClip = () => {
 };
 
 // the saves of the roll, told: `presetId` the preset a shared link opens with (null: the sound was changed, or none
-// was chosen); the captcha fixed on the page
+// was chosen); the captcha fixed on the page. A save that makes a new link asks its name and who sees it first (the
+// Save clip window, `dialog`); an overwrite is quiet
 export const useClipSaving = (presetId: () => string | null) => {
+  const [{ $clipPrivate }] = useTrack();
   const { persist, busy, captcha } = usePersistClip();
+  const [asking, setAsking] = React.useState<((choice: ClipChoice | null) => void) | null>(null);
+  const ask = React.useCallback(
+    () => new Promise<ClipChoice | null>((resolve) => setAsking(() => resolve)),
+    []
+  );
+  const answer = (choice: ClipChoice | null) => {
+    asking?.(choice);
+    setAsking(null);
+  };
   const save = React.useCallback(
     async (kind: SaveKind) => {
-      const saved = await persist(kind === 'share' ? 'save' : kind);
+      const saved = await persist(kind === 'share' ? 'save' : kind, { ask });
       if (!saved) return;
-      if (kind === 'share') await shareClip(saved.id, presetId());
+      if (kind === 'share')
+        await shareClip(saved.id, presetId(), $clipPrivate.value ? PRIVATE_CLIP_SHARED : undefined);
       else toast.success(saved.existed ? 'The same notes are saved: their link' : 'The clip is saved');
     },
-    [persist, presetId]
+    [persist, presetId, ask, $clipPrivate]
   );
-  return { save, busy, captcha: captcha && <Captcha>{captcha}</Captcha> };
+  return {
+    save,
+    busy,
+    captcha: captcha && <Captcha>{captcha}</Captcha>,
+    dialog: <SaveClipDialog open={asking !== null} onAnswer={answer} />,
+  };
 };

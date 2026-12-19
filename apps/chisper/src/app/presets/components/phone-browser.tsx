@@ -2,12 +2,15 @@ import React from 'react';
 import { styled } from 'styled-components';
 import cls from 'classnames';
 import hexToRgba from 'hex-to-rgba';
-import { text12, theme } from '@chisper/ui-kit';
-import { FEATURE_LOOKS, PRESET_TAGS } from '@chisper/preset-schema';
+import { AiOutlineClose, AiOutlineDelete, AiOutlineGlobal, AiOutlineLock } from 'react-icons/ai';
+import { Checkbox, LONG_PRESS, text12, textBold12, theme } from '@chisper/ui-kit';
+import { FEATURE_LOOKS, OwnPresetItem, PRESET_TAGS } from '@chisper/preset-schema';
 import {
   Bar,
   BarTitle,
   HeaderTabs,
+  Key,
+  ScreenKey,
   screenItemStyle,
   screenLitStyle,
   screenScrollStyle,
@@ -17,9 +20,11 @@ import { filterKeys, PresetBrowserState } from '../hooks/use-preset-browser';
 import {
   ClipKey,
   CloseKey,
+  counted,
   FavoriteStar,
   ListEnd,
   listKeys,
+  only,
   RowProps,
   rowProps,
   searchHint,
@@ -36,6 +41,17 @@ import { ActiveChips, chipLabel, ChipLine, Column, Screen, SearchBar } from './p
 import { PresetCard } from './preset-card';
 import { Badge } from './preset-list';
 import { Chip, ORIGIN_LOOKS, useCategories } from './preset-filters';
+import {
+  daysLabel,
+  deadlineClass,
+  deadlineColors,
+  deadlineOf,
+  GUEST_MINE_HEADING,
+  ListHeading,
+  MineInvite,
+  visibilityKeyLabel,
+  VisibilityToggleChips,
+} from './own-parts';
 
 const { colors } = theme;
 
@@ -179,6 +195,103 @@ const Star = styled(FavoriteStar)`
   }
 `;
 
+// who sees an own preset of an account, in place of its star: a lock (Private, blue) or a globe (Public)
+const VisibilityKey = styled(ScreenKey)`
+  flex: none;
+  width: 44px;
+  height: 44px;
+
+  svg {
+    font-size: 18px;
+  }
+
+  &.private {
+    color: ${colors.secondAccent};
+  }
+`;
+
+// the box of a row chosen (Mine of an account, a long press chose the first) in place of its Play
+const PickCell = styled(PlayCell)`
+  &:empty::after {
+    content: none;
+  }
+`;
+
+// when the cleanup deletes a preset of a guest, in its line: orange near, green kept
+const Deadline = styled.span`
+  ${deadlineColors};
+`;
+
+// the meta of a row of Mine: of an account who sees it or its listeners, of a guest when it is deleted
+const ownMeta = (own: OwnPresetItem) =>
+  own.private ? 'Private' : counted(own.uniqueUsers, 'listener', 'listeners');
+
+const DeadlineMeta = ({ expires }: { expires?: string | null }) => {
+  const deadline = deadlineOf(expires);
+  if (!deadline) return null;
+  return (
+    <Deadline className={deadlineClass(deadline)}>
+      {deadline.kept ? 'kept: it has listeners' : `deleted in ${daysLabel(deadline.days)}`}
+    </Deadline>
+  );
+};
+
+// a key of a row a press of which is its own (its Play, who sees it): no long press of the row
+const NO_LONG_PRESS = 'data-no-long-press';
+const onKey = (e: React.SyntheticEvent) =>
+  e.target instanceof Element && e.target.closest(`[${NO_LONG_PRESS}]`) !== null;
+
+// a long press of a row (a finger held still, not on a key of its own): `onLongPress`, the click after it none
+// (`tookClick`); `handlers` of the row
+const useRowPress = (onLongPress: (() => void) | undefined) => {
+  const timer = React.useRef<number | undefined>(undefined);
+  const start = React.useRef<{ x: number; y: number } | null>(null);
+  const pressed = React.useRef(false);
+  const stop = () => {
+    window.clearTimeout(timer.current);
+    start.current = null;
+  };
+  React.useEffect(() => stop, []);
+  // the click a long press ended with: none
+  const tookClick = () => {
+    const taken = pressed.current;
+    pressed.current = false;
+    return taken;
+  };
+  if (!onLongPress) return { handlers: {}, tookClick };
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      pressed.current = false;
+      if (onKey(e)) {
+        stop();
+        return;
+      }
+      start.current = { x: e.clientX, y: e.clientY };
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        pressed.current = true;
+        start.current = null;
+        onLongPress();
+      }, LONG_PRESS);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const at = start.current;
+      if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 8) stop();
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    // (the menu of a long press on Android, a right click)
+    onContextMenu: (e: React.MouseEvent) => {
+      if (onKey(e)) return;
+      e.preventDefault();
+      stop();
+      pressed.current = true;
+      onLongPress();
+    },
+  };
+  return { handlers, tookClick };
+};
+
 // the categories of the list in a row (All first), the subcategories of the one chosen under it (All of it first)
 const Categories = ({ browser }: { browser: PresetBrowserState }) => {
   const { filter, changeFilter } = browser;
@@ -251,15 +364,53 @@ const ActiveFilters = ({ browser }: { browser: PresetBrowserState }) => {
   );
 };
 
+interface PhoneRowProps extends RowProps {
+  // of Mine of an account: the preset as the account has it, its box while choosing (`picking`), a long press chooses
+  // it
+  own?: OwnPresetItem;
+  picking?: boolean;
+  checked?: boolean;
+  onCheck?: (id: string) => void;
+  onPick?: (id: string) => void;
+  onVisibility?: (items: OwnPresetItem[], isPrivate: boolean) => void;
+  // of Mine of a guest: when it is deleted in its line
+  deadline?: boolean;
+}
+
 // a row of the list
-const PhoneRow = React.memo((props: RowProps) => {
-  const { item, selected, actions } = props;
-  const about = [typeOf(item), tagsOf(item)].filter(Boolean).join(' · ');
+const PhoneRow = React.memo((props: PhoneRowProps) => {
+  const { item, selected, actions, own, picking, checked, onCheck, onPick, onVisibility, deadline } = props;
+  const about = own
+    ? [typeOf(item), ownMeta(own)].filter(Boolean).join(' · ')
+    : deadline
+      ? typeOf(item)
+      : [typeOf(item), tagsOf(item)].filter(Boolean).join(' · ');
+  const press = useRowPress(own && onPick ? () => onPick(item.id) : undefined);
   return (
-    <Row data-preset={item.id} aria-current={selected || undefined} onClick={() => actions.select(item)}>
-      <PlayCell>
-        <ClipKey {...props} />
-      </PlayCell>
+    <Row
+      data-preset={item.id}
+      aria-current={selected || undefined}
+      onClick={() => {
+        if (press.tookClick()) return;
+        if (picking && onCheck) onCheck(item.id);
+        else actions.select(item);
+      }}
+      {...press.handlers}
+    >
+      {picking ? (
+        <PickCell onClick={(e) => e.stopPropagation()}>
+          <Checkbox
+            checked={checked ?? false}
+            onChange={() => onCheck?.(item.id)}
+            aria-label={`Select “${item.name}”`}
+            size={18}
+          />
+        </PickCell>
+      ) : (
+        <PlayCell {...{ [NO_LONG_PRESS]: true }}>
+          <ClipKey {...props} />
+        </PlayCell>
+      )}
       <Text>
         <Line>
           <Name>{item.name}</Name>
@@ -269,23 +420,136 @@ const PhoneRow = React.memo((props: RowProps) => {
           {MARKED.filter((feature) => item.features.includes(feature)).map((feature) => (
             <FeatureMark key={feature} feature={feature} />
           ))}
-          {about && <Meta>{about}</Meta>}
+          {(about || deadline) && (
+            <Meta>
+              {about}
+              {deadline && item.expires !== undefined && (
+                <>
+                  {about && ' · '}
+                  <DeadlineMeta expires={item.expires} />
+                </>
+              )}
+            </Meta>
+          )}
         </Line>
       </Text>
-      <Star {...props} />
+      {own && onVisibility ? (
+        <VisibilityKey
+          {...{ [NO_LONG_PRESS]: true }}
+          className={cls({ private: own.private })}
+          aria-label={visibilityKeyLabel(own.private)}
+          onClick={only(() => onVisibility([own], !own.private))}
+        >
+          {own.private ? <AiOutlineLock /> : <AiOutlineGlobal />}
+        </VisibilityKey>
+      ) : (
+        <Star {...props} />
+      )}
     </Row>
   );
 });
 
-const PhoneList = ({ browser }: { browser: PresetBrowserState }) => {
+const PhoneList = ({ browser, picking }: { browser: PresetBrowserState; picking: boolean }) => {
   const { root, sentinel } = useListScroll(browser);
+  const { ownMine, checked, toggleChecked, pick, own } = browser;
   return (
     <List ref={root} data-testid='preset-list'>
-      {browser.items.map((item, index) => (
-        <PhoneRow key={item.id} {...rowProps(browser, item, index)} />
-      ))}
+      {browser.items.map((item, index) => {
+        const owned = ownMine ? browser.ownOf(item.id) : undefined;
+        return (
+          <PhoneRow
+            key={item.id}
+            {...rowProps(browser, item, index)}
+            {...(owned && {
+              own: owned,
+              picking,
+              checked: checked.has(item.id),
+              onCheck: toggleChecked,
+              onPick: pick,
+              onVisibility: own.setVisibility,
+            })}
+            deadline={browser.guestMine}
+          />
+        );
+      })}
       <ListEnd browser={browser} sentinel={sentinel} />
     </List>
+  );
+};
+
+const PickBar = styled.div`
+  ${textBold12};
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 6px;
+  border-bottom: 1px solid ${hexToRgba(colors.white, 0.08)};
+  color: ${colors.white};
+
+  & > span {
+    flex: 1;
+  }
+`;
+
+// choosing presets of Mine: ×, how many, ALL
+const PickHead = ({ browser, onEnd }: { browser: PresetBrowserState; onEnd: () => void }) => {
+  const n = browser.checkedItems.length;
+  const all = browser.allChecked;
+  return (
+    <PickBar role='toolbar' aria-label='Choosing presets'>
+      <ScreenKey className='square' aria-label='Stop choosing' onClick={onEnd}>
+        <AiOutlineClose />
+      </ScreenKey>
+      <span role='status'>{n === 0 ? 'None selected' : `${n} selected`}</span>
+      <Key aria-pressed={all} onClick={() => browser.checkAll(!all)}>
+        ALL
+      </Key>
+    </PickBar>
+  );
+};
+
+const PickKeys = styled.div`
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid ${hexToRgba(colors.white, 0.08)};
+
+  & > button {
+    flex: 1;
+    height: 44px;
+  }
+
+  & > button.square {
+    flex: none;
+    width: 44px;
+  }
+`;
+
+// what to do with the presets chosen, in place of the player
+const PickActions = ({ browser, onDone }: { browser: PresetBrowserState; onDone: () => void }) => {
+  const items = browser.checkedItems;
+  return (
+    <PickKeys role='group' aria-label='Selected presets'>
+      <Key disabled={!browser.canMakePrivate} onClick={() => browser.own.setVisibility(items, true)}>
+        <AiOutlineLock />
+        MAKE PRIVATE
+      </Key>
+      <Key disabled={!browser.canMakePublic} onClick={() => browser.own.setVisibility(items, false)}>
+        <AiOutlineGlobal />
+        MAKE PUBLIC
+      </Key>
+      <Key
+        className='square'
+        aria-label='Delete'
+        disabled={!browser.canDelete}
+        onClick={() => browser.own.remove(items, onDone)}
+      >
+        <AiOutlineDelete />
+      </Key>
+    </PickKeys>
   );
 };
 
@@ -306,6 +570,12 @@ export const PhoneBrowser = ({ browser, portrait, onOpenClip }: Props) => {
   const [cardOpen, setCardOpen] = React.useState(false);
   // (no preset, Init: the card closed, not back over the list with the next one selected)
   if (cardOpen && browser.selected === null) setCardOpen(false);
+  // choosing presets of Mine of an account: from a long press of a row until ×
+  const picking = browser.ownMine && (browser.checked.size > 0 || browser.picking);
+  const endPicking = () => {
+    browser.checkAll(false);
+    browser.setPicking(false);
+  };
   const card = portrait && cardOpen;
   const onPacks = packs.screen === 'packs';
   return (
@@ -337,17 +607,32 @@ export const PhoneBrowser = ({ browser, portrait, onOpenClip }: Props) => {
             <PresetCard browser={browser} phone onBack={() => setCardOpen(false)} onOpenClip={onOpenClip} />
           ) : (
             <Column>
-              <SearchBar
-                $search={browser.$search}
-                placeholder={searchHint(browser.tab)}
-                choices={browser.choices}
-                sheetOpen={sheetOpen}
-                onFilters={() => setSheetOpen(true)}
-              />
+              {picking ? (
+                <PickHead browser={browser} onEnd={endPicking} />
+              ) : (
+                <SearchBar
+                  $search={browser.$search}
+                  placeholder={searchHint(browser.tab)}
+                  choices={browser.choices}
+                  sheetOpen={sheetOpen}
+                  onFilters={() => setSheetOpen(true)}
+                />
+              )}
+              {browser.ownMine && (
+                <ChipLine role='group' aria-label='Who sees it'>
+                  <VisibilityToggleChips browser={browser} />
+                </ChipLine>
+              )}
               <Categories browser={browser} />
+              {browser.guestMine && <MineInvite compact />}
+              {browser.guestMine && <ListHeading>{GUEST_MINE_HEADING}</ListHeading>}
               <ActiveFilters browser={browser} />
-              <PhoneList key={browser.tab} browser={browser} />
-              {portrait && <MiniPlayer browser={browser} onOpen={() => setCardOpen(true)} />}
+              <PhoneList key={browser.tab} browser={browser} picking={picking} />
+              {picking ? (
+                <PickActions browser={browser} onDone={endPicking} />
+              ) : (
+                portrait && <MiniPlayer browser={browser} onOpen={() => setCardOpen(true)} />
+              )}
             </Column>
           )}
           {/* (a phone's: no keys, its keys for a finger) */}

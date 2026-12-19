@@ -17,6 +17,7 @@ import { laneY } from '../roll-view';
 import { writeMidiFile } from '../midi-file';
 import { saveClip, updateClip } from '../services/clips-api';
 import { setClipEditToken } from '../services/clip-edit-tokens';
+import { PRIVATE_CLIP_SHARED } from '../../../presets/services/url';
 import { ClipPreview } from './clip-preview';
 import { KEYS } from './roll-shortcuts';
 import { RollWindow } from './roll-window';
@@ -79,6 +80,14 @@ const overviewWindowOf = () => {
 let restoreSize: () => unknown = () => undefined;
 
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve)));
+
+// Save of the Save clip window (a new link)
+const confirmSaveClip = async () => {
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Save clip' })).getByRole('button', { name: 'Save' })
+  );
+  await flush();
+};
 
 // the roll opens in draw mode: the specs of selecting and dragging switch to select mode by its key first
 const setup = async (
@@ -1397,10 +1406,18 @@ describe('the toolbar of the roll', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Save$/ }));
     await flush();
+    // a new link: its window first (its name, public for a guest, deleted after 180 days)
+    const saveWindow = screen.getByRole('dialog', { name: 'Save clip' });
+    expect(within(saveWindow).getByText('Public link, deleted after 180 days')).toBeTruthy();
+    expect(within(saveWindow).getByText('4 bars · 1 note')).toBeTruthy();
+    fireEvent.change(within(saveWindow).getByLabelText('Clip name'), { target: { value: 'Bass line' } });
+    expect(screen.queryByRole('button', { name: 'Pass captcha' })).toBeNull();
+    await confirmSaveClip();
     expect(saveClip).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Pass captcha' }));
     await flush();
-    expect(saveClip).toHaveBeenCalledWith(model.$clip.value, 'captcha-token');
+    expect(model.$clip.value.name).toBe('Bass line');
+    expect(saveClip).toHaveBeenCalledWith(model.$clip.value, 'captcha-token', false);
     expect(model.$id.value).toBe('c1');
     expect(window.location.search).toBe('?clip=c1');
 
@@ -1409,8 +1426,22 @@ describe('the toolbar of the roll', () => {
     fireEvent.doubleClick(screen.getByTestId('roll-grid'), { clientX: xOf(CLIP_BAR), clientY: yOf(64) });
     fireEvent.click(screen.getByRole('button', { name: /Save$/ }));
     await flush();
-    expect(updateClip).toHaveBeenCalledWith('c1', model.$clip.value, 'secret-token-of-the-clip');
+    // (an overwrite is quiet: no window)
+    expect(screen.queryByRole('dialog', { name: 'Save clip' })).toBeNull();
+    expect(updateClip).toHaveBeenCalledWith('c1', model.$clip.value, 'secret-token-of-the-clip', true);
     expect(saveClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing when its window is cancelled', async () => {
+    await setup([[0, SIXTEENTH, 60, 100]]);
+    fireEvent.click(screen.getByRole('button', { name: /Save$/ }));
+    await flush();
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Save clip' })).getByRole('button', { name: 'Cancel' })
+    );
+    await flush();
+    expect(screen.queryByRole('button', { name: 'Pass captcha' })).toBeNull();
+    expect(saveClip).not.toHaveBeenCalled();
   });
 
   it('marks saved the notes it sent: those added while the request goes stay unsaved', async () => {
@@ -1421,6 +1452,7 @@ describe('the toolbar of the roll', () => {
     (saveClip as jest.Mock).mockReturnValue(new Promise((resolve) => (saved = resolve)));
     fireEvent.click(screen.getByRole('button', { name: /Save$/ }));
     await flush();
+    await confirmSaveClip();
     fireEvent.click(screen.getByRole('button', { name: 'Pass captcha' }));
     await flush();
     const sent: Clip = (saveClip as jest.Mock).mock.calls[0][0];
@@ -1474,6 +1506,17 @@ describe('the toolbar of the roll', () => {
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/?preset=p1&clip=c2`);
     expect(updateClip).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalled();
+  });
+
+  it('shares the link of a private clip saying it opens only for its owner', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const { model, actions } = await setup([[0, SIXTEENTH, 60, 100]]);
+    actions.setSaved('c4', model.$clip.value, true);
+    fireEvent.click(screen.getByRole('button', { name: /Share$/ }));
+    await flush();
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/?clip=c4`);
+    expect(toast.success).toHaveBeenCalledWith(PRIVATE_CLIP_SHARED);
   });
 
   it('closes the roll', async () => {

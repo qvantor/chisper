@@ -1,4 +1,5 @@
 import type { Clip } from '@chisper/preset-schema';
+import { recordAnalytics } from '../../../../test-utils/analytics';
 import { ApiRequestError } from '../../../presets/services/api';
 import { fetchClip, saveClip, updateClip } from './clips-api';
 
@@ -49,6 +50,21 @@ describe('clips api', () => {
       body: JSON.stringify({ clip, editToken: 'token' }),
       headers: { 'Content-Type': 'application/json' },
     });
+  });
+
+  it('reports a PUT refused, but not a probe of whether this browser or the account still may overwrite it', async () => {
+    const { errors } = recordAnalytics();
+    fetchMock.mockResolvedValue(response(403, { error: 'Not yours' }));
+    await expect(updateClip('1', clip, undefined, true)).rejects.toMatchObject({ status: 403 });
+    fetchMock.mockResolvedValue(response(404, { error: 'Clip not found' }));
+    await expect(updateClip('1', clip, 'token', true)).rejects.toMatchObject({ status: 404 });
+    expect(errors).toHaveLength(0);
+    // (another failure of a probe, or of an overwrite, is one)
+    fetchMock.mockResolvedValue(response(500, { error: 'down' }));
+    await expect(updateClip('1', clip, 'token', true)).rejects.toMatchObject({ status: 500 });
+    fetchMock.mockResolvedValue(response(403, { error: 'Not yours' }));
+    await expect(updateClip('1', clip, 'token')).rejects.toMatchObject({ status: 403 });
+    expect(errors).toHaveLength(2);
   });
 
   it('throws ApiRequestError with the server message', async () => {

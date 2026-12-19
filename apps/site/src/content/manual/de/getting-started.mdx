@@ -94,18 +94,24 @@ sofort, und das Fenster bleibt offen: So hörst du dich eines nach dem anderen d
   **Origin**, **Any**, **Factory** oder **Community**: die Presets, die für Chisper gemacht sind, oder die, die seine
   Nutzer gespeichert haben. **Clear all** nimmt die Filter heraus; die Kategorie bleibt.
 - Die Tabs rechts in der Kopfzeile des Fensters wählen die Liste: **All**, alle Presets; **Favorites**, die Presets
-  mit deinem Stern; **Recent**, die, die du geöffnet hast; **Mine**, die, die in diesem Browser gespeichert wurden.
-  Der gewählte ist weiß, und die Suche nennt seine Liste. Die Kategorien und die Filter grenzen auch deine Listen ein;
-  die Spalte zeigt dann nur die Kategorien, die in der Liste vorkommen, mit der Zahl ihrer Presets darin. Die
-  Sortierung gilt nur für **All**: Deine Listen haben ihre eigene Reihenfolge, die letzten zuerst. Der Stern am Ende
-  einer Zeile nimmt ein Preset in **Favorites** auf oder heraus. Diese Listen bleiben in diesem Browser.
+  mit deinem Stern; **Recent**, die, die du geöffnet hast; **Mine**, die, die in diesem Browser gespeichert wurden,
+  oder, angemeldet, die deines Kontos. Der gewählte ist weiß, und die Suche nennt seine Liste. Die Kategorien und die
+  Filter grenzen auch deine Listen ein; die Spalte zeigt dann nur die Kategorien, die in der Liste vorkommen, mit der
+  Zahl ihrer Presets darin. Die Sortierung gilt nur für **All**: Deine Listen haben ihre eigene Reihenfolge, die
+  letzten zuerst. Der Stern am Ende einer Zeile nimmt ein Preset in **Favorites** auf oder heraus. **Recent** bleibt
+  in diesem Browser; **Favorites** und **Mine** auch, bis du dich
+  [anmeldest](#wie-melde-ich-mich-an-und-wozu-ist-das-konto-da): Dann gehören sie deinem Konto, auf jedem Gerät. Ohne
+  Konto sagt **Mine** in jeder Zeile, in wie vielen Tagen das Preset gelöscht wird, oder dass es bleibt, weil es
+  Zuhörer hat.
 - Ein **FACTORY** hinter einem Namen kennzeichnet ein Preset, das für Chisper gemacht ist.
 - Die Karte rechts zeigt das ausgewählte Preset, das du geöffnet hast: seinen Clip (seine Noten über seinen Takten,
   seine Länge und sein Tempo und **PLAY CLIP**; **NO CLIP**, wenn es keinen hat), seine Makros, seine Nummer in der
-  Liste, **Factory** oder **Community**, seine Zuhörer, seinen Namen und Typ, seine Tags, die Beschreibung, die sein
-  Autor geschrieben hat, und was es tut, das meiste mit einer Zeile dazu, was das bedeutet. Darunter stehen
-  **FAVORITE**, **COPY LINK**, **EDIT INFO** (funktioniert nur bei einem Preset, das in diesem Browser gespeichert
-  wurde) und die Fahne, mit der du das Preset meldest.
+  Liste, **Factory** oder **Community** (bei einem Preset deines Kontos **PUBLIC** oder **PRIVATE**), seine Zuhörer,
+  seinen Namen und Typ, seine Tags, die Beschreibung, die sein Autor geschrieben hat, und was es tut, das meiste mit
+  einer Zeile dazu, was das bedeutet. Darunter stehen **FAVORITE**, **COPY LINK**, **EDIT INFO** (funktioniert nur bei
+  einem Preset, das in diesem Browser gespeichert wurde oder zu deinem Konto gehört) und die Fahne, mit der du das
+  Preset meldest; in **Mine** der Stern ohne seinen Text und **LINK** statt **COPY LINK**. Bei einem Preset deines
+  Kontos hat die Karte seinen Link mit **COPY**, und ihre Tasten sind der Stern, **EDIT INFO** und **DELETE**.
 - Am Computer laden **.mid** und **.wav** neben **PLAY CLIP** den Clip des Presets herunter: **.mid** seine Noten als
   MIDI-Datei, **.wav** seinen Sound als Audiodatei, mit demselben Dialog wie in der Piano Roll. Die Audiodatei ist der
   Clip, gespielt vom Preset, wie es gespeichert wurde, im Tempo des Clips, auch wenn du seither an seinen Reglern
@@ -381,6 +387,9 @@ auf einer Sägezahn-Tabelle, eine Hüllkurve öffnet das Filter bei jeder Note.
    anderen, es in der Liste zu finden; nötig ist nur der Name.
 4. Drück **Save**. Der Dialog zeigt den Link zu deinem Preset und **Copy link**.
 
+Ohne Konto sagt der Dialog, dass das Preset öffentlich ist und nach 90 Tagen gelöscht wird, mit **Sign in** daneben;
+angemeldet fragt er, [wer es sieht](#wer-sieht-ein-preset-public-oder-private).
+
 Wer den Link öffnet, hört deinen Sound: jeden Regler, jede Modulation und jeden Effekt. **Share** in der Kopfzeile
 kopiert den Link des Presets später noch einmal. Er spielt den Sound so, wie er gespeichert wurde: Speichere also
 erneut, bevor du eine Änderung teilst.
@@ -393,10 +402,17 @@ ohne den Sound neu zu speichern. Speicherst du [angemeldet](#wie-melde-ich-mich-
 gehört das Preset auch zu deinem Konto: Löschst du das Konto, wird es mitgelöscht.
 
 Ist derselbe Sound schon gespeichert, sagt der Dialog das und gibt seinen Link: Dieses Preset behält seinen Namen,
-seinen Clip, seine Kategorie und seine Tags.
+seinen Clip, seine Kategorie und seine Tags. Angemeldet behält ein Sound deines Kontos auch, wer ihn sieht: Hast du
+anders gewählt, sagt der Dialog das, und **Mine** ändert es; privat gespeichert, wird ein Sound, den jemand anderes
+öffentlich hat, zu einem eigenen Preset.
 
 Hat die Piano Roll Noten, bietet der Dialog außerdem **Default clip** an: Das Preset öffnet sich dann mit dieser
 Melodie, und sein Link spielt sie auch.
+
+**Save** in der Kopfzeile der Piano Roll speichert den Clip allein, mit einem eigenen Link. Beim ersten Mal fragt der
+Dialog **Save clip** nach seinem Namen (und, angemeldet, wer ihn sieht; ohne Konto sagt er, dass der Link öffentlich
+ist und nach 180 Tagen gelöscht wird); danach überschreibt **Save** den Clip und sagt es. **Share** dort kopiert den
+Link des Clips.
 
 <Note>
 
@@ -425,6 +441,47 @@ angemeldet hast, deine E-Mail-Adresse, **Sign out**, die **Privacy Policy** und 
 angemeldet gespeichert hast: Ihre Links funktionieren für niemanden mehr. Dafür braucht es eine Anmeldung der letzten
 24 Stunden: Ist sie älter, zuerst **Sign in again**. Was Chisper speichert und wozu, steht in der
 [Datenschutzerklärung](/de/datenschutz/).
+
+## Wer sieht ein Preset: Public oder Private?
+
+Angemeldet fragt **Save** nach **Who sees it**: **Public** (die Voreinstellung), jeder mit seinem Link kann es öffnen,
+und es erscheint in der Liste der Presets; **Private**, es öffnet sich nur für dich. Ein Clip, der mit dem Preset
+gespeichert wird (**Default clip**), ist wie das Preset; der Dialog **Save clip** der Piano Roll fragt das bei einem
+Clip, der allein gespeichert wird. Danach ändert sich ein Clip mit den Presets deines Kontos, die sich mit ihm öffnen,
+und bleibt öffentlich, solange sich ein öffentliches Preset oder ein Pack mit ihm öffnet.
+
+Für alle anderen ist ein privates Preset wie ein gelöschtes: Es steht nicht in der Liste, in keiner Suche und keinem
+Pack, auch nicht in ihren **Favorites** oder **Recent**, und sein Link öffnet ihnen stattdessen ein beliebtes Preset.
+Solange es privat ist, hat es keine Zuhörer. **COPY** seiner Karte und **Share** kopieren seinen Link trotzdem, der sich
+nur für dich öffnet. Der Name eines privaten Presets muss sich nur von den anderen Presets deines Kontos unterscheiden;
+ein öffentlicher Name von allen öffentlichen Presets.
+
+Die Presets und Clips deines Kontos werden nie mangels Zuhörer gelöscht: Sie bleiben, bis du sie löschst.
+
+**Mine** eines Kontos zeigt sie alle:
+
+- **Who sees it** in der Spalte der Kategorien zeigt **All**, die **Private** oder die **Public**, jeweils mit ihrer
+  Zahl, und die Sortierung gilt auch für **Mine**: **New**, **Name** oder **Listeners**.
+- **PRIVATE** oder **PUBLIC** in einer Zeile macht das Preset öffentlich oder privat. Die Kästchen am Anfang der
+  Zeilen wählen mehrere; die Leiste über der Liste sagt dann, wie viele, und hat **Make private**, **Make public**,
+  **Delete** und das ×, das die Auswahl aufhebt.
+- Ein Preset privat zu machen, das Zuhörer hat oder in einem Pack ist, fragt erst nach: Es verlässt die Liste, das
+  Pack und die **Favorites** anderer; wieder öffentlich, kommt es zurück, wie es war, auch seine Zuhörer. Ein Preset
+  öffentlich zu machen, dessen Namen ein anderes öffentliches Preset hat, fragt nach einem neuen Namen; eines, dessen
+  Sound ein anderes öffentliches Preset hat, bleibt privat, und eine Meldung sagt es.
+- Die Karte eines deiner Presets zeigt, wer es sieht, und lässt dich das ändern, dazu seinen Link mit **COPY**. Sein
+  **EDIT INFO** ändert seinen Namen, wer es sieht, seine Kategorie, seine Tags und seine Beschreibung und hat auch
+  **Delete**. Ein Preset des Synths oder eines Packs lässt sich nicht löschen.
+
+Wenn du dich zum ersten Mal in einem Browser anmeldest, gehen die Presets und Clips, die von ihm aus gespeichert wurden,
+und seine **Favorites** in dein Konto über, und der Browser vergisst sie; eine Meldung sagt, wie viele, und
+**Open Mine** zeigt sie. **Mine** sagt es auch, über der Liste, bis du es mit seinem × schließt. Ein Preset, dessen
+Sound dein Konto schon hat, oder ein Clip, dessen Noten es schon hat, bleibt im Browser. **Recent** bleibt im Browser.
+Abmelden lässt alles im Konto.
+
+Ein Link zu einem privaten oder gelöschten Preset sagt *The preset from the link isn’t here: it was deleted, or its
+author made it private.*, und ein beliebtes Preset spielt. Ohne Konto fragt er außerdem *Is it yours? Sign in to open
+it.* mit **Sign in**: Angemeldet öffnet sich der Link. Ein Link zu einem Clip macht es genauso.
 
 ## Wie exportiere ich einen Clip als WAV?
 
@@ -484,6 +541,13 @@ und **CLIP** und zwei Modi:
   Hochformat und zwei im Querformat. Jede Reihe hat ihre eigenen Oktavtasten; das Pitch-Rad sitzt an der Seite.
 - **Synth**: die Bereiche des Synths untereinander (Sub, Osc 1, Osc 2, Noise, Filter, Macros, ENV, LFO, VELO, Voicing)
   zum Durchscrollen; **CLIP** öffnet die Piano Roll im Vollbild.
+
+Auf dem Smartphone hat **Mine** eines Kontos die Chips **Public** und **Private** über der Liste (noch einmal gedrückt,
+zeigt ein Chip wieder alle) und statt des Sterns einer Zeile das Schloss (privat) oder den Globus (öffentlich), der es
+öffentlich oder privat macht. Langes Drücken auf eine Zeile beginnt die Auswahl: Kästchen statt Play, oben wie viele
+gewählt sind und **ALL**, und **MAKE PRIVATE**, **MAKE PUBLIC** und der Papierkorb statt des Players; × beendet sie.
+Ohne Konto sagt jede Zeile von **Mine**, in wie vielen Tagen das Preset gelöscht wird (orange, wenn es bald ist), oder
+dass es bleibt, weil es Zuhörer hat.
 
 Die Piano Roll des Smartphones spielt die
 [Linien der Makros](/de/anleitung/modulation-huellkurven-lfo/#linien-der-makros-im-clip) und **REC** nimmt die Makros

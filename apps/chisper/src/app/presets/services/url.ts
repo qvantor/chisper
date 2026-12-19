@@ -69,12 +69,18 @@ export const setUrlClipId = (id: string | null) =>
 export const setUrlPackSlug = (slug: string | null) =>
   window.history.replaceState(null, '', thisPage({ pack: slug }));
 
-const copyLink = (url: string) =>
+const copyLink = (url: string, copied = 'Link copied to the clipboard') =>
   navigator.clipboard
     .writeText(url)
-    .then(() => toast.success('Link copied to the clipboard'))
+    .then(() => toast.success(copied))
     .catch(() => toast.error('Could not copy the link'));
 
-export const sharePreset = (id: string) => copyLink(presetUrl(id));
+// the toasts of a link copied of a private preset, of a private clip
+export const PRIVATE_PRESET_SHARED = 'Link copied. It opens only for you while the preset is private';
+export const PRIVATE_CLIP_SHARED = 'Link copied. It opens only for you while the clip is private';
 
-export const shareClip = (id: string, preset: string | null) => copyLink(clipUrl(id, preset));
+// (`copied`: what the toast tells of the link, a private one opens for its owner alone)
+export const sharePreset = (id: string, copied?: string) => copyLink(presetUrl(id), copied);
+
+export const shareClip = (id: string, preset: string | null, copied?: string) =>
+  copyLink(clipUrl(id, preset), copied);

@@ -567,7 +567,7 @@ describe('the card of the selected preset', () => {
     it('COPY LINK copies the link of the preset', async () => {
       const { user } = await ready('t2');
       await user.click(card().getByRole('button', { name: 'Copy link' }));
-      expect(sharePreset).toHaveBeenCalledWith('t2');
+      expect(sharePreset).toHaveBeenCalledWith('t2', undefined);
     });
 
     it('EDIT INFO is off for a preset of another browser, saying why', async () => {

@@ -5,6 +5,7 @@ import { InfiniteData } from '@tanstack/react-query';
 import {
   Clip,
   CLIP_BAR,
+  OwnPresetItem,
   CLIP_NOT_FOUND,
   clipHash,
   EMPTY_PRESET_INFO,
@@ -15,7 +16,8 @@ import {
 } from '@chisper/preset-schema';
 import { theme } from '@chisper/ui-kit';
 import { cssColor } from '@chisper/ui-kit/test-utils';
-import { fakeTrack } from '../../../test-utils/models';
+import { recordAnalytics } from '../../../test-utils/analytics';
+import { fakeAccount, fakeTrack } from '../../../test-utils/models';
 import { fakePreset, listItem } from '../../../test-utils/presets-fixtures';
 import { renderWithPresets } from '../../../test-utils/presets-wrapper';
 import { $clipsGone, getClipEditToken, setClipEditToken } from '../../synth/track/services/clip-edit-tokens';
@@ -24,7 +26,9 @@ import type { CurrentPreset } from '../modules/presets';
 import {
   ApiRequestError,
   getEditToken,
+  getMine,
   isNameAvailable,
+  PRIVATE_PRESET_SHARED,
   savePreset,
   setEditToken,
   sharePreset,
@@ -34,6 +38,8 @@ import { SaveDialog } from './save-dialog';
 
 jest.mock('../services', () => ({
   ...jest.requireActual('../services'),
+  getMine: jest.fn(),
+  claimBrowser: jest.fn(),
   getPreset: jest.fn(),
   isNameAvailable: jest.fn(),
   savePreset: jest.fn(),
@@ -106,7 +112,7 @@ describe('SaveDialog', () => {
     );
     // checked once, with the normalized name, not on every keystroke
     expect(isNameAvailableMock).toHaveBeenCalledTimes(1);
-    expect(isNameAvailableMock).toHaveBeenCalledWith('taken name');
+    expect(isNameAvailableMock).toHaveBeenCalledWith('taken name', false, undefined);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
@@ -143,7 +149,7 @@ describe('SaveDialog', () => {
     await submit(user);
 
     await user.click(await screen.findByRole('button', { name: 'Copy link' }));
-    expect(sharePreset).toHaveBeenCalledWith('p1');
+    expect(sharePreset).toHaveBeenCalledWith('p1', undefined);
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -603,16 +609,20 @@ describe('SaveDialog', () => {
       const { user, track } = renderWith(trackWith(unnamed));
       expect(screen.getByText('Default clip: the clip of the track')).toBeInTheDocument();
       await user.click(clipBox() as HTMLElement);
-      expect(screen.getByText('The clip is saved too, the preset opens with it.')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'The clip is saved too, the preset opens with it. It is public and kept as long as the preset.'
+        )
+      ).toBeInTheDocument();
 
       await submit(user);
       expect(savePresetMock).not.toHaveBeenCalled();
       await passClipCaptcha(user);
 
       expect(await screen.findByText('“Bright pad” has been saved.')).toBeInTheDocument();
-      expect(saveClipMock).toHaveBeenCalledWith(unnamed, 'captcha-token');
+      expect(saveClipMock).toHaveBeenCalledWith(unnamed, 'captcha-token', false);
       expect(getClipEditToken('c2')).toBe('clip-secret');
-      expect(track[1].setSaved).toHaveBeenCalledWith('c2', unnamed);
+      expect(track[1].setSaved).toHaveBeenCalledWith('c2', unnamed, false);
       expect(savePresetMock).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Bright pad', turnstileToken: 'captcha-token', clipId: 'c2' })
       );
@@ -632,13 +642,17 @@ describe('SaveDialog', () => {
       });
       const { user } = renderWith(trackWith(riff, 'c1', false));
       await user.click(clipBox() as HTMLElement);
-      expect(screen.getByText('The clip is saved too, the preset opens with it.')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'The clip is saved too, the preset opens with it. It is public and kept as long as the preset.'
+        )
+      ).toBeInTheDocument();
       await submit(user);
 
       await waitFor(() =>
         expect(savePresetMock).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'c1' }))
       );
-      expect(updateClipMock).toHaveBeenCalledWith('c1', riff, 'clip-secret');
+      expect(updateClipMock).toHaveBeenCalledWith('c1', riff, 'clip-secret', true);
       expect(saveClipMock).not.toHaveBeenCalled();
     });
 
@@ -661,10 +675,10 @@ describe('SaveDialog', () => {
       await passClipCaptcha(user);
 
       expect(await screen.findByText('“Bright pad” has been saved.')).toBeInTheDocument();
-      expect(updateClipMock).toHaveBeenCalledWith('c1', riff, 'clip-secret');
+      expect(updateClipMock).toHaveBeenCalledWith('c1', riff, 'clip-secret', true);
       expect(getClipEditToken('c1')).toBeUndefined();
-      expect(saveClipMock).toHaveBeenCalledWith(riff, 'captcha-token');
-      expect(track[1].setSaved).toHaveBeenCalledWith('c2', riff);
+      expect(saveClipMock).toHaveBeenCalledWith(riff, 'captcha-token', false);
+      expect(track[1].setSaved).toHaveBeenCalledWith('c2', riff, false);
       expect(savePresetMock).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'c2' }));
     });
 
@@ -789,5 +803,255 @@ describe('SaveDialog', () => {
         expect(screen.getByText('Save leaves the preset without a clip.')).toBeInTheDocument();
       });
     });
+  });
+
+  describe('of an account', () => {
+    const user = { email: 'a@b.c', name: null, method: 'email' as const };
+    const clip: Clip = { bpm: 120, length: CLIP_BAR, notes: [[0, 480, 60, 100]], name: 'Riff' };
+
+    beforeEach(() => jest.mocked(getMine).mockResolvedValue({ presets: [], favorites: [] }));
+
+    // the dialog of a guest (accounts here) or of an account signed in, over a track with a clip
+    const renderOf = async (signedIn: boolean) => {
+      const events = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      const account = fakeAccount(signedIn ? user : null);
+      const track = fakeTrack();
+      track[0].$clip.next(clip);
+      const result = renderWithPresets(<SaveDialog open={false} onClose={jest.fn()} />, { track, account });
+      await act(async () => undefined);
+      result.rerender(<SaveDialog open onClose={jest.fn()} />);
+      // (the presets of the account loaded: which of them it may overwrite)
+      await act(async () => undefined);
+      return { ...result, user: events, account, track };
+    };
+
+    it('tells a guest a new preset is public and deleted after 90 days, a sign-in keeps it', async () => {
+      const { user: events, account } = await renderOf(false);
+      const block = screen.getByTestId('guest-block');
+      expect(within(block).getByText('Public, deleted after 90 days')).toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup', { name: 'Who sees it' })).not.toBeInTheDocument();
+      await events.click(within(block).getByRole('button', { name: 'Sign in' }));
+      expect(account[1].openSignIn).toHaveBeenCalled();
+    });
+
+    it('saves a preset of an account public by default, or private with its new clip private too', async () => {
+      saveClipMock.mockResolvedValue({ id: 'c9', existed: false, private: true });
+      savePresetMock.mockResolvedValue({
+        id: 'p9',
+        name: 'Bright pad',
+        existed: false,
+        clipId: 'c9',
+        info: EMPTY_PRESET_INFO,
+        private: true,
+      });
+      const { user: events, track } = await renderOf(true);
+      expect(
+        screen.getByText(
+          'A new preset will be saved to your profile and kept for good. You can change who sees it later in Mine.'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('guest-block')).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Public' })).toHaveAttribute('aria-checked', 'true');
+      await events.click(screen.getByRole('radio', { name: 'Private' }));
+      expect(screen.getByText(/Its name only has to differ from your other presets\./)).toBeInTheDocument();
+      await events.click(screen.getByRole('checkbox', { name: /Default clip/ }));
+      expect(
+        screen.getByText('The clip is saved too, the preset opens with it. Private as the preset is.')
+      ).toBeInTheDocument();
+
+      await events.type(nameInput(), 'Bright pad');
+      await waitFor(() => expect(isNameAvailableMock).toHaveBeenCalledWith('bright pad', true, undefined));
+      await events.click(screen.getByRole('button', { name: 'Pass captcha' }));
+      await events.click(screen.getByRole('button', { name: 'Save private' }));
+      await events.click((await screen.findAllByRole('button', { name: 'Pass captcha' }))[0]);
+
+      expect(await screen.findByText('“Bright pad” has been saved.')).toBeInTheDocument();
+      expect(saveClipMock).toHaveBeenCalledWith(clip, 'captcha-token', true);
+      expect(track[1].setSaved).toHaveBeenCalledWith('c9', clip, true);
+      expect(savePresetMock).toHaveBeenCalledWith(expect.objectContaining({ private: true, clipId: 'c9' }));
+    });
+
+    it('tells the track its clip saved before became private with a private preset (its Share says so)', async () => {
+      savePresetMock.mockResolvedValue({
+        id: 'p9',
+        name: 'Bright pad',
+        existed: false,
+        clipId: 'c1',
+        info: EMPTY_PRESET_INFO,
+        private: true,
+        own: true,
+        clips: [{ id: 'c1', private: true }],
+      });
+      const { user: events, track, presets } = await renderOf(true);
+      // (saved public, unchanged since: sent as it is)
+      track[0].$id.next('c1');
+      track[0].$savedHash.next(clipHash(clip));
+      await events.click(screen.getByRole('radio', { name: 'Private' }));
+      await events.click(screen.getByRole('checkbox', { name: /Default clip/ }));
+      await events.type(nameInput(), 'Bright pad');
+      await waitFor(() => expect(isNameAvailableMock).toHaveBeenCalledWith('bright pad', true, undefined));
+      await events.click(screen.getByRole('button', { name: 'Pass captcha' }));
+      await events.click(screen.getByRole('button', { name: 'Save private' }));
+
+      expect(await screen.findByText('“Bright pad” has been saved.')).toBeInTheDocument();
+      expect(saveClipMock).not.toHaveBeenCalled();
+      expect(track[1].clipsFollowed).toHaveBeenCalledWith([{ id: 'c1', private: true }]);
+      expect(track[0].$clipPrivate.value).toBe(true);
+      expect(presets[0].$opened.value?.clip).toEqual({ id: 'c1', clip, private: true });
+    });
+
+    it('overwrites an own preset of the account by its session, without an edit token', async () => {
+      jest.mocked(getMine).mockResolvedValue({
+        presets: [{ ...listItem('p5', 'Own pad'), private: true, savedAt: '2026-12-01T00:00:00.000Z' }],
+        favorites: [],
+      });
+      updatePresetMock.mockResolvedValue({
+        id: 'p5',
+        name: 'Own pad',
+        clipId: null,
+        info: EMPTY_PRESET_INFO,
+      });
+      const { user: events, presets, rerender } = await renderOf(true);
+      rerender(<SaveDialog open={false} onClose={jest.fn()} />);
+      act(() => presets[1].setSaved({ id: 'p5', name: 'Own pad' }));
+      await act(async () => undefined);
+      rerender(<SaveDialog open onClose={jest.fn()} />);
+      expect(screen.getByText(/Save overwrites “Own pad”/)).toBeInTheDocument();
+      const { features } = recordAnalytics();
+      await events.click(screen.getByRole('button', { name: /^Save$/ }));
+      await waitFor(() => expect(updatePresetMock).toHaveBeenCalled());
+      expect(updatePresetMock.mock.calls[0][1]).not.toHaveProperty('editToken');
+      // (private as it was: a private preset written)
+      await screen.findByText('“Own pad” has been updated.');
+      expect(features()).toEqual(['preset:save_private']);
+      expect(presets[0].$opened.value?.private).toBe(true);
+    });
+
+    it('asks for the presets of the account again at its next opening where their load failed', async () => {
+      jest
+        .mocked(getMine)
+        .mockRejectedValueOnce(new Error('Network down'))
+        .mockResolvedValue({
+          presets: [{ ...listItem('p5', 'Own pad'), private: true, savedAt: '2026-12-01T00:00:00.000Z' }],
+          favorites: [],
+        });
+      const account = fakeAccount(user);
+      const { presets, rerender } = renderWithPresets(<SaveDialog open={false} onClose={jest.fn()} />, {
+        account,
+      });
+      await act(async () => undefined);
+      act(() => presets[1].setSaved({ id: 'p5', name: 'Own pad' }));
+      rerender(<SaveDialog open onClose={jest.fn()} />);
+      await act(async () => undefined);
+      // (none to overwrite; not asked again while it is open)
+      expect(toast.error).toHaveBeenCalledWith('Network down');
+      expect(screen.queryByText(/Save overwrites/)).not.toBeInTheDocument();
+      expect(getMine).toHaveBeenCalledTimes(1);
+      rerender(<SaveDialog open={false} onClose={jest.fn()} />);
+      rerender(<SaveDialog open onClose={jest.fn()} />);
+      await act(async () => undefined);
+      expect(getMine).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/Save overwrites “Own pad”/)).toBeInTheDocument();
+    });
+
+    it('checks the new name of an own private preset overwritten among the presets of the account alone', async () => {
+      jest.mocked(getMine).mockResolvedValue({
+        presets: [{ ...listItem('p5', 'Own pad'), private: true, savedAt: '2026-12-01T00:00:00.000Z' }],
+        favorites: [],
+      });
+      // a public preset of another has the name: a new public one can't take it, the private one overwritten can
+      isNameAvailableMock.mockImplementation(async (_name, isPrivate) => ({ available: isPrivate === true }));
+      const { user: events, presets, rerender } = await renderOf(true);
+      rerender(<SaveDialog open={false} onClose={jest.fn()} />);
+      act(() => presets[1].setSaved({ id: 'p5', name: 'Own pad' }));
+      await act(async () => undefined);
+      rerender(<SaveDialog open onClose={jest.fn()} />);
+      await events.clear(nameInput());
+      await events.type(nameInput(), 'Taken pad');
+      await waitFor(() => expect(isNameAvailableMock).toHaveBeenCalledWith('taken pad', true, undefined));
+      expect(isNameAvailableMock).toHaveBeenCalledWith('taken pad', false, undefined);
+      expect(await screen.findByText('Name is already taken')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Save$/ })).toBeEnabled();
+    });
+
+    it('waits for the presets of the account before it sets up, then loads them no more', async () => {
+      let loaded: (mine: { presets: OwnPresetItem[]; favorites: string[] }) => void = () => undefined;
+      jest.mocked(getMine).mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+      const events = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      const account = fakeAccount(user);
+      const { presets, rerender } = renderWithPresets(<SaveDialog open={false} onClose={jest.fn()} />, {
+        account,
+      });
+      await act(async () => undefined);
+      // (no request before the dialog opens)
+      expect(getMine).not.toHaveBeenCalled();
+      act(() => presets[1].setSaved({ id: 'p5', name: 'Own pad' }));
+      rerender(<SaveDialog open onClose={jest.fn()} />);
+      expect(screen.getByText('Loading your presets…')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Preset name')).not.toBeInTheDocument();
+      await act(async () =>
+        loaded({
+          presets: [{ ...listItem('p5', 'Own pad'), private: true, savedAt: '2026-12-01T00:00:00.000Z' }],
+          favorites: [],
+        })
+      );
+      expect(screen.getByText(/Save overwrites “Own pad”/)).toBeInTheDocument();
+      await events.click(screen.getByRole('radio', { name: 'Private' }));
+      rerender(<SaveDialog open={false} onClose={jest.fn()} />);
+      rerender(<SaveDialog open onClose={jest.fn()} />);
+      expect(getMine).toHaveBeenCalledTimes(1);
+    });
+
+    // (a save never changes who sees it: Mine does)
+    it.each([
+      [
+        'public',
+        true,
+        'This sound is already your private preset “Old pad”. Make it public in Mine to change who sees it. Its category and tags stay as they were: none.',
+      ],
+      [
+        'private',
+        false,
+        'This sound is already your public preset “Old pad”. Make it private in Mine to change who sees it. Its category and tags stay as they were: none.',
+      ],
+      [
+        'private',
+        true,
+        'This sound is already your private preset “Old pad”. Its category and tags stay as they were: none.',
+      ],
+    ])(
+      'tells a sound of the account saved before, asked %s, as it is (private: %s)',
+      async (asked, isPrivate, text) => {
+        savePresetMock.mockResolvedValue({
+          id: 'p7',
+          name: 'Old pad',
+          existed: true,
+          clipId: null,
+          info: EMPTY_PRESET_INFO,
+          ...(isPrivate && { private: true }),
+          own: true,
+        });
+        jest.mocked(getMine).mockResolvedValue({
+          presets: [
+            { ...listItem('p7', 'Old pad'), private: isPrivate, savedAt: '2026-12-01T00:00:00.000Z' },
+          ],
+          favorites: [],
+        });
+        const { user: events, presets } = await renderOf(true);
+        const { features } = recordAnalytics();
+        await events.type(nameInput(), 'Bright pad');
+        if (asked === 'private') await events.click(screen.getByRole('radio', { name: 'Private' }));
+        await events.click(screen.getByRole('button', { name: 'Pass captcha' }));
+        await events.click(screen.getByRole('button', { name: `Save ${asked}` }));
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(savePresetMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'Bright pad' }));
+        expect(presets[0].$own.value?.[0]).toMatchObject({ id: 'p7', private: isPrivate });
+        // (nothing written: a save, private or not)
+        expect(features()).toEqual(['preset:save']);
+        // its link opens for its owner alone, or for anyone
+        await events.click(screen.getByRole('button', { name: 'Copy link' }));
+        expect(sharePreset).toHaveBeenCalledWith('p7', isPrivate ? PRIVATE_PRESET_SHARED : undefined);
+      }
+    );
   });
 });

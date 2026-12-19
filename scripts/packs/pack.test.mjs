@@ -46,6 +46,7 @@ const row = (id, name, rest = {}) => ({
   id,
   name,
   hidden: false,
+  private: false,
   factory: true,
   clipId: CLIP_OF[id],
   packSlug: null,
@@ -147,6 +148,25 @@ test('stops at a clip the database has not, at a preset without a clip, at a cli
   ]);
 });
 
+test('stops at a private clip, the one the file names or the one its preset opens with', () => {
+  const pack = parsed(
+    sfx([
+      { id: A, name: 'Engine', clip: OTHER_CLIP, duration: 1 },
+      { id: B, name: 'Hum', duration: 1 },
+      { id: C, name: 'Beep', duration: 1 },
+    ])
+  );
+  const result = plan([pack], [row(A, 'Engine'), row(B, 'Hum'), row(C, 'Beep')], {
+    clips: [OTHER_CLIP],
+    privateClips: [OTHER_CLIP.toUpperCase(), CLIP_B],
+  });
+  assert.equal(result.blocked, true);
+  assert.deepEqual(result.lines.slice(1), [
+    `  retro #1 Engine: its clip ${OTHER_CLIP} is private`,
+    `  retro #2 Hum: its clip ${CLIP_B} is private`,
+  ]);
+});
+
 test('stops at a sound longer than its clip (PLAY ALL goes on at the end of the clip: its tail cut)', () => {
   const pack = parsed(
     sfx([
@@ -177,7 +197,7 @@ test('a pack written again: a preset its file has not any more leaves it', () =>
   assert.deepEqual(result.leaving, [{ id: B, slug: 'retro' }]);
 });
 
-test('stops at a preset missing, of another name, hidden, of a user, of another pack too', () => {
+test('stops at a preset missing, of another name, hidden, private, of a user, of another pack too', () => {
   const pack = parsed(
     sfx([
       { id: A, name: 'Coin', duration: 1 },
@@ -186,11 +206,15 @@ test('stops at a preset missing, of another name, hidden, of a user, of another 
     ])
   );
   const other = parsed(sfx([{ id: A, name: 'Coin', duration: 1 }], { slug: 'other', name: 'Other' }));
-  const result = plan([pack, other], [row(A, 'Coin', { hidden: true }), row(B, 'Hum 2', { factory: false })]);
+  const result = plan(
+    [pack, other],
+    [row(A, 'Coin', { hidden: true }), row(B, 'Hum 2', { factory: false, private: true })]
+  );
   assert.equal(result.blocked, true);
   assert.deepEqual(result.lines.slice(2), [
     '  retro #1 Coin: hidden',
     '  retro #2 Hum: the preset 7d0f6c1a-2b3c-4d5e-8f90-a1b2c3d4e5f6 is “Hum 2”',
+    '  retro #2 Hum: private',
     '  retro #2 Hum: not a preset of the synth (factory)',
     '  retro #3 Gone: no preset 5f1d2c3b-4a59-4687-9a0b-c1d2e3f4a5b6',
     '  other #1 Coin: hidden',

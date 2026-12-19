@@ -843,15 +843,21 @@ describe('POST /api/auth/delete-user', () => {
       ['SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]],
       ['SELECT id FROM clips WHERE owner_id = $1 ORDER BY id FOR UPDATE', [userId]],
       [
-        'UPDATE presets SET owner_id = NULL WHERE owner_id = $1 AND ( ' +
-          'factory OR EXISTS (SELECT 1 FROM pack_items WHERE preset_id = presets.id))',
+        'UPDATE presets SET owner_id = NULL, hidden = true WHERE owner_id = $1 AND (factory OR ' +
+          'EXISTS (SELECT 1 FROM pack_items WHERE preset_id = presets.id)) AND private RETURNING id',
         [userId],
       ],
       [
-        'UPDATE clips SET owner_id = NULL WHERE owner_id = $1 AND ( ' +
+        'UPDATE presets SET owner_id = NULL WHERE owner_id = $1 AND (factory OR EXISTS ' +
+          '(SELECT 1 FROM pack_items WHERE preset_id = presets.id))',
+        [userId],
+      ],
+      [
+        'UPDATE clips SET owner_id = NULL WHERE owner_id = $1 AND NOT private AND ( ' +
           'EXISTS (SELECT 1 FROM pack_items WHERE clip_id = clips.id) ' +
-          'OR EXISTS ( SELECT 1 FROM presets WHERE clip_id = clips.id AND owner_id IS DISTINCT FROM $2))',
-        [userId, userId],
+          'OR EXISTS ( SELECT 1 FROM presets WHERE clip_id = clips.id AND owner_id IS DISTINCT FROM $2 ' +
+          'AND id <> ALL($3::uuid[])))',
+        [userId, userId, []],
       ],
       ['SELECT id FROM presets WHERE owner_id = $1', [userId]],
       ['SELECT id FROM clips WHERE owner_id = $1', [userId]],
@@ -862,6 +868,26 @@ describe('POST /api/auth/delete-user', () => {
     expect(purgeCacheMock).toHaveBeenCalledWith({ tags: [`preset-${PRESET}`, `clip-${CLIP}`] });
     expect((await call('GET', '/api/me', { cookie })).status).toBe(401);
     expect((await call('GET', '/api/me', { cookie: other })).status).toBe(200);
+  });
+
+  // (a preset of the synth or of a pack the account made private: of no one, hidden and private, as deleted to everyone:
+  // it holds neither a public name nor a public sound, a private row of no one is a hidden one alone)
+  it('keeps a private preset of the site hidden, of no one, its private clip deleted with the account', async () => {
+    const cookie = await signIn();
+    const userId = memory.users[0]['id'];
+    const KEPT = '8e1f7d2b-3c4d-4e5f-9a01-b2c3d4e5f607';
+    mockSql.respond(/^UPDATE presets SET owner_id = NULL, hidden = true/, [{ id: KEPT }]);
+    const before = mockSql.queries.length;
+    const { status } = await call('POST', '/api/auth/delete-user', { cookie, body: {} });
+    expect(status).toBe(200);
+    const texts = mockSql.queries.slice(before).map(({ text, values }) => [text, values]);
+    // (no free name looked for: it holds none)
+    expect(texts.some(([text]) => String(text).includes('lower(name)'))).toBe(false);
+    // its clip (private: no public preset nor a pack opens with it) stays of the account, deleted with it; a public
+    // one a preset of no one opens with stays, but where that preset is the one hidden
+    const [, values] =
+      texts.find(([text]) => String(text).startsWith('UPDATE clips SET owner_id = NULL')) ?? [];
+    expect(values).toEqual([userId, userId, [KEPT]]);
   });
 
   it('deletes the account of a sign-in with Google with its account', async () => {

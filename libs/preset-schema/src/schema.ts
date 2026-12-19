@@ -1066,6 +1066,8 @@ export const savePresetRequestSchema = z.object({
   clipId: presetClipIdSchema,
   // its category, description and tags (none: an empty info)
   info: savedPresetInfoSchema.optional(),
+  // who sees it: its owner alone (a save signed in), or everyone (missing: everyone)
+  private: z.boolean().optional(),
 });
 export type SavePresetRequest = z.input<typeof savePresetRequestSchema>;
 
@@ -1075,19 +1077,52 @@ export const editTokenSchema = z.string().min(20).max(128);
 export const updatePresetRequestSchema = z.object({
   name: presetNameSchema,
   data: savedPresetDataSchema,
-  editToken: editTokenSchema,
+  // the secret of the browser it was saved from; missing: the owner of the session edits it
+  editToken: editTokenSchema.optional(),
   clipId: presetClipIdSchema,
   // missing: the info stays as it is
   info: savedPresetInfoSchema.optional(),
 });
 export type UpdatePresetRequest = z.input<typeof updatePresetRequestSchema>;
 
-// Edit info: the category, description and tags of a preset alone (its sound, name and hash stay)
+// Edit info: the category, description and tags of a preset (its sound and hash stay), by the secret of the browser it
+// was saved from; its owner signed in (no secret) also its name and who sees it. Missing: as it is
 export const updatePresetInfoRequestSchema = z.object({
-  editToken: editTokenSchema,
-  info: savedPresetInfoSchema,
+  editToken: editTokenSchema.optional(),
+  info: savedPresetInfoSchema.optional(),
+  name: presetNameSchema.optional(),
+  private: z.boolean().optional(),
 });
 export type UpdatePresetInfoRequest = z.input<typeof updatePresetInfoRequestSchema>;
+
+// the Favorites a browser or an account keeps (the last added first: an older one goes)
+export const FAVORITES_MAX = 200;
+
+// the presets of an account a request is about at once (Mine: those selected)
+export const OWN_IDS_MAX = 500;
+const ownIdsSchema = z.array(presetIdSchema).min(1).max(OWN_IDS_MAX);
+
+// own presets made private or public
+export const presetVisibilityRequestSchema = z.object({ ids: ownIdsSchema, private: z.boolean() });
+export type PresetVisibilityRequest = z.input<typeof presetVisibilityRequestSchema>;
+
+// own presets deleted
+export const deletePresetsRequestSchema = z.object({ ids: ownIdsSchema });
+export type DeletePresetsRequest = z.input<typeof deletePresetsRequestSchema>;
+
+// what a browser kept before its first sign-in, taken by the account: the secrets of the presets and the clips saved
+// from it (by their ids), its Favorites (the last added first); CLAIM_MAX of each a request
+export const CLAIM_MAX = 500;
+const tokensSchema = z
+  .record(z.string(), editTokenSchema)
+  .refine((tokens) => Object.keys(tokens).length <= CLAIM_MAX)
+  .refine((tokens) => Object.keys(tokens).every((id) => presetIdSchema.safeParse(id).success));
+export const claimRequestSchema = z.object({
+  presetEditTokens: tokensSchema.optional(),
+  clipEditTokens: tokensSchema.optional(),
+  presetFavorites: z.array(presetIdSchema).max(CLAIM_MAX).optional(),
+});
+export type ClaimRequest = z.input<typeof claimRequestSchema>;
 
 // the author opened the preset, it is kept from the cleanup
 export const presetOpenedRequestSchema = z.object({
@@ -1167,6 +1202,52 @@ export interface PresetListItem {
   factory: boolean;
   // the pack it is of (null: none)
   pack: PresetPack | null;
+  // of a list of the browser (?ids=): when the cleanup deletes it unless it finds listeners (null: it is kept)
+  expires?: string | null;
+}
+
+// a preset of the account of a session (Mine): who sees it, when it was saved last
+export interface OwnPresetItem extends PresetListItem {
+  private: boolean;
+  savedAt: string;
+}
+
+// the presets of the account of a session and its Favorites (their ids, the last added first)
+export interface MineResponse {
+  presets: OwnPresetItem[];
+  favorites: string[];
+}
+
+// a clip of the account a change of its presets moved: made private or public with them (`private`), or left private
+// while those presets open with a public clip of the same notes from now on (`to`)
+export interface FollowedClip {
+  id: string;
+  private: boolean;
+  to?: string;
+}
+
+// own presets made private or public: those changed, those left private because a public preset has their names
+// (`taken`) or their sounds (`duplicate`)
+export interface PresetVisibilityResponse {
+  changed: string[];
+  taken: string[];
+  duplicate: string[];
+  // their clips that followed them (missing: none)
+  clips?: FollowedClip[];
+}
+
+export interface DeletePresetsResponse {
+  deleted: string[];
+}
+
+// what an account took of a browser: how many presets, clips and favorites
+export interface ClaimResponse {
+  presets: number;
+  clips: number;
+  favorites: number;
+  // those sent the account did not take, of a sound or notes it has already: still the browser's, by the secrets it
+  // keeps (missing: none)
+  left?: { presets: string[]; clips: string[] };
 }
 
 // the presets of each category and subcategory (not hidden)
@@ -1190,6 +1271,8 @@ export interface Preset {
   features: PresetFeature[];
   // the pack it is of (null: none)
   pack: PresetPack | null;
+  // its owner alone opens it (the answer to its owner; missing: everyone)
+  private?: boolean;
 }
 
 export interface PresetsPage {
@@ -1209,6 +1292,12 @@ export interface SavePresetResponse {
   clipId: string | null;
   // its info (of the one saved before when it existed: it stays)
   info: PresetInfo;
+  // its owner alone opens it (missing: everyone)
+  private?: boolean;
+  // the preset is the account's of the session (missing: of no one, or the public one of another saved before)
+  own?: boolean;
+  // its clip as it followed the preset (missing: none moved)
+  clips?: FollowedClip[];
 }
 
 export interface NameAvailableResponse {
@@ -1221,11 +1310,17 @@ export interface UpdatePresetResponse {
   // the clip the preset opens with now; null: none
   clipId: string | null;
   info: PresetInfo;
+  // its clip as it followed the preset (missing: none moved)
+  clips?: FollowedClip[];
 }
 
 export interface UpdatePresetInfoResponse {
   id: string;
+  name: string;
   info: PresetInfo;
+  private: boolean;
+  // its clip as it followed the preset made private or public (missing: none moved)
+  clips?: FollowedClip[];
 }
 
 export interface ApiError {

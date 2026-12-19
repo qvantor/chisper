@@ -69,9 +69,11 @@ it('renews the days of a stay at most once a day', async () => {
 it.each([
   ['listens', listen],
   ['stays', stay],
-])('does not store %s on hidden presets nor on the author’s own ones', async (_, body) => {
+])('does not store %s on hidden or private presets nor on the author’s own ones', async (_, body) => {
   await send(body);
-  expect(mockSql.queries[0].text).toContain('WHERE id = $2 AND NOT hidden AND ip_hash <> $3 ON CONFLICT');
+  expect(mockSql.queries[0].text).toContain(
+    'WHERE id = $2 AND NOT hidden AND NOT private AND ip_hash <> $3 ON CONFLICT'
+  );
 });
 
 it.each([

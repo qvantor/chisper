@@ -5,6 +5,9 @@ import hexToRgba from 'hex-to-rgba';
 import { Popconfirm, Tooltip } from 'antd';
 import {
   AiFillStar,
+  AiOutlineCheckCircle,
+  AiOutlineClockCircle,
+  AiOutlineDelete,
   AiOutlineDown,
   AiOutlineEdit,
   AiOutlineExpandAlt,
@@ -18,10 +21,13 @@ import {
 import { Turnstile } from '@marsidev/react-turnstile';
 import toast from 'react-hot-toast';
 import { keepFocus, text10, text12, textBold12, theme } from '@chisper/ui-kit';
-import { categoryLabel, FEATURE_LOOKS, tagLabel } from '@chisper/preset-schema';
+import { categoryLabel, FEATURE_LOOKS, OwnPresetItem, tagLabel } from '@chisper/preset-schema';
+import { useSignIn } from '../../account/hooks/use-signed-in';
 import {
+  DANGER,
   DownloadIcon,
   Ext,
+  Key,
   screenScrollStyle,
   SCREEN_LINE,
   ScreenKey,
@@ -31,12 +37,22 @@ import { ExportPresetWav } from '../../synth/track/components/export-wav-dialog'
 import { exportMidi } from '../../synth/track/export-midi';
 import { lengthLabel } from '../../synth/track/track-edit';
 import { PresetBrowserState, SelectedPreset } from '../hooks/use-preset-browser';
-import { reportPreset, sharePreset, TURNSTILE_SITE_KEY, useCaptchaTimeout } from '../services';
+import {
+  presetUrl,
+  PRIVATE_PRESET_SHARED,
+  reportPreset,
+  sharePreset,
+  TURNSTILE_SITE_KEY,
+  useCaptchaTimeout,
+} from '../services';
 import { BlockedTip, LISTS, NARROWER_WINDOW, programOf, typeOf } from './browser-parts';
 import { barsOf, ClipNotes, usePlayingBar } from './clip-notes';
+import { isDeletable, UNDELETABLE } from './own-dialogs';
 import { FEATURE_ICONS, PlayIcon, StopIcon } from './feature-icons';
 import { FILTER_FEATURES } from './preset-filters';
 import { PresetMacros } from './preset-macros';
+import { daysLabel, deadlineOf } from './own-parts';
+import { BlockLabel, Visibility, VisibilityLabel, visibilityOf, VisibilitySwitch } from './visibility';
 
 const { colors } = theme;
 
@@ -363,6 +379,17 @@ const Origin = styled.span`
   line-height: 15px;
   letter-spacing: 1px;
   text-transform: uppercase;
+
+  &.visibility {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &.visibility.public {
+    border-color: ${hexToRgba(colors.accent, 0.5)};
+    color: ${colors.accent};
+  }
 `;
 
 const Listeners = styled.span`
@@ -551,6 +578,10 @@ const CardKey = styled(ScreenKey)`
   &.square {
     flex: none;
     width: 30px;
+  }
+
+  &.danger {
+    color: ${DANGER};
   }
 
   &:disabled {
@@ -789,6 +820,174 @@ const ReportKey = ({ id }: { id: string }) => {
   );
 };
 
+const OWN_EXPLAIN: Record<Visibility, string> = {
+  private: 'Only you can open it. It is not in the browser, and its link opens for no one else.',
+  public:
+    'In the browser for everyone, its link plays for anyone. Kept for good in your profile, listeners or not.',
+};
+
+const LINK_NOTES: Record<Visibility, string> = {
+  private: 'Opens only for you while it is private.',
+  public: 'Anyone can open it.',
+};
+
+// its link, cut short, and its Copy
+const LinkRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border: 1px solid ${colors.primaryDarkMediumContrast};
+  border-radius: 3px;
+`;
+
+const LinkText = styled.span`
+  ${text12};
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: ${hexToRgba(colors.white, 0.85)};
+`;
+
+const LinkNote = styled.span`
+  ${text12};
+  line-height: 16px;
+  color: ${colors.primaryDarkHighContrast};
+`;
+
+const OwnBlock = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+`;
+
+// "chisper.qvantor.org/?preset=7f3c…"
+const shortLink = (url: string) => {
+  const bare = url.replace(/^https?:\/\//, '');
+  return bare.length > 34 ? `${bare.slice(0, 33)}…` : bare;
+};
+
+// who sees an own preset of the account, a switch that changes it; its link (beside the list: the phone has LINK)
+const OwnVisibility = ({
+  browser,
+  own,
+  phone,
+}: {
+  browser: PresetBrowserState;
+  own: OwnPresetItem;
+  phone: boolean;
+}) => {
+  const visibility = visibilityOf(own.private);
+  return (
+    <>
+      <VisibilitySwitch
+        value={visibility}
+        onChange={(value) => browser.own.setVisibility([own], value === 'private')}
+        explain={OWN_EXPLAIN[visibility]}
+        large={phone}
+      />
+      {!phone && (
+        <OwnBlock>
+          <BlockLabel>Link</BlockLabel>
+          <LinkRow>
+            <LinkText>{shortLink(presetUrl(own.id))}</LinkText>
+            <Key
+              aria-label='Copy link'
+              onClick={() => sharePreset(own.id, own.private ? PRIVATE_PRESET_SHARED : undefined)}
+            >
+              Copy
+            </Key>
+          </LinkRow>
+          <LinkNote>{LINK_NOTES[visibility]}</LinkNote>
+        </OwnBlock>
+      )}
+    </>
+  );
+};
+
+// the orange of a deadline, the green of one kept
+const Deadline = styled.div`
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  border: 1px solid ${hexToRgba(colors.fifthAccent, 0.45)};
+  background: ${hexToRgba(colors.fifthAccent, 0.08)};
+
+  & > svg {
+    flex: none;
+    margin-top: 1px;
+    font-size: 16px;
+    color: ${colors.fifthAccent};
+  }
+
+  &.kept {
+    border-color: ${hexToRgba(colors.accent, 0.45)};
+    background: ${hexToRgba(colors.accent, 0.08)};
+  }
+
+  &.kept > svg {
+    color: ${colors.accent};
+  }
+
+  b {
+    ${textBold12};
+    font-size: 13px;
+    color: ${colors.white};
+  }
+
+  span {
+    ${text12};
+    line-height: 17px;
+    color: ${hexToRgba(colors.white, 0.72)};
+  }
+
+  .filled {
+    align-self: flex-start;
+    margin-top: 2px;
+  }
+`;
+
+const DeadlineBody = styled.div`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+`;
+
+const deadlineDate = (expires: string) =>
+  new Date(expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+// a preset of Mine of a guest: when it is deleted, the sign-in that keeps it
+const GuestDeadline = ({ expires }: { expires: string | null | undefined }) => {
+  const signIn = useSignIn();
+  const deadline = deadlineOf(expires);
+  if (!deadline) return null;
+  return (
+    <Deadline className={cls({ soon: deadline.soon, kept: deadline.kept })} data-testid='guest-deadline'>
+      {deadline.kept ? <AiOutlineCheckCircle aria-hidden /> : <AiOutlineClockCircle aria-hidden />}
+      <DeadlineBody>
+        <b>{deadline.kept ? 'Kept: it has listeners' : `Deleted in ${daysLabel(deadline.days)}`}</b>
+        {!deadline.kept && expires && (
+          <span>
+            Public, saved without an account. Unless it finds listeners it is deleted on{' '}
+            {deadlineDate(expires)}.{signIn && ' Sign in to add it to your profile and keep it.'}
+          </span>
+        )}
+        {!deadline.kept && signIn && (
+          <Key className='filled blue' onClick={signIn}>
+            Sign in to keep it
+          </Key>
+        )}
+      </DeadlineBody>
+    </Deadline>
+  );
+};
+
 // what EDIT INFO does, or why it is off: a preset of another browser, its info not known yet (edited as empty, a
 // Save would wipe it)
 const editTip = (own: boolean, infoKnown: boolean) => {
@@ -807,21 +1006,31 @@ const PresetKeys = ({
 }) => {
   const favorite = browser.favorites.has(preset.id);
   const own = browser.mine.has(preset.id);
+  const owned = browser.ownOf(preset.id);
+  // (an own preset of an account beside the list: its link in the LINK of the card, Delete in words; in Mine its
+  // star a square key)
+  const ownWide = owned !== undefined && !phone;
+  const mineWide = !phone && browser.tab === 'mine';
   return (
     <Keys>
       <CardKey
-        className='star'
+        className={cls('star', { square: mineWide || ownWide })}
         aria-label={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
         aria-pressed={favorite}
         onClick={() => browser.toggleFavorite(preset.id)}
       >
         {favorite ? <AiFillStar /> : <AiOutlineStar />}
-        FAVORITE
+        {!mineWide && !ownWide && 'FAVORITE'}
       </CardKey>
-      <CardKey aria-label='Copy link' onClick={() => sharePreset(preset.id)}>
-        <AiOutlineLink />
-        {phone ? 'LINK' : 'COPY LINK'}
-      </CardKey>
+      {!ownWide && (
+        <CardKey
+          aria-label='Copy link'
+          onClick={() => sharePreset(preset.id, owned?.private ? PRIVATE_PRESET_SHARED : undefined)}
+        >
+          <AiOutlineLink />
+          {phone || mineWide ? 'LINK' : 'COPY LINK'}
+        </CardKey>
+      )}
       <Tooltip title={editTip(own, preset.infoKnown)}>
         <TipWrap>
           <CardKey aria-label='Edit info' disabled={!own || !preset.infoKnown} onClick={browser.editSelected}>
@@ -831,7 +1040,22 @@ const PresetKeys = ({
         </TipWrap>
       </Tooltip>
       {/* (another preset selected: a confirm of its own, never one left open over it) */}
-      <ReportKey key={preset.id} id={preset.id} />
+      {owned ? (
+        <Tooltip title={isDeletable(owned) ? undefined : UNDELETABLE}>
+          <TipWrap>
+            <CardKey
+              className={ownWide ? 'danger' : 'square'}
+              aria-label='Delete preset'
+              disabled={!isDeletable(owned)}
+              onClick={() => browser.own.remove([owned])}
+            >
+              {ownWide ? 'DELETE' : <AiOutlineDelete />}
+            </CardKey>
+          </TipWrap>
+        </Tooltip>
+      ) : (
+        <ReportKey key={preset.id} id={preset.id} />
+      )}
     </Keys>
   );
 };
@@ -852,6 +1076,7 @@ interface Props {
 export const PresetCard = ({ browser, phone = false, onBack, onOpenClip, className }: Props) => {
   const preset = browser.selected;
   const { category } = browser.filter;
+  const owned = preset ? browser.ownOf(preset.id) : undefined;
   return (
     <Root aria-label='Preset card' className={cls(className, { phone })}>
       {onBack && (
@@ -882,8 +1107,15 @@ export const PresetCard = ({ browser, phone = false, onBack, onOpenClip, classNa
             <ClipPanel browser={browser} preset={preset} phone={phone} onOpenClip={onOpenClip} />
             <Meta>
               {browser.index >= 0 && <Program>#{programOf(browser.index)}</Program>}
-              <Origin>{preset.factory ? 'Factory' : 'Community'}</Origin>
-              {preset.uniqueUsers !== undefined && preset.uniqueUsers > 0 && (
+              {owned ? (
+                <Origin className={cls('visibility', { public: !owned.private })}>
+                  <VisibilityLabel visibility={visibilityOf(owned.private)} />
+                </Origin>
+              ) : (
+                <Origin>{preset.factory ? 'Factory' : 'Community'}</Origin>
+              )}
+              {owned?.private && <span>no listeners while private</span>}
+              {!owned?.private && preset.uniqueUsers !== undefined && preset.uniqueUsers > 0 && (
                 <Listeners>
                   <AiOutlineFire />
                   {preset.uniqueUsers} {preset.uniqueUsers === 1 ? 'listener' : 'listeners'}
@@ -909,6 +1141,8 @@ export const PresetCard = ({ browser, phone = false, onBack, onOpenClip, classNa
                 ))}
               </Tags>
             )}
+            {owned && <OwnVisibility browser={browser} own={owned} phone={phone} />}
+            {!owned && browser.tab === 'mine' && <GuestDeadline expires={preset.expires} />}
             {preset.info.description ? (
               <Description>{preset.info.description}</Description>
             ) : (

@@ -9,6 +9,7 @@ import {
   hasContent,
   isFiltered,
   matchesPresetFilter,
+  OwnPresetItem,
   PRESET_FEATURES,
   Clip,
   PresetCounts,
@@ -22,6 +23,7 @@ import {
   PresetTag,
   TAG_SLUGS,
 } from '@chisper/preset-schema';
+import { useAccountKey } from '../../account/hooks/use-signed-in';
 import { featureUsed } from '../../common/services/analytics';
 import type { SavedPreset } from '../../synth/track/components/export-wav-dialog';
 import { AuditionBlock, useTrack } from '../../synth/track/modules/track';
@@ -38,6 +40,7 @@ import {
 } from '../modules/presets';
 import { getPresetCounts, getPresetsByIds, listPresets, queryPreset } from '../services';
 import type { EditedPreset } from '../components/info-dialog';
+import { isDeletable, useOwnActions } from '../components/own-dialogs';
 import { useBrowserKeys } from './use-browser-keys';
 import { usePackBrowser } from './use-pack-browser';
 import { failed, refetching, useSearch } from './list-query';
@@ -51,6 +54,22 @@ const LIST_EMPTY: Record<ListTab, string> = {
   favorites: 'No favorites yet: the star of a preset adds it here',
   recent: 'No presets opened yet',
   mine: 'No presets saved from this browser',
+};
+
+// Mine of an account: its presets, who sees each (all, private, public), by what
+export type VisibilityFilter = 'all' | 'private' | 'public';
+export type MineSort = 'new' | 'name' | 'listeners';
+
+const MINE_EMPTY = 'No presets in your profile yet: Save keeps one here';
+
+// names in the order of a list, whatever their case and accents (one collator: localeCompare with options makes one
+// a call)
+const NAME_ORDER = new Intl.Collator('en', { sensitivity: 'base' });
+
+// (New: as the server gives them, the newest first)
+const byMineSort: Record<Exclude<MineSort, 'new'>, (a: OwnPresetItem, b: OwnPresetItem) => number> = {
+  name: (a, b) => NAME_ORDER.compare(a.name, b.name),
+  listeners: (a, b) => b.uniqueUsers - a.uniqueUsers,
 };
 
 // the filter of the lists as the browser has it (the search apart)
@@ -95,7 +114,7 @@ const AUDITION_BLOCKS: Record<AuditionBlock, string> = {
   midi: 'Not while a MIDI Clock leads the tempo',
 };
 
-const infoOf = ({ category, subcategory, description, tags }: PresetInfo): PresetInfo => ({
+export const infoOf = ({ category, subcategory, description, tags }: PresetInfo): PresetInfo => ({
   category,
   subcategory,
   description,
@@ -149,6 +168,8 @@ export interface SelectedPreset {
   saved: SavedPreset | undefined;
   // the pack it is of (null: none, or not known yet)
   pack: PresetPack | null;
+  // of Mine of a guest: when the cleanup deletes it (null: kept; undefined: not known)
+  expires?: string | null;
 }
 
 // what the browser of the presets shows and does, whatever its layout (a window over the synth, the screen of a
@@ -164,12 +185,18 @@ export const usePresetBrowser = () => {
       $favorites,
       $recent,
       $mine,
+      $signedIn,
+      $own,
+      $ownLoading,
+      $mineAsked,
       $auditioning,
       $top,
       $browserPlay,
     },
     {
       loadById,
+      mineShown,
+      loadOwn,
       setList,
       audition,
       stopAudition,
@@ -198,7 +225,21 @@ export const usePresetBrowser = () => {
   const armed = useBehaviorSubject($armed);
   const top = useBehaviorSubject($top);
   const auditionBlock = useBehaviorSubject($auditionBlocked);
+  const signedIn = useBehaviorSubject($signedIn);
+  // (the account whose session the server answers a list by ids and a preset for: the private presets of its own)
+  const account = useAccountKey();
+  const ownList = useBehaviorSubject($own);
+  const ownLoading = useBehaviorSubject($ownLoading);
+  const mineAsked = useBehaviorSubject($mineAsked);
   const [tab, setTab] = React.useState<ListTab>('all');
+  // Mine of an account: who sees them, its sort, the rows chosen for a change of them all (ids)
+  const [visibilityFilter, setVisibilityFilter] = React.useState<VisibilityFilter>('all');
+  const [mineSort, setMineSort] = React.useState<MineSort>('new');
+  const [checked, setChecked] = React.useState<ReadonlySet<string>>(NO_CHECKED);
+  // a phone chooses them from a long press of a row until its ×
+  const [picking, setPicking] = React.useState(false);
+  const ownMine = signedIn && tab === 'mine';
+  const own = useOwnActions();
   const [$search, q] = useSearch();
   // the sort of the list of every preset, kept across categories
   const [sort, setSort] = React.useState<PresetSort>('popular');
@@ -245,10 +286,11 @@ export const usePresetBrowser = () => {
   // their order; the rows known stay while a changed set is asked for (a star taken off: none missing)
   const ids = ownIds[tab] ?? NO_IDS;
   const idSet = React.useMemo(() => [...ids].sort(), [ids]);
-  const own = useQuery({
-    queryKey: ['presets', 'ids', idSet],
+  // (signed in, the server shows a list the private presets of the account too)
+  const byIds = useQuery({
+    queryKey: ['presets', 'ids', idSet, account],
     queryFn: () => getPresetsByIds(idSet),
-    enabled: open && personal && idSet.length > 0,
+    enabled: open && personal && !ownMine && idSet.length > 0,
     staleTime: 60 * 1000,
     placeholderData: keepPreviousData,
     meta: LIST_LOAD,
@@ -256,13 +298,62 @@ export const usePresetBrowser = () => {
   // its rows known, filtered; whether the rows of the list before stand in for some missing (it loads); the counts of
   // its categories (null: not known yet, nor while those rows stand in: the counts of the presets of both lists alone)
   const [ownItems, ownStale, ownCounts] = React.useMemo(() => {
-    const byId = new Map(own.data?.map((item) => [item.id, item]));
+    const byId = new Map(byIds.data?.map((item) => [item.id, item]));
     const known = ids.flatMap((id) => byId.get(id) ?? []);
     const shown = known.filter((item) => matchesPresetFilter(item, { ...filter, q }));
-    const stale = own.isPlaceholderData && ids.some((id) => !byId.has(id));
-    const counted = ids.length === 0 || (own.data !== undefined && !stale);
+    const stale = byIds.isPlaceholderData && ids.some((id) => !byId.has(id));
+    const counted = ids.length === 0 || (byIds.data !== undefined && !stale);
     return [shown, stale, counted ? countPresets(known) : null];
-  }, [own.data, own.isPlaceholderData, ids, filter, q]);
+  }, [byIds.data, byIds.isPlaceholderData, ids, filter, q]);
+
+  // Mine of an account: its rows filtered, of the visibility chosen, sorted; how many of each visibility
+  const [accountItems, visibilityCounts, accountCounts] = React.useMemo(() => {
+    const rows = ownList ?? [];
+    const shown = rows
+      .filter((item) => matchesPresetFilter(item, { ...filter, q }))
+      .filter((item) => visibilityFilter === 'all' || item.private === (visibilityFilter === 'private'));
+    const sorted = mineSort === 'new' ? shown : [...shown].sort(byMineSort[mineSort]);
+    const privateCount = rows.filter((item) => item.private).length;
+    return [
+      sorted,
+      { all: rows.length, private: privateCount, public: rows.length - privateCount },
+      ownList ? countPresets(rows) : null,
+    ];
+  }, [ownList, filter, q, visibilityFilter, mineSort]);
+  const ownById = React.useMemo(() => new Map(ownList?.map((item) => [item.id, item])), [ownList]);
+
+  // the rows chosen that are still there (signed out, deleted, the tab left: none)
+  React.useEffect(() => {
+    if (ownMine) return;
+    setChecked(NO_CHECKED);
+    setPicking(false);
+  }, [ownMine]);
+  // (those the search, the filters and who sees them show: a change of them all never touches a row out of sight)
+  const checkedItems = React.useMemo(
+    () => (ownMine ? accountItems.filter(({ id }) => checked.has(id)) : []),
+    [ownMine, checked, accountItems]
+  );
+
+  const toggleChecked = React.useCallback(
+    (id: string) =>
+      setChecked((before) => {
+        const next = new Set(before);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    []
+  );
+  const pick = React.useCallback((id: string) => {
+    setPicking(true);
+    setChecked((before) => new Set(before).add(id));
+  }, []);
+
+  // the toast of a first sign-in asks for Mine
+  React.useEffect(() => {
+    if (!mineAsked) return;
+    setTab('mine');
+    mineShown();
+  }, [mineAsked, mineShown]);
 
   // the list of the tab, whether it loads, what loads it again where it failed (a Retry of the list instead of its
   // empty note; loading again after a failure too), how many presets it has (null: not known yet)
@@ -275,13 +366,24 @@ export const usePresetBrowser = () => {
           // (an answer without it: the rows of its last page)
           all.data?.pages[0]?.total ?? (all.data && !all.hasNextPage ? allItems.length : null),
         ]
-      : [
-          ownItems,
-          own.isLoading || ownStale || refetching(own),
-          failed(own, own.refetch),
-          ownCounts === null ? null : ownItems.length,
-        ];
-  const categoryCounts: PresetCounts | null = personal ? ownCounts : (counts.data ?? null);
+      : ownMine
+        ? [
+            accountItems,
+            ownLoading && ownList === null,
+            ownList === null && !ownLoading ? () => void loadOwn() : undefined,
+            ownList === null ? null : accountItems.length,
+          ]
+        : [
+            ownItems,
+            byIds.isLoading || ownStale || refetching(byIds),
+            failed(byIds, byIds.refetch),
+            ownCounts === null ? null : ownItems.length,
+          ];
+  const categoryCounts: PresetCounts | null = ownMine
+    ? accountCounts
+    : personal
+      ? ownCounts
+      : (counts.data ?? null);
 
   // the selected preset (lit in the list, shown by the card); as it is now for a key (a step before the render of the
   // one before)
@@ -300,7 +402,7 @@ export const usePresetBrowser = () => {
   const known = opened && opened.id === selectedId ? opened : undefined;
   const lookup = useQuery({
     // (its clip too: a save over it with another clip is asked again, not the answer of before shown)
-    queryKey: ['presets', 'preset', selectedId, current?.clipId],
+    queryKey: ['presets', 'preset', selectedId, current?.clipId, account],
     queryFn: () => queryPreset(selectedId ?? ''),
     enabled: open && isCurrent && !opening && !known && (!row || current?.clipId !== undefined),
     staleTime: 60 * 1000,
@@ -331,6 +433,7 @@ export const usePresetBrowser = () => {
           clip: answer ? (answer.clip?.clip ?? null) : undefined,
           saved: answer?.clip ? { data: answer.data, clip: answer.clip.clip } : undefined,
           pack: row?.pack ?? answer?.pack ?? null,
+          expires: row?.expires,
         };
   // its clip as the server gave it, known (its answer): a click on it in the card takes it into the track for its
   // editor (not while REC records)
@@ -521,7 +624,12 @@ export const usePresetBrowser = () => {
     hasMore: tab === 'all' && all.hasNextPage,
     loadMore,
     total,
-    empty: q || isFiltered(filter) ? 'No presets' : LIST_EMPTY[tab],
+    empty:
+      q || isFiltered(filter) || (ownMine && visibilityFilter !== 'all')
+        ? 'No presets'
+        : ownMine
+          ? MINE_EMPTY
+          : LIST_EMPTY[tab],
     selectedId,
     selected,
     // the selected preset opens: the synth still has the one before (its macros)
@@ -558,7 +666,37 @@ export const usePresetBrowser = () => {
     replaceDialog,
     // the tab of the packs
     packs,
+    // an account is signed in: Mine is its presets (their rows, `mineItems`), who sees each; Mine of a guest the
+    // presets of this browser, when each is deleted
+    signedIn,
+    ownMine,
+    mineItems: accountItems,
+    guestMine: tab === 'mine' && !signedIn,
+    ownOf: (id: string) => ownById.get(id),
+    visibilityFilter,
+    setVisibilityFilter,
+    visibilityCounts,
+    mineSort,
+    setMineSort,
+    // the rows of Mine chosen for a change of them all, whether they are all of the list, what they can be made
+    checked,
+    checkedItems,
+    allChecked: accountItems.length > 0 && checkedItems.length === accountItems.length,
+    canMakePrivate: checkedItems.some((item) => !item.private),
+    canMakePublic: checkedItems.some((item) => item.private),
+    // (one of the synth or of a pack stays: the pages of the site have it)
+    canDelete: checkedItems.some(isDeletable),
+    toggleChecked,
+    checkAll: (on: boolean) => setChecked(on ? new Set(accountItems.map(({ id }) => id)) : NO_CHECKED),
+    picking,
+    setPicking,
+    // a long press of a row of a phone: choosing, that row chosen
+    pick,
+    // what Mine does with own presets and its dialogs
+    own,
   };
 };
 
 export type PresetBrowserState = ReturnType<typeof usePresetBrowser>;
+
+const NO_CHECKED: ReadonlySet<string> = new Set();

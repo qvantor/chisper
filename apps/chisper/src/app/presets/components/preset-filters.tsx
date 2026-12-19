@@ -314,6 +314,16 @@ const Row = styled(ScreenRow)`
   &.lit:hover {
     ${screenLitStyle};
   }
+
+  & > svg {
+    flex: none;
+    font-size: 13px;
+    color: ${colors.primaryDarkHighContrast};
+  }
+
+  &[aria-pressed='true'] > svg {
+    color: ${colors.secondAccent};
+  }
 `;
 
 const Name = styled(ScreenRowName)`
@@ -338,12 +348,15 @@ interface EntryProps {
   // it is the choice (none: its filter is on)
   lit?: boolean;
   sub?: boolean;
+  // before its name (a lock of Private)
+  icon?: React.ReactNode;
   onClick: () => void;
 }
 
 // a row of the column, its name and its count (a space between them: its name "Pad 5")
-export const Entry = ({ label, count, pressed, lit = pressed, sub = false, onClick }: EntryProps) => (
+export const Entry = ({ label, count, pressed, lit = pressed, sub = false, icon, onClick }: EntryProps) => (
   <Row aria-pressed={pressed} className={cls({ lit, sub })} onClick={onClick}>
+    {icon}
     <Name>{label}</Name>
     {count !== undefined && (
       <>

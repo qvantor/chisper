@@ -13,9 +13,10 @@ const CLIP_ID = 'a0000000-0000-4000-8000-00000000000a';
 const OTHER_CLIP_ID = 'b0000000-0000-4000-8000-00000000000b';
 const CREATED = new Date('2026-11-09T00:00:00Z');
 
-// the rows of packs of visible presets, each with its clip
+// the rows of packs of visible presets, each with its clip, neither private
 const ROWS =
-  'pack_items i JOIN presets p ON p.id = i.preset_id AND NOT p.hidden JOIN clips c ON c.id = i.clip_id';
+  'pack_items i JOIN presets p ON p.id = i.preset_id AND NOT p.hidden AND NOT p.private ' +
+  'JOIN clips c ON c.id = i.clip_id AND NOT c.private';
 const Q = {
   list: /FROM packs pk JOIN pack_items i/,
   pack: /FROM packs pk WHERE pk\.slug = /,

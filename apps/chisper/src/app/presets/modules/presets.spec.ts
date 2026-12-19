@@ -1,13 +1,17 @@
 import { BehaviorSubject } from 'rxjs';
 import toast from 'react-hot-toast';
 import {
+  CLAIM_MAX,
+  ClaimResponse,
   CLIP_BAR,
+  CLIP_PPQ,
   DEFAULT_WAVETABLE_PATH,
   EMPTY_PRESET_INFO,
   ENVELOPE_DEFAULTS,
   ENVELOPE_DIVISIONS,
   normalizePreset,
   presetHash,
+  OwnPresetItem,
   Preset,
   PresetListItem,
 } from '@chisper/preset-schema';
@@ -16,6 +20,7 @@ import {
   createFx,
   createModulation,
   createSynth,
+  fakeAccount,
   fakeTrack,
   immediateSoundSwitch,
   initModel,
@@ -28,6 +33,12 @@ import { recordAnalytics } from '../../../test-utils/analytics';
 import { listItem as presetListItem } from '../../../test-utils/presets-fixtures';
 import {
   $presetTokensRemoved,
+  ApiRequestError,
+  claimBrowser,
+  deletePresets,
+  getMine,
+  setFavorite,
+  setPresetsVisibility,
   clearUrlPresetId,
   editTokenIds,
   getEditToken,
@@ -39,10 +50,26 @@ import {
   setEditToken,
   setUrlPresetId,
 } from '../services';
-import { CurrentPreset, HeardSound, INIT_NAME, keepOrder, presets, RECENT_MAX } from './presets';
+import {
+  CurrentPreset,
+  HeardSound,
+  INIT_NAME,
+  keepOrder,
+  ownSaved,
+  presets,
+  RECENT_MAX,
+  undoFavorite,
+} from './presets';
 
 jest.mock('../services', () => ({
   $presetTokensRemoved: new (jest.requireActual('rxjs').Subject)(),
+  ApiRequestError: jest.requireActual('../services/api').ApiRequestError,
+  presetTokens: jest.requireActual('../services/edit-tokens').presetTokens,
+  claimBrowser: jest.fn(),
+  deletePresets: jest.fn(),
+  getMine: jest.fn(),
+  setFavorite: jest.fn(),
+  setPresetsVisibility: jest.fn(),
   clearUrlPresetId: jest.fn(),
   editTokenIds: jest.fn(() => []),
   getEditToken: jest.fn(),
@@ -90,10 +117,10 @@ const tabState = () => JSON.parse(sessionStorage.getItem('presetTabState') ?? 'n
 // resolves pending getPreset promises
 const flush = () => new Promise((resolve) => jest.requireActual('timers').setImmediate(resolve));
 
-const setup = (soundSwitch = immediateSoundSwitch()) => {
+const setup = (soundSwitch = immediateSoundSwitch(), account?: ReturnType<typeof fakeAccount>) => {
   const env = createEnvelopes();
   const track = fakeTrack();
-  const model = initModel(presets({ soundSwitch, track }), 'presets', undefined);
+  const model = initModel(presets({ soundSwitch, track, account }), 'presets', undefined);
   return { env, model, track };
 };
 
@@ -2448,5 +2475,713 @@ describe('presets model', () => {
       $rollOpen.next(true);
       expect($browserOpen.value).toBe(false);
     });
+  });
+
+  describe('an account', () => {
+    const user = { email: 'a@b.c', name: null, method: 'email' as const };
+    const own = (id: string, isPrivate = false, uniqueUsers = 0): OwnPresetItem => ({
+      ...fullItem(id),
+      uniqueUsers,
+      private: isPrivate,
+      savedAt: '2026-12-01T00:00:00.000Z',
+    });
+    const claimMock = jest.mocked(claimBrowser);
+    const getMineMock = jest.mocked(getMine);
+    const signIn = async (account: ReturnType<typeof fakeAccount>) => {
+      account[0].$user.next(user);
+      await flush();
+      await flush();
+    };
+
+    beforeEach(() => {
+      localStorage.clear();
+      claimMock.mockReset();
+      getMineMock.mockReset();
+      getMineMock.mockResolvedValue({ presets: [own('p1', true), own('p2')], favorites: ['f1'] });
+    });
+
+    it('takes what this browser kept at a sign-in, then forgets it here and tells how many', async () => {
+      localStorage.setItem('presetEditTokens', JSON.stringify({ p1: 'preset-token' }));
+      localStorage.setItem('clipEditTokens', JSON.stringify({ c1: 'clip-token' }));
+      localStorage.setItem('presetFavorites', JSON.stringify(['f1', 'f2']));
+      claimMock.mockResolvedValue({ presets: 1, clips: 1, favorites: 2 });
+      const account = fakeAccount();
+      const {
+        model: [{ $mine, $favorites, $own, $signedIn, $claimed }, { wantOwn }],
+      } = setup(undefined, account);
+      const claimed: unknown[] = [];
+      $claimed.subscribe((value) => claimed.push(value));
+      await flush();
+      expect(claimMock).not.toHaveBeenCalled();
+      expect($own.value).toBeNull();
+      // (wanted: the browser or the Save window opened)
+      wantOwn();
+
+      await signIn(account);
+      expect(claimMock).toHaveBeenCalledWith({
+        presetEditTokens: { p1: 'preset-token' },
+        clipEditTokens: { c1: 'clip-token' },
+        presetFavorites: ['f1', 'f2'],
+      });
+      expect(localStorage.getItem('presetEditTokens')).toBeNull();
+      expect(localStorage.getItem('clipEditTokens')).toBeNull();
+      expect(localStorage.getItem('presetFavorites')).toBeNull();
+      expect(claimed).toEqual([{ presets: 1, clips: 1, favorites: 2 }]);
+      // Mine and Favorites are the account's
+      expect($signedIn.value).toBe(true);
+      expect($own.value?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+      expect($mine.value).toEqual(['p1', 'p2']);
+      expect($favorites.value).toEqual(['f1']);
+    });
+
+    // (else Mine of the account, none loaded nor loading, is a failure with a Retry that races the claim)
+    it('has Mine of the account loading while the claim runs, loaded after it', async () => {
+      localStorage.setItem('presetEditTokens', JSON.stringify({ p1: 'preset-token' }));
+      let answer: (claimed: ClaimResponse) => void = () => undefined;
+      claimMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const account = fakeAccount();
+      const {
+        model: [{ $own, $ownLoading }, { setBrowserOpen, wantOwn }],
+      } = setup(undefined, account);
+      setBrowserOpen(true);
+      await signIn(account);
+      expect(claimMock).toHaveBeenCalled();
+      expect($own.value).toBeNull();
+      expect($ownLoading.value).toBe(true);
+      // (wanted meanwhile: loaded once, after the claim)
+      wantOwn();
+      expect(getMineMock).not.toHaveBeenCalled();
+      answer({ presets: 1, clips: 0, favorites: 0 });
+      await flush();
+      expect(getMineMock).toHaveBeenCalledTimes(1);
+      expect($own.value?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+      expect($ownLoading.value).toBe(false);
+    });
+
+    it('leaves Mine of the account unloaded after the claim where nothing wants it', async () => {
+      localStorage.setItem('presetEditTokens', JSON.stringify({ p1: 'preset-token' }));
+      let answer: (claimed: ClaimResponse) => void = () => undefined;
+      claimMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const account = fakeAccount();
+      const {
+        model: [{ $own, $ownLoading }],
+      } = setup(undefined, account);
+      await signIn(account);
+      expect($ownLoading.value).toBe(true);
+      answer({ presets: 1, clips: 0, favorites: 0 });
+      await flush();
+      expect(getMineMock).not.toHaveBeenCalled();
+      expect($own.value).toBeNull();
+      expect($ownLoading.value).toBe(false);
+    });
+
+    it('takes nothing where this browser kept nothing, nor tells of it', async () => {
+      const account = fakeAccount();
+      const {
+        model: [{ $claimed, $mine }, { setBrowserOpen }],
+      } = setup(undefined, account);
+      const claimed = jest.fn();
+      $claimed.subscribe(claimed);
+      // (the browser open: Mine of the account loads at the sign-in)
+      setBrowserOpen(true);
+      expect(getMineMock).not.toHaveBeenCalled();
+      await signIn(account);
+      expect(claimMock).not.toHaveBeenCalled();
+      expect(claimed).not.toHaveBeenCalled();
+      expect($mine.value).toEqual(['p1', 'p2']);
+    });
+
+    it('takes more than CLAIM_MAX in requests of CLAIM_MAX, forgetting here what each sent', async () => {
+      const tokens = Object.fromEntries(
+        Array.from({ length: CLAIM_MAX + 1 }, (_, i) => [`p${i}`, `token-${i}`])
+      );
+      localStorage.setItem('presetEditTokens', JSON.stringify(tokens));
+      claimMock.mockResolvedValueOnce({ presets: CLAIM_MAX, clips: 0, favorites: 0 });
+      claimMock.mockResolvedValueOnce({ presets: 1, clips: 0, favorites: 0 });
+      const account = fakeAccount();
+      const {
+        model: [{ $claimed }],
+      } = setup(undefined, account);
+      const claimed = jest.fn();
+      $claimed.subscribe(claimed);
+      await signIn(account);
+      await flush();
+      expect(claimMock).toHaveBeenCalledTimes(2);
+      // the newest first, then the rest
+      expect(Object.keys(claimMock.mock.calls[0][0].presetEditTokens ?? {})).toHaveLength(CLAIM_MAX);
+      expect(claimMock.mock.calls[0][0].presetEditTokens).not.toHaveProperty('p0');
+      expect(claimMock.mock.calls[1][0].presetEditTokens).toEqual({ p0: 'token-0' });
+      expect(localStorage.getItem('presetEditTokens')).toBeNull();
+      expect(claimed).toHaveBeenCalledWith({ presets: CLAIM_MAX + 1, clips: 0, favorites: 0 });
+    });
+
+    // (the account has their sound or notes: they stay of no one, this browser's)
+    it('keeps here the tokens of the presets and clips the account left, sending them in no later request', async () => {
+      const tokens = Object.fromEntries(
+        Array.from({ length: CLAIM_MAX + 1 }, (_, i) => [`p${i}`, `token-${i}`])
+      );
+      localStorage.setItem('presetEditTokens', JSON.stringify(tokens));
+      localStorage.setItem('clipEditTokens', JSON.stringify({ c1: 'clip-1', c2: 'clip-2' }));
+      claimMock.mockResolvedValueOnce({
+        presets: CLAIM_MAX - 1,
+        clips: 1,
+        favorites: 0,
+        left: { presets: ['p7'], clips: ['c2'] },
+      });
+      claimMock.mockResolvedValueOnce({ presets: 1, clips: 0, favorites: 0 });
+      const account = fakeAccount();
+      const {
+        model: [{ $claimed }],
+      } = setup(undefined, account);
+      const claimed = jest.fn();
+      $claimed.subscribe(claimed);
+      await signIn(account);
+      await flush();
+      expect(claimMock).toHaveBeenCalledTimes(2);
+      expect(claimMock.mock.calls[0][0].presetEditTokens).toHaveProperty('p7');
+      // (what the first sent is not sent again: the one left before it)
+      expect(claimMock.mock.calls[1][0]).toEqual({
+        presetEditTokens: { p0: 'token-0' },
+        clipEditTokens: {},
+        presetFavorites: [],
+      });
+      expect(JSON.parse(localStorage.getItem('presetEditTokens') ?? 'null')).toEqual({ p7: 'token-7' });
+      expect(JSON.parse(localStorage.getItem('clipEditTokens') ?? 'null')).toEqual({ c2: 'clip-2' });
+      expect(claimed).toHaveBeenCalledWith({ presets: CLAIM_MAX, clips: 1, favorites: 0 });
+      // (sent at no start signed in)
+      expect(JSON.parse(localStorage.getItem('claimLeft') ?? 'null')).toEqual(['p7', 'c2']);
+    });
+
+    describe('a star clicked while Mine of the account loads', () => {
+      const setFavoriteMock = jest.mocked(setFavorite);
+      const loading = async () => {
+        const mine = deferred<{ presets: OwnPresetItem[]; favorites: string[] }>();
+        getMineMock.mockReturnValue(mine.promise);
+        const account = fakeAccount();
+        const { model } = setup(undefined, account);
+        // (wanted: the browser or the Save window opened)
+        model[1].wantOwn();
+        await signIn(account);
+        expect(model[0].$ownLoading.value).toBe(true);
+        return { model, mine };
+      };
+
+      beforeEach(() => setFavoriteMock.mockReset());
+
+      // (the answer may be of before it: the server read the Favorites before the star came)
+      it('stays in the Favorites of the answer, answered before it or after it', async () => {
+        const star = deferred<void>();
+        setFavoriteMock.mockReturnValueOnce(Promise.resolve()).mockReturnValueOnce(star.promise);
+        const {
+          model: [{ $favorites }, { toggleFavorite }],
+          mine,
+        } = await loading();
+        toggleFavorite('f2');
+        await flush();
+        toggleFavorite('f4');
+        expect(setFavoriteMock.mock.calls).toEqual([
+          ['f2', true],
+          ['f4', true],
+        ]);
+        mine.resolve({ presets: [], favorites: ['f1', 'f3'] });
+        await flush();
+        expect($favorites.value).toEqual(['f4', 'f2', 'f1', 'f3']);
+        star.resolve();
+        await flush();
+        expect($favorites.value).toEqual(['f4', 'f2', 'f1', 'f3']);
+      });
+
+      it('leaves the Favorites of the answer where the server refused it', async () => {
+        setFavoriteMock.mockRejectedValue(new ApiRequestError(500, 'down'));
+        const {
+          model: [{ $favorites }, { toggleFavorite }],
+          mine,
+        } = await loading();
+        toggleFavorite('f2');
+        await flush();
+        mine.resolve({ presets: [], favorites: ['f1'] });
+        await flush();
+        expect($favorites.value).toEqual(['f1']);
+      });
+
+      // (its request answered before Mine was asked: the server has it)
+      it('is not laid again on a load asked after its answer', async () => {
+        setFavoriteMock.mockResolvedValue(undefined);
+        const {
+          model: [{ $favorites }, { toggleFavorite, loadOwn }],
+          mine,
+        } = await loading();
+        toggleFavorite('f2');
+        mine.resolve({ presets: [], favorites: ['f2'] });
+        await flush();
+        getMineMock.mockResolvedValue({ presets: [], favorites: [] });
+        await loadOwn();
+        expect($favorites.value).toEqual([]);
+      });
+    });
+
+    describe('what the account left', () => {
+      beforeEach(() => {
+        localStorage.setItem('presetEditTokens', JSON.stringify({ p7: 'token-7' }));
+        localStorage.setItem('clipEditTokens', JSON.stringify({ c2: 'clip-2' }));
+        localStorage.setItem('claimLeft', JSON.stringify(['p7', 'c2']));
+      });
+
+      // (a claim at every start was a call of a function, and Mine loading meanwhile)
+      it('sends it at no start signed in, Mine not loading for it', async () => {
+        const account = fakeAccount(user);
+        const {
+          model: [{ $ownLoading, $signedIn }],
+        } = setup(undefined, account);
+        const loading: boolean[] = [];
+        $ownLoading.subscribe((value) => loading.push(value));
+        await flush();
+        await flush();
+        expect($signedIn.value).toBe(true);
+        expect(claimMock).not.toHaveBeenCalled();
+        expect(loading).not.toContain(true);
+        expect(localStorage.getItem('claimLeft')).toBe(JSON.stringify(['p7', 'c2']));
+      });
+
+      it('sends only what came since, forgetting what has no token here any more', async () => {
+        localStorage.setItem('presetEditTokens', JSON.stringify({ p1: 'token-1', p7: 'token-7' }));
+        localStorage.setItem('clipEditTokens', JSON.stringify({}));
+        claimMock.mockResolvedValue({ presets: 1, clips: 0, favorites: 0 });
+        setup(undefined, fakeAccount(user));
+        await flush();
+        await flush();
+        expect(claimMock).toHaveBeenCalledTimes(1);
+        expect(claimMock).toHaveBeenCalledWith({
+          presetEditTokens: { p1: 'token-1' },
+          clipEditTokens: {},
+          presetFavorites: [],
+        });
+        expect(localStorage.getItem('claimLeft')).toBe(JSON.stringify(['p7']));
+      });
+
+      it('sends it again at the next sign-in after a sign-out', async () => {
+        claimMock.mockResolvedValue({ presets: 1, clips: 1, favorites: 0 });
+        const account = fakeAccount(user);
+        setup(undefined, account);
+        await flush();
+        await flush();
+        expect(claimMock).not.toHaveBeenCalled();
+        account[0].$user.next(null);
+        expect(localStorage.getItem('claimLeft')).toBeNull();
+        await signIn(account);
+        expect(claimMock).toHaveBeenCalledWith({
+          presetEditTokens: { p7: 'token-7' },
+          clipEditTokens: { c2: 'clip-2' },
+          presetFavorites: [],
+        });
+      });
+
+      // (the user of a session is not known yet at a start: no sign-out)
+      it('keeps it through the start of a page, before its account is known', async () => {
+        const account = fakeAccount();
+        setup(undefined, account);
+        await flush();
+        expect(localStorage.getItem('claimLeft')).toBe(JSON.stringify(['p7', 'c2']));
+        await signIn(account);
+        expect(claimMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it('forgets here what a request sent alone where a later one fails', async () => {
+      const tokens = Object.fromEntries(
+        Array.from({ length: CLAIM_MAX + 1 }, (_, i) => [`p${i}`, `token-${i}`])
+      );
+      localStorage.setItem('presetEditTokens', JSON.stringify(tokens));
+      claimMock.mockResolvedValueOnce({ presets: CLAIM_MAX, clips: 0, favorites: 0 });
+      claimMock.mockRejectedValueOnce(new ApiRequestError(500, 'down'));
+      const account = fakeAccount();
+      setup(undefined, account);
+      await signIn(account);
+      await flush();
+      expect(JSON.parse(localStorage.getItem('presetEditTokens') ?? 'null')).toEqual({ p0: 'token-0' });
+    });
+
+    it('keeps what this browser has where the account could not take it (the next sign-in does)', async () => {
+      localStorage.setItem('presetFavorites', JSON.stringify(['f2']));
+      claimMock.mockRejectedValue(new ApiRequestError(500, 'down'));
+      const account = fakeAccount();
+      setup(undefined, account);
+      await signIn(account);
+      expect(localStorage.getItem('presetFavorites')).toBe(JSON.stringify(['f2']));
+    });
+
+    it('gives Mine and Favorites back to this browser at a sign-out (what the account took stays its own)', async () => {
+      localStorage.setItem('presetFavorites', JSON.stringify(['local']));
+      const account = fakeAccount(user);
+      const {
+        model: [{ $favorites, $own, $signedIn }],
+      } = setup(undefined, account);
+      await flush();
+      await flush();
+      expect($signedIn.value).toBe(true);
+      expect(claimMock).toHaveBeenCalled();
+      localStorage.setItem('presetFavorites', JSON.stringify(['later']));
+      account[0].$user.next(null);
+      expect($signedIn.value).toBe(false);
+      expect($own.value).toBeNull();
+      expect($favorites.value).toEqual(['later']);
+    });
+
+    it('signs out here where the server has no session any more', async () => {
+      getMineMock.mockRejectedValue(new ApiRequestError(401, 'Sign in'));
+      const account = fakeAccount(user);
+      const {
+        model: [, { wantOwn }],
+      } = setup(undefined, account);
+      await flush();
+      await flush();
+      wantOwn();
+      await flush();
+      expect(account[1].sessionGone).toHaveBeenCalled();
+    });
+
+    it('loads the presets of the account once the browser or the Save window wants them, not before', async () => {
+      const account = fakeAccount();
+      const {
+        model: [{ $own }, { wantOwn, setBrowserOpen }],
+      } = setup(undefined, account);
+      await signIn(account);
+      expect(getMineMock).not.toHaveBeenCalled();
+      expect($own.value).toBeNull();
+      setBrowserOpen(true);
+      await flush();
+      expect(getMineMock).toHaveBeenCalledTimes(1);
+      expect($own.value?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+      // wanted once: no request again, and each sign-in after loads them
+      setBrowserOpen(false);
+      wantOwn();
+      expect(getMineMock).toHaveBeenCalledTimes(1);
+      account[0].$user.next(null);
+      await signIn(account);
+      expect(getMineMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('stars a preset of the account at once, and takes the star back where the request fails', async () => {
+      const account = fakeAccount();
+      const {
+        model: [{ $favorites }, { toggleFavorite, wantOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      jest.mocked(setFavorite).mockResolvedValueOnce(undefined);
+      toggleFavorite('x');
+      expect($favorites.value).toEqual(['x', 'f1']);
+      expect(setFavorite).toHaveBeenCalledWith('x', true);
+      expect(localStorage.getItem('presetFavorites')).toBeNull();
+      jest.mocked(setFavorite).mockRejectedValueOnce(new ApiRequestError(500, 'The favorite was not saved'));
+      toggleFavorite('f1');
+      expect($favorites.value).toEqual(['x']);
+      await flush();
+      // (back where it was)
+      expect($favorites.value).toEqual(['x', 'f1']);
+      expect(toast.error).toHaveBeenCalledWith('The favorite was not saved');
+    });
+
+    it('tells of a preset of a link not there, opens a popular one, and the link again at a sign-in', async () => {
+      getUrlPresetIdMock.mockReturnValue('hidden');
+      getTopPresetsMock.mockResolvedValue(['a'].map(listItem));
+      getPresetMock.mockImplementation((id) =>
+        id === 'hidden'
+          ? Promise.reject(new ApiRequestError(404, 'Preset not found'))
+          : Promise.resolve(preset(id, 0.5))
+      );
+      const account = fakeAccount();
+      const {
+        model: [{ $current, $linkMissing }],
+      } = setup(undefined, account);
+      const missing = jest.fn();
+      $linkMissing.subscribe(missing);
+      await flush();
+      await flush();
+      expect(missing).toHaveBeenCalledWith('preset');
+      expect(toast.error).not.toHaveBeenCalled();
+      expect($current.value?.id).toBe('a');
+
+      // its owner signs in: it opens
+      getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.3)));
+      await signIn(account);
+      await flush();
+      expect(getPresetMock).toHaveBeenLastCalledWith('hidden');
+      expect($current.value?.id).toBe('hidden');
+    });
+
+    // (signed in before the page: /api/me answers after the request of the link, the popular one still coming)
+    it('opens a popular preset where the link is not there again at a sign-in that cut the one coming', async () => {
+      getUrlPresetIdMock.mockReturnValue('gone');
+      getTopPresetsMock.mockResolvedValue(['a'].map(listItem));
+      const answers: (() => void)[] = [];
+      getPresetMock.mockImplementation((id) =>
+        id === 'gone'
+          ? Promise.reject(new ApiRequestError(404, 'Preset not found'))
+          : new Promise((resolve) => answers.push(() => resolve(preset(id, 0.5))))
+      );
+      const account = fakeAccount();
+      const {
+        model: [{ $current }],
+      } = setup(undefined, account);
+      await flush();
+      await flush();
+      expect(getPresetMock).toHaveBeenLastCalledWith('a');
+
+      await signIn(account);
+      await flush();
+      expect(getPresetMock.mock.calls.map(([id]) => id)).toEqual(['gone', 'a', 'gone', 'a']);
+      answers.forEach((answer) => answer());
+      await flush();
+      await flush();
+      expect($current.value?.id).toBe('a');
+    });
+
+    it('never opens the link again over a preset opened since', async () => {
+      getUrlPresetIdMock.mockReturnValue('hidden');
+      getTopPresetsMock.mockResolvedValue(['a'].map(listItem));
+      getPresetMock.mockImplementation((id) =>
+        id === 'hidden'
+          ? Promise.reject(new ApiRequestError(404, 'Preset not found'))
+          : Promise.resolve(preset(id, 0.5))
+      );
+      const account = fakeAccount();
+      const {
+        model: [{ $current }, { loadById }],
+      } = setup(undefined, account);
+      await flush();
+      await flush();
+      await loadById('b');
+      await flush();
+      expect($current.value?.id).toBe('b');
+      getPresetMock.mockClear();
+      await signIn(account);
+      await flush();
+      expect(getPresetMock).not.toHaveBeenCalledWith('hidden');
+      expect($current.value?.id).toBe('b');
+    });
+
+    it('asks the track for the clip of a link not there at a sign-in, over a free track alone', async () => {
+      getTopPresetsMock.mockResolvedValue(['a'].map(listItem));
+      getPresetMock.mockImplementation((id) => Promise.resolve(preset(id, 0.5)));
+      const account = fakeAccount();
+      const { track } = setup(undefined, account);
+      await flush();
+      track[0].$linkMissing.next('hidden');
+      // (the clip a preset opened in the track: the track tells whether it is free)
+      track[0].$clip.next({ ...track[0].$clip.value, notes: [[0, CLIP_PPQ, 60, 100]] });
+      await signIn(account);
+      await flush();
+      expect(track[1].loadById).toHaveBeenCalledWith('hidden', { ifFree: true });
+    });
+
+    it('asks for the presets of the account again where they are wanted after a load that failed', async () => {
+      getMineMock.mockRejectedValueOnce(new Error('Network down'));
+      const account = fakeAccount();
+      const {
+        model: [{ $own }, { wantOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      expect(toast.error).toHaveBeenCalledWith('Network down');
+      expect($own.value).toBeNull();
+      wantOwn();
+      await flush();
+      expect(getMineMock).toHaveBeenCalledTimes(2);
+      expect($own.value?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+      // (loaded: asked no more)
+      wantOwn();
+      await flush();
+      expect(getMineMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('makes own presets private or public, as a user chose it', async () => {
+      const { features } = recordAnalytics();
+      jest.mocked(setPresetsVisibility).mockResolvedValue({ changed: ['p2'], taken: [], duplicate: [] });
+      const account = fakeAccount();
+      const {
+        model: [{ $own }, { setVisibility, wantOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      await expect(setVisibility(['p2'], true)).resolves.toEqual({
+        changed: ['p2'],
+        taken: [],
+        duplicate: [],
+      });
+      expect(setPresetsVisibility).toHaveBeenCalledWith(['p2'], true);
+      expect($own.value?.find(({ id }) => id === 'p2')?.private).toBe(true);
+      expect(features()).toContain('preset:make_private');
+    });
+
+    it('tells no use where no preset changed: each a name or a sound a public preset has', async () => {
+      const { features } = recordAnalytics();
+      jest.mocked(setPresetsVisibility).mockResolvedValue({ changed: [], taken: ['p1'], duplicate: ['p3'] });
+      const account = fakeAccount();
+      const {
+        model: [{ $own }, { setVisibility, wantOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      await setVisibility(['p1', 'p3'], false);
+      expect($own.value?.find(({ id }) => id === 'p1')?.private).toBe(true);
+      expect(features()).not.toContain('preset:make_public');
+    });
+
+    it('tells the track the clips that followed own presets made private or public', async () => {
+      jest.mocked(setPresetsVisibility).mockResolvedValue({
+        changed: ['p2'],
+        taken: [],
+        duplicate: [],
+        clips: [{ id: 'c2', private: true, to: 'c7' }],
+      });
+      const account = fakeAccount();
+      const {
+        model: [, { setVisibility }],
+        track,
+      } = setup(undefined, account);
+      await signIn(account);
+      track[0].$id.next('c2');
+      track[0].$clipPrivate.next(true);
+      await setVisibility(['p2'], false);
+      expect(track[1].clipsFollowed).toHaveBeenCalledWith([{ id: 'c2', private: true, to: 'c7' }]);
+      expect(track[0].$id.value).toBe('c7');
+      expect(track[0].$clipPrivate.value).toBe(false);
+    });
+
+    it('tells the track nothing where no clip followed them', async () => {
+      jest.mocked(setPresetsVisibility).mockResolvedValue({ changed: ['p2'], taken: [], duplicate: [] });
+      const account = fakeAccount();
+      const {
+        model: [, { setVisibility }],
+        track,
+      } = setup(undefined, account);
+      await signIn(account);
+      await setVisibility(['p2'], true);
+      expect(track[1].clipsFollowed).not.toHaveBeenCalled();
+    });
+
+    it('deletes own presets: out of Mine and Favorites, the current one no preset any more', async () => {
+      const { features } = recordAnalytics();
+      getPresetMock.mockResolvedValue(preset('p1', 0.5));
+      jest.mocked(deletePresets).mockResolvedValue({ deleted: ['p1'] });
+      getMineMock.mockResolvedValue({ presets: [own('p1', true), own('p2')], favorites: ['p1'] });
+      const account = fakeAccount();
+      const {
+        model: [{ $own, $mine, $favorites, $current }, { deleteOwn, loadById, wantOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      await loadById('p1');
+      await flush();
+      expect($current.value?.id).toBe('p1');
+      await deleteOwn(['p1']);
+      expect($own.value?.map(({ id }) => id)).toEqual(['p2']);
+      expect($mine.value).toEqual(['p2']);
+      expect($favorites.value).toEqual([]);
+      expect($current.value).toBeNull();
+      expect(features()).toContain('preset:delete');
+    });
+
+    it('tells a private save apart, its row first in Mine of the account without loading them again', async () => {
+      const { features } = recordAnalytics();
+      const account = fakeAccount();
+      const {
+        model: [{ $mine, $own }, { setSaved, wantOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      setSaved({ id: 'p3', name: 'Three', private: true, own: true, dataFeatures: [] });
+      expect(features()).toContain('preset:save_private');
+      expect($mine.value[0]).toBe('p3');
+      expect($own.value?.map(({ id, private: isPrivate }) => [id, isPrivate])).toEqual([
+        ['p3', true],
+        ['p1', true],
+        ['p2', false],
+      ]);
+      // a sound of the account saved before (not overwritten): who sees it as the save made it, where it is; nothing
+      // written, a save as any other
+      setSaved({ id: 'p2', name: 'Two', private: true, existed: true, own: true });
+      expect(features().filter((feature) => feature === 'preset:save_private')).toHaveLength(1);
+      expect(features()).toContain('preset:save');
+      expect($own.value?.map(({ id, private: isPrivate }) => [id, isPrivate])).toEqual([
+        ['p3', true],
+        ['p1', true],
+        ['p2', true],
+      ]);
+      expect(getMineMock).toHaveBeenCalledTimes(1);
+      // one saved before they don't have: they load again
+      setSaved({ id: 'p9', name: 'Nine', own: true });
+      await flush();
+      expect(getMineMock).toHaveBeenCalledTimes(2);
+    });
+
+    // (an answer asked before a save would put Mine back as it was before it)
+    it('asks Mine again where a save changes it while it loads, the answer of before left', async () => {
+      const account = fakeAccount();
+      const {
+        model: [{ $own, $ownLoading }, { setSaved, wantOwn, loadOwn }],
+      } = setup(undefined, account);
+      wantOwn();
+      await signIn(account);
+      let answer: (mine: { presets: OwnPresetItem[]; favorites: string[] }) => void = () => undefined;
+      getMineMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      getMineMock.mockResolvedValueOnce({ presets: [own('p3'), own('p1', true), own('p2')], favorites: [] });
+      void loadOwn();
+      expect($ownLoading.value).toBe(true);
+      setSaved({ id: 'p3', name: 'Three', own: true, dataFeatures: [] });
+      expect($own.value?.map(({ id }) => id)).toEqual(['p3', 'p1', 'p2']);
+      // (asked again: the answer of now has it)
+      expect(getMineMock).toHaveBeenCalledTimes(3);
+      await flush();
+      expect($ownLoading.value).toBe(false);
+      answer({ presets: [own('p1', true), own('p2')], favorites: [] });
+      await flush();
+      expect($own.value?.map(({ id }) => id)).toEqual(['p3', 'p1', 'p2']);
+    });
+  });
+});
+
+describe('undoFavorite', () => {
+  it('puts a star back where it was before the click, the others as they are now', () => {
+    expect(undoFavorite(['a', 'c'], ['a', 'b', 'c'], 'b')).toEqual(['a', 'b', 'c']);
+    // one starred since stays first
+    expect(undoFavorite(['n', 'a', 'c'], ['a', 'b', 'c'], 'b')).toEqual(['n', 'a', 'b', 'c']);
+    // a star the click added goes
+    expect(undoFavorite(['b', 'a'], ['a'], 'b')).toEqual(['a']);
+  });
+});
+
+describe('ownSaved', () => {
+  const row = (id: string, isPrivate = false): OwnPresetItem => ({
+    ...fullItem(id),
+    uniqueUsers: 3,
+    private: isPrivate,
+    savedAt: '2026-12-01T00:00:00.000Z',
+  });
+  const own = [row('a'), row('b', true)];
+
+  it('puts a preset saved now first, as saved, a new one with no listeners', () => {
+    const rows = ownSaved(own, { id: 'n', name: 'New', own: true, private: true, dataFeatures: [] }, 'now');
+    expect(rows?.[0]).toMatchObject({ id: 'n', name: 'New', private: true, uniqueUsers: 0, savedAt: 'now' });
+    expect(rows?.slice(1)).toEqual(own);
+    const again = ownSaved(own, { id: 'b', name: 'B2', dataFeatures: [] }, 'now');
+    expect(again?.map(({ id, name, uniqueUsers }) => [id, name, uniqueUsers])).toEqual([
+      ['b', 'B2', 3],
+      ['a', 'a', 3],
+    ]);
+  });
+
+  it('leaves a sound saved before where it is, who sees it as the save made it', () => {
+    expect(ownSaved(own, { id: 'a', name: 'a', own: true, private: true })).toEqual([
+      row('a', true),
+      row('b', true),
+    ]);
+    // one they don't have: they load again
+    expect(ownSaved(own, { id: 'x', name: 'x', own: true })).toBeNull();
+  });
+
+  it('leaves them as they are for a preset of another', () => {
+    expect(ownSaved(own, { id: 'x', name: 'x' })).toBe(own);
   });
 });

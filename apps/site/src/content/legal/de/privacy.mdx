@@ -2,7 +2,7 @@
 title: 'Datenschutzerklärung von Chisper, dem kostenlosen Online-Synth'
 h1: 'Datenschutzerklärung'
 description: 'Was Chisper über dich speichert und warum: das Konto per E-Mail-Code oder Google, deine Presets, die Nutzungsstatistik und wie du sie löschen lässt.'
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 Chisper ist ein kostenloser Synthesizer in deinem Browser, gemacht von Qvantor. Du kannst ihn spielen, Presets
@@ -12,11 +12,11 @@ verarbeitet, wie lange es bleibt und wie du es löschen lässt.
 ## Ohne Konto
 
 - **In deinem Browser.** Deine Einstellungen, die Zuweisungen von MIDI Learn, deine Favoriten, die Presets, die du
-  zuletzt geöffnet hast, der Clip der Piano Roll und die Schlüssel, mit denen du deine gespeicherten Presets
-  bearbeitest, bleiben im Speicher des Browsers, auf deinem Gerät. Ein Bearbeitungsschlüssel geht nur mit einer
-  Änderung seines Presets an Chisper.
-- **Presets und Clips, die du speicherst.** Ein Preset oder ein Clip, den du speicherst, ist öffentlich: Jeder mit
-  seinem Link kann ihn öffnen, und ein Preset erscheint in der Liste der Presets. Chisper speichert dazu einen
+  zuletzt geöffnet hast, der Clip der Piano Roll und die Schlüssel, mit denen du deine gespeicherten Presets und
+  Clips bearbeitest, bleiben im Speicher des Browsers, auf deinem Gerät. Ein Bearbeitungsschlüssel geht nur mit einer
+  Änderung seines Presets oder Clips an Chisper, oder wenn du dich anmeldest (unten).
+- **Presets und Clips, die du speicherst.** Ein Preset oder ein Clip, den du ohne Konto speicherst, ist öffentlich:
+  Jeder mit seinem Link kann ihn öffnen, und ein Preset erscheint in der Liste der Presets. Chisper speichert dazu einen
   gesalzenen Hash deiner IP-Adresse (um zu begrenzen, wie oft man speichern kann) und einen Hash seines
   Bearbeitungsschlüssels. Ein Preset, das keine paar Zuhörer gefunden hat, die bei ihm bleiben, wird 90 Tage
   gelöscht, nachdem sein Autor es zuletzt gespeichert, geändert oder geöffnet hat; ein Clip 180 Tage, nachdem er
@@ -53,8 +53,21 @@ verarbeitet, wie lange es bleibt und wie du es löschen lässt.
 Das Konto ist freiwillig. Du meldest dich mit einem Code an, der an deine E-Mail-Adresse geht, oder mit Google.
 
 - **Was es enthält:** deine E-Mail-Adresse, deinen Namen, wenn du dich mit Google angemeldet hast (nicht sein Bild),
-  wann das Konto angelegt wurde und wie du dich angemeldet hast, und die Presets und Clips, die du angemeldet
-  speicherst. Presets, die du vor der Anmeldung gespeichert hast, gehören nicht zum Konto.
+  wann das Konto angelegt wurde und wie du dich angemeldet hast, die Presets und Clips, die du angemeldet speicherst,
+  und deine Favoriten.
+- **Deine erste Anmeldung in einem Browser.** Die Presets und Clips, die von diesem Browser aus gespeichert wurden (die,
+  für die er Bearbeitungsschlüssel hat), und seine Favoriten gehen in dein Konto über, und der Browser vergisst sie:
+  Chisper löscht die Hashes ihrer Bearbeitungsschlüssel, von da an bearbeitet sie das Konto. Ein Preset, dessen Sound
+  dein Konto schon hat, und ein Clip, dessen Noten es schon hat, bleiben, wie sie waren, und der Browser behält ihre
+  Bearbeitungsschlüssel. Die Presets, die du zuletzt geöffnet hast, bleiben im Browser. Abmelden gibt ihm nichts zurück.
+- **Privat oder öffentlich.** Ein Preset deines Kontos ist öffentlich oder privat, wie du es beim Speichern wählst und
+  später änderst. Ein Clip ebenso, wie du es beim ersten Speichern wählst; danach ändert er sich mit den Presets deines
+  Kontos, die sich mit ihm öffnen (er bleibt öffentlich, solange sich ein öffentliches Preset, ein Preset von jemand
+  anderem oder ein Pack mit ihm öffnet). Ein privates öffnet sich nur für dich: Es steht in keiner Liste, Suche und
+  keinem Pack, auch nicht in den Favoriten anderer, seine Hörvorgänge werden nicht gezählt, und sein Link öffnet sich
+  für niemanden sonst. Ein Preset oder ein Clip eines Kontos wird nie mangels Zuhörer gelöscht: Es bleibt, bis du es
+  löschst (**Delete** in Mine oder auf seiner Karte, sofort und endgültig, mit seinem Clip, wenn der privat ist und
+  nichts anderes ihn öffnet) oder das Konto.
 - **Anmeldecodes.** Ein Code hat 6 Ziffern und gilt 10 Minuten, höchstens 3 Versuche. Chisper speichert einen Hash mit
   Schlüssel von ihm, nie den Code, und löscht ihn, sobald er benutzt ist, oder einen Tag, nachdem er abgelaufen ist. Die
   E-Mail mit dem Code versendet Mailtrap.
@@ -72,10 +85,12 @@ Das Konto ist freiwillig. Du meldest dich mit einem Code an, der an deine E-Mail
 ## Dein Konto löschen
 
 **Delete account** im Kontofenster (die Taste oben rechts im Synth) löscht sofort und endgültig dein Konto, seine
-Sitzungen und Anmeldecodes und jedes Preset und jeden Clip, die du darin angemeldet gespeichert hast: Ihre Links
-funktionieren für niemanden mehr. Ein Preset oder ein Clip, der auch ein Sound eines Packs der Seite ist, bleibt, ohne
-Besitzer, ebenso ein Clip, mit dem sich ein Preset öffnet, das nicht in deinem Konto gespeichert ist. Kopien in den
-Sicherungen der Datenbank verschwinden, wenn diese Sicherungen ablaufen.
+Sitzungen und Anmeldecodes, deine Favoriten und jedes Preset und jeden Clip des Kontos: Ihre Links funktionieren für
+niemanden mehr. Ein Preset, das auch ein Sound eines Packs der Seite ist, bleibt ohne Besitzer: öffentlich, wenn es
+das war, sonst für alle wie gelöscht, in keiner Liste, Suche und keinem Pack, und sein Link öffnet sich für niemanden.
+Ein öffentlicher Clip, der auch ein Sound eines Packs der Seite ist oder mit dem sich ein Preset öffnet, das nicht zu
+deinem Konto gehört, bleibt ebenfalls, ohne Besitzer; jedes andere Preset und jeder andere Clip geht mit. Kopien in
+den Sicherungen der Datenbank verschwinden, wenn diese Sicherungen ablaufen.
 
 ## Wer die Daten für Chisper verarbeitet
 

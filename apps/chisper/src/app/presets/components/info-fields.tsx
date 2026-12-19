@@ -17,7 +17,7 @@ import {
   savedPresetInfoSchema,
   TAG_SLUGS,
 } from '@chisper/preset-schema';
-import { SCREEN_LINE, ScreenHead } from '../../common/components';
+import { ScreenHead } from '../../common/components';
 import { toggled } from '../hooks/use-preset-browser';
 import { ChipRow, RowLabel, SlugChips, TagChips } from './preset-filters';
 
@@ -50,18 +50,29 @@ export const infoOfDraft = (draft: InfoDraft): PresetInfo | null => {
 const descriptionProblem = (text: string) =>
   hasLink(text) ? DESCRIPTION_LINK_MESSAGE : profaneDescription(text);
 
-// the description, the last row of the screen
+// the description, a box under the chips
 const Field = styled(ScreenHead)`
-  border-top: ${SCREEN_LINE};
-  border-bottom: none;
-  padding: 2px 3px 2px 0;
+  margin: 2px 11px 10px;
+  padding: 0 3px 0 0;
+  border: 1px solid ${colors.primaryDarkMediumContrast};
+  border-radius: 2px;
 
   &.error {
-    border-top-color: ${colors.red};
+    border-color: ${colors.red};
   }
 
   textarea {
     resize: none;
+  }
+
+  /* (its count inside the box, at its bottom right: antd hangs it under the field) */
+  .ant-input-suffix {
+    align-self: flex-end;
+  }
+
+  .ant-input-data-count {
+    position: static;
+    padding: 0 8px 4px 0;
   }
 `;
 
