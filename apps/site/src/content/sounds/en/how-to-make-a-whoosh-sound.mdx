@@ -1,0 +1,218 @@
+---
+title: 'How to Make a Whoosh Sound Effect That Lands on Your Cut'
+h1: 'How to make a whoosh sound effect for a transition'
+description: 'A whoosh is noise that swells while a filter sweeps up and back. Build one, time its peak to your cut and open 14 free whooshes and transitions as presets.'
+nav: 'How to make a whoosh sound'
+updated: 2026-12-24
+preset: whoosh-fast
+cover:
+  src: ../covers/how-to-make-a-whoosh-sound.webp
+  alt: 'Five transition sounds side by side as bundles of bright threads: a short swish, a fast whoosh, a fluttering one and a long fly-by climb to a glowing peak and sink back, and a downlifter starts at the top and falls'
+---
+A whoosh is noise that swells and fades while a filter sweeps up and back down. To make one on a synth, take white
+noise, give its volume a rise and a fall of a few tenths of a second each, and send it through a band-pass filter that
+climbs to its highest point when the noise is loudest. Pan it from one side to the other and add a little reverb. In a
+video, the loudest moment goes on the cut, so the number you need is how long the whoosh takes to reach it. On a synth
+that is one knob: **Attack**.
+
+This page builds a whoosh from an empty synth, shows how to fit it to a cut, and has 14 free ones to open, from a swish
+that peaks after a tenth of a second to a riser that climbs for six seconds. Each is a preset in Chisper, our free synth
+that runs in the browser with nothing to install, so you can change it and save it as a WAV. You can hear them all first
+on the [page of the free pack](/packs/whooshes-transitions-wind/).
+
+## The whoosh recipe in one minute
+
+1. **Noise.** White noise makes an airy whoosh, pink noise a darker one. Noise holds every frequency at once, so the
+   filter always has something to let through.
+2. **A volume that rises and falls.** ENV 1 is the envelope of the volume: **Attack** is the rise, **Decay** the fall,
+   and **Sustain** stays at 0. In all the whooshes below the rise starts slowly and then speeds up, like something
+   coming closer.
+3. **A filter that opens and closes.** A band-pass filter lets one band of the noise through. A second envelope, ENV 2,
+   raises its **Cutoff** and brings it back down. With about the same **Attack** as ENV 1, the whoosh is brightest when
+   it is loudest.
+4. **A move across the speakers.** A third envelope, ENV 3, turns the **Pan** of the noise from left to right while the
+   sound lasts.
+5. **A little reverb.** Its **Mix** is 8 to 32% in the whooshes below.
+
+The filter copies what moving air does. Air that flows past a stick or a rope breaks into whirls, and they make a tone
+that goes up an octave each time the speed doubles and gets lower as the thing gets thicker (Wikipedia calls it the
+[Aeolian sound](https://en.wikipedia.org/wiki/Aeolian_sound)). So for something small and fast, start the filter high
+and keep the times short; for something big and heavy, start it low and take longer.
+
+## What each knob does to a whoosh
+
+| You want | Change this | In the whooshes below |
+|---|---|---|
+| A longer run-up to the loudest moment | **Attack** of ENV 1, and of ENV 2 with it | 0.11 to 1.15 s |
+| A longer tail | **Decay** of ENV 1 and ENV 2 | 0.2 to 1.4 s |
+| Something bigger and heavier | A lower **Cutoff**, pink noise | *Whoosh Deep* starts at 110 Hz, *Swish* at 1.5 kHz |
+| A brighter peak | The amount of ENV 2 on **Cutoff** | 2 to 5 octaves up |
+| A whistle in the air | **Q** of the filter (**Res** on a low-pass) | **Q** from 0.8 to 2.2; **Res** 15 in *Whoosh Sci-Fi* |
+| The other direction, right to left | **Pan** of **Noise** and the amount of ENV 3 on it, each to the other side | Six of the eight go from left to right. For *Whoosh Fast*, set **Pan** to 35 R and the amount to −70% (*Whoosh Fly-by* moves with LFO 1 in place of ENV 3) |
+| A flutter, like wings | An LFO on the **Gain** of **Noise** | 13 times a second, faster at the peak |
+| A spin around the listener | An LFO on **Pan** | 2.5 turns a second, 6.6 at the peak |
+
+## Make the whoosh land on the cut
+
+A saved file of any of the eight whooshes below starts with the note, and its loudest moment comes as many seconds later
+as **Attack** of ENV 1 says, give or take a frame at 30 fps. So place the file on the timeline to start that much before
+the cut. To count in frames, multiply the seconds by the frame rate of your video:
+
+| Preset | **Attack** | 24 fps | 30 fps | 60 fps |
+|---|---|---|---|---|
+| *Swish* | 0.11 s | 3 frames | 3 | 7 |
+| *Whoosh Fast* | 0.3 s | 7 frames | 9 | 18 |
+| *Whoosh Magic* | 0.5 s | 12 frames | 15 | 30 |
+| *Whoosh Flutter* | 0.55 s | 13 frames | 17 | 33 |
+| *Whoosh Sci-Fi* | 0.6 s | 14 frames | 18 | 36 |
+| *Whoosh Deep* | 0.7 s | 17 frames | 21 | 42 |
+| *Whoosh Swirl* | 1 s | 24 frames | 30 | 60 |
+| *Whoosh Fly-by* | 1.15 s | 28 frames | 35 | 69 |
+
+If the move on the screen takes longer or shorter than that, change the whoosh. Five knobs hold its time, and they
+go together. Here they are for *Whoosh Fast*:
+
+| Knob | Half as long | As it opens | Twice as long |
+|---|---|---|---|
+| **Attack** of ENV 1 (volume) | 0.15 s | 0.3 s | 0.6 s |
+| **Decay** of ENV 1 | 0.21 s | 0.42 s | 0.84 s |
+| **Attack** of ENV 2 (filter) | 0.14 s | 0.28 s | 0.56 s |
+| **Decay** of ENV 2 | 0.25 s | 0.5 s | 1 s |
+| **Attack** of ENV 3 (pan) | 0.36 s | 0.72 s | 1.44 s |
+
+The note has to last as long as **Attack** and **Decay** of ENV 1 together. If it ends sooner, the whoosh is cut off.
+
+## 14 whooshes and transitions, preset by preset
+
+All 14 come from the pack [Free Whoosh Sound Effects & Transitions](/packs/whooshes-transitions-wind/), which also has
+six wind ambiences. The numbers are the settings of each preset: how long the volume rises and falls, and how far the
+filter opens.
+
+### Whooshes that pass by
+
+| Whoosh | What you hear | The numbers |
+|---|---|---|
+| <OpenPreset preset='swish' inline /> | A short bright swish, like a swung stick: swings, swipes, fast UI moves | 0.11 s up, 0.2 s down, 1.5 to 7 kHz |
+| <OpenPreset preset='whoosh-fast' inline /> | An airy pass from left to right: cuts, swipes, titles | 0.3 s up, 0.42 s down, 380 Hz to 4.5 kHz |
+| <OpenPreset preset='whoosh-fly-by' inline /> | A long pass from far left to far right: vehicles, changes of scene | 1.15 s up, 1.25 s down, 260 Hz to 4.2 kHz |
+| <OpenPreset preset='whoosh-deep' inline /> | Pink noise over a low sine, through a soft clip distortion: trailers, slow motion, logos | 0.7 s up, 0.95 s down, 110 Hz to 1.5 kHz |
+| <OpenPreset preset='whoosh-swirl' inline /> | A pass that spins from side to side, faster as it swells: magic, portals | 1 s up, 1.4 s down, 450 Hz to 3.6 kHz |
+| <OpenPreset preset='whoosh-flutter' inline /> | Pink noise chopped by an LFO: wings, capes, flags | 0.55 s up, 0.8 s down, 650 Hz to 4.1 kHz |
+| <OpenPreset preset='whoosh-sci-fi' inline /> | A resonant low-pass filter that whistles, with echoes from side to side: spaceships, HUDs | 0.6 s up, 0.9 s down, 180 Hz to 6.2 kHz |
+| <OpenPreset preset='whoosh-magic' inline /> | Noise and two notes of detuned sines that rise two octaves into echoes: spells, fantasy | 0.5 s up, 1.3 s down, 500 Hz to 9.3 kHz |
+
+### Risers, sweeps and a downlifter
+
+These lead into a cut or out of one, so the cut goes at a different place in each.
+
+| Transition | What you hear | Where the cut goes |
+|---|---|---|
+| <OpenPreset preset='reverse-riser' inline /> | A hiss that starts almost silent, rushes up and stops, like a cymbal played backwards | At its end, 2.5 s in |
+| <OpenPreset preset='swoosh-up' inline /> | A short rise from the left to the centre that stops into a long reverb: titles, logos | At its top, 1.2 s in |
+| <OpenPreset preset='noise-riser-pulse' inline /> | Noise that climbs and pulses, from 4 times a second to about 35 | At its end, 4 s in |
+| <OpenPreset preset='supersaw-riser' inline /> | A chord of detuned saws and noise that climbs an octave | At its end, 6 s in |
+| <OpenPreset preset='filter-sweep' inline /> | A narrow band of noise that goes from 200 Hz up to 8 kHz and back | At its top, just under 2 s in |
+| <OpenPreset preset='downlifter' inline /> | Bright noise that falls and darkens for 3 seconds | At its start |
+
+## Build a whoosh from Init
+
+<Try title='A whoosh from Init' preset='whoosh-fast'>
+
+1. Load *Init* (the circular arrow by the preset's name). Click the title of Osc 1 to switch it off, and the title of
+   **Noise** to switch it on. Hold <kbd>Q</kbd>: a steady hiss. (On a phone, hold a key of the on-screen piano.)
+2. Click the **ENV 1** tab. Turn **Hold** and **Sustain** to 0, **Attack** to about 0.3 s and **Decay** to about 0.4 s.
+   Hold <kbd>Q</kbd> for a second: the hiss swells and fades.
+3. Switch the filter on with a click on its title, click the name of its type and pick **Biquad BP** under
+   **Band Pass**. Turn **Cutoff** to about 400 Hz and **Q** to about 1, then turn the **Gain** of **Noise** all the way
+   up. The hiss is now a dull swell.
+4. Drag the **ENV 2** tab onto **Cutoff**. Drag the small dot at the top left of that knob down until its top value
+   reads about 4 kHz. Turn **Attack** of ENV 2 to about 0.3 s and hold <kbd>Q</kbd> again.
+5. Drag the **ENV 3** tab onto the **Pan** of **Noise**. Turn that **Pan** to about 25 L and **Attack** of ENV 3 to
+   about 0.7 s.
+
+You should hear the noise come in dull on the left, get loud and bright in the middle and go dark again on the right.
+Any key plays the same whoosh, because the noise doesn't follow the pitch of the keys. The preset below adds a rise that
+starts slowly, a wider move across the speakers and some reverb.
+
+</Try>
+
+<Try title='Make it twice as long' preset='whoosh-fast'>
+
+1. Open *Whoosh Fast* with the button at the end of this box and hold <kbd>Q</kbd> for a second.
+2. Click the **ENV 1** tab. Turn **Attack** from 0.3 s to 0.6 s and **Decay** from 0.42 s to 0.84 s. Hold <kbd>Q</kbd>
+   for two seconds.
+3. Now do the same for the other two: **ENV 2** with **Attack** at 0.56 s and **Decay** at 1 s, **ENV 3** with
+   **Attack** at 1.44 s. Hold <kbd>Q</kbd> for two seconds again.
+4. To save it as a file, click **Clip** beside the on-screen piano and drag the right edge of the note until it is one
+   and a half beats long (the clip plays at 60 BPM, so a beat is a second). Then click **.wav** in the header of the
+   piano roll, and **Export** in the dialog.
+
+After step 2 the whoosh is longer, but quiet and dull: the filter has mostly closed again by the time the volume gets to
+its top. After step 3 it is the same whoosh in slow motion, with its loudest moment at 0.6 s, 18 frames in at 30 fps. To
+set a time exactly, double-click the knob and type it in milliseconds: 600 is 0.6 s.
+
+</Try>
+
+<Try title='Turn the whoosh into a riser' preset='noise-riser-pulse'>
+
+1. Open *Whoosh Fast* from the table above. (The button at the end of this box opens a finished riser to compare with.)
+2. In **ENV 1**, turn **Attack** to 2.5 s and **Sustain** to 100. Do the same in **ENV 2**.
+3. In **ENV 3**, turn **Attack** to 2.5 s.
+4. Hold <kbd>Q</kbd> for two and a half seconds, then let go.
+5. To save it, click **Clip**, drag the right edge of the note until it is two and a half beats long (the clip grows
+   with it), and click **.wav**, then **Export**.
+
+You should hear the noise climb for as long as you hold the key and stop as you let go, with a little reverb after it.
+In a video, the end of the note goes on the cut, 2.5 s into the file. The preset below climbs for 4 seconds and adds an
+LFO that pulses the volume faster and faster.
+
+</Try>
+
+## How to save a whoosh as a WAV
+
+Each of the 14 presets comes with a short clip. Open the preset, click **Clip** beside the on-screen piano to open the
+piano roll, then **.wav** in its header. (On a phone, tap **CLIP** at the top; the key without a label beside **Save**
+is the export.) The file is the clip played by the sound as it is now, so it has the knobs you changed. (On a computer,
+the card of a preset in the Presets window has a **.wav** too, but that one plays the preset as it was saved.) In the
+dialog, pick **Clip + tail** as the length: it keeps the reverb and the echoes that sound on after the clip. You also
+choose 16-bit, 24-bit or 32-bit float, and 44.1 or 48 kHz. **Export** makes the file. All the steps are in [the
+manual](/manual/getting-started/#how-do-i-export-a-clip-as-a-wav).
+
+## Questions people ask
+
+### How long should a whoosh be?
+
+As long as the move it goes with. For a swipe or a hard cut, take a short one: *Swish* lasts about 0.3 s and *Whoosh
+Fast* about 0.7 s. For a slow reveal or something flying past, take *Whoosh Deep* (about 1.7 s) or *Whoosh Fly-by*
+(2.4 s). The reverb rings a little longer.
+
+### What is the difference between a whoosh and a riser?
+
+A whoosh passes by: it swells, peaks and fades, and the cut goes on the peak. A riser only climbs, and the cut goes
+where it stops. In a music track it usually stops on the first beat of a new part. To time it in bars, press **BPM**
+beside each of the three envelopes: their times turn into note values at the tempo of the piano roll.
+
+### Can I record a whoosh instead?
+
+Yes. Wave something flat, such as a book, quickly past a microphone. The advantage of a synth is that you set how long
+the whoosh takes to peak, and can change it later.
+
+### Can I use these whooshes in my video or game?
+
+Yes. The sounds of the pack are free and royalty free (CC0): use them in games, videos and apps, commercial ones
+included, with no credit.
+
+### Do I need to install a plugin or buy a synth?
+
+No. Chisper runs in Chrome, Edge, Firefox or Safari (16.4 or later), on a computer, a Chromebook or a phone. You don't
+need an account to play, change and export a sound.
+
+## Next steps
+
+- How envelopes, LFOs and their amounts work, with more exercises: [Modulation](/manual/modulation-envelopes-lfo/).
+- Another sound that passes by you: [How to make a lightsaber sound](/sound-design/how-to-make-a-lightsaber-sound/).
+- The other sounds a game needs, event by event: [Sound effects for games](/sound-design/sound-effects-for-games/).
+- Hear all 20 sounds of the pack, with its winds, and open the one you like:
+  [Free Whoosh Sound Effects & Transitions](/packs/whooshes-transitions-wind/).
+- Or [open *Whoosh Fast* in Chisper](/?preset=b59cf13d-aeab-4e60-90bc-d9e5b10e03c2&ref=seo-how-to-make-a-whoosh-sound)
+  and fit it to your cut.

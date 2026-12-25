@@ -1,0 +1,190 @@
+---
+title: 'Sonido de sable de luz: encendido, zumbido y choque'
+h1: 'Cómo hacer el sonido de un sable de luz, del zumbido al choque'
+description: 'Un sable de luz suena a zumbido grave y áspero. Crea el zumbido y da forma al encendido, los movimientos y el choque con 8 presets gratis; guárdalos en WAV.'
+nav: 'Sonido de sable de luz'
+updated: 2026-12-24
+preset: energy-sword
+cover:
+  src: ../covers/how-to-make-a-lightsaber-sound.webp
+  alt: 'Cinco sonidos de una espada láser uno junto a otro como hilos de luz, sus armónicos, los graves abajo y los agudos arriba: estables cuando se enciende y zumba, arqueados arriba y abajo por dos movimientos, rotos en un choque, curvados hacia abajo cuando se apaga'
+---
+El sonido de un sable de luz es un zumbido grave y constante con un tono áspero encima. Un movimiento de la hoja hace
+que el zumbido suene más fuerte y más agudo a medida que la hoja se acerca, y luego su altura baja cuando pasa, como
+baja el tono de la sirena de una ambulancia que pasa a tu lado (el efecto Doppler). Un sintetizador construye el
+zumbido con dos capas, un tono grave y una onda de pulso estrecha que suena áspera, y le da forma en el tiempo con
+envolventes y LFO, los controles que cambian un sonido mientras suena una nota. En los presets de esta página, la hoja
+se enciende con un siseo mientras su altura sube hasta el zumbido y se apaga mientras su altura cae, y un choque es una
+ráfaga de ruido que chisporrotea.
+
+Esta página construye esas dos capas desde Init, y luego cambia el encendido y los movimientos de presets ya hechos.
+Cada parte, también el choque, se abre como preset en Chisper, un sintetizador gratis que funciona en el navegador sin
+instalar nada. Todas se pueden escuchar antes en la [página del pack gratis](/es/packs/power-up-power-down-energy-sword-sfx/),
+que también tiene un loop sin cortes de 8 segundos del zumbido. Son espadas láser propias, hechas con el sintetizador. No llevan ningún sonido de las películas, y Chisper no
+está afiliado a Star Wars ni a Lucasfilm, ni cuenta con su respaldo.
+
+## Cómo se hizo el sonido original del sable de luz
+
+El diseñador de sonido Ben Burtt hizo el primer sonido del sable de luz para *Star Wars* (1977) con dos grabaciones: el
+zumbido de los motores de unos viejos proyectores de cine que giraban en vacío, y la interferencia que captó un
+micrófono al pasar por detrás del cinescopio de un televisor. En la colección en laserdisc de 1993, citada en
+[Wikipedia en inglés](https://en.wikipedia.org/wiki/Lightsaber), describió el resultado como una mezcla de esos dos
+sonidos «al cincuenta por ciento». Para los movimientos, el tono se reprodujo en un altavoz y se grabó con un micrófono
+en movimiento, lo que produjo la subida y la bajada de la altura.
+
+Los presets de esta página rehacen cada una de esas partes en un sintetizador:
+
+| En la película | En un sintetizador |
+|---|---|
+| El zumbido de los motores del proyector | Una sierra grave, con una senoidal una octava por debajo, del suboscilador |
+| La interferencia del televisor | Una onda de pulso estrecha, unos cents por encima de la sierra |
+| El micrófono que pasa frente al altavoz | Un LFO que sube la altura y el volumen, y luego deja caer la altura |
+
+## La receta del sable de luz en un minuto
+
+1. **Un tono grave.** Una sierra con dos voces, un poco desafinadas para que el zumbido nunca esté del todo quieto, y
+   una senoidal una octava por debajo, del suboscilador.
+2. **Un tono áspero.** Una onda de pulso que está arriba solo el 6,25 % de cada ciclo. Un pulso más estrecho pone más
+   energía en los armónicos altos, así que suena fino y áspero. Afínalo unos cents por encima de la sierra.
+3. **Un filtro y un poco de distorsión.** Un filtro paso bajo evita que el tono áspero se vuelva chillón, y una
+   distorsión soft clip hace las capas más densas.
+4. **Una envolvente para el encendido y el apagado.** Sube la altura cuando pulsas la tecla y la vuelve a bajar cuando
+   la sueltas: en *Energy Sword* los osciladores y el sub empiezan 10 semitonos más abajo, y ENV 3 los vuelve a subir
+   10. Una segunda envolvente, corta, abre una ráfaga de ruido blanco al principio: el siseo. Una envolvente se
+   conecta a una perilla arrastrando su pestaña sobre la perilla ([cómo funcionan las
+   rutas](/es/manual/modulacion-envolventes-lfo/)).
+5. **Un LFO para cada movimiento.** Un LFO con una forma propia empieza el movimiento con cada nota: la altura y el
+   volumen suben, y luego la altura cae rápido.
+
+## Qué hace cada perilla con un sable de luz
+
+| Quieres | Cambia esto | En los presets de abajo |
+|---|---|---|
+| Un zumbido más grave o más agudo | La tecla que tocas | Los clips tocan G2, unos 98 Hz |
+| Más o menos aspereza | **Gain** de Osc 2, el pulso estrecho | Un pulso del 6,25 %, del 3,125 % en la hoja inestable |
+| Un encendido más lento | **Attack** de ENV 3, la envolvente de la altura | 0,3 s; 0,45 s en la hoja inestable |
+| Un apagado más largo | **Release** de ENV 3 y de ENV 1 | 0,45 s y 0,55 s |
+| Un siseo más largo al encenderse | **Decay** de ENV 2, la envolvente del ruido | 0,45 s |
+| Una hoja más oscura | **Cutoff** del filtro | **Low 24** a 4,4 kHz en la espada, a 2,4 kHz en los movimientos y el choque; **Ladder 24** a 600 Hz en la hoja inestable |
+| Una hoja más agresiva, que chisporrotea | **Noise** en *Crackly White*, un LFO en **S&H** que lo mueve, la distorsión en **Hard clip** | La hoja inestable, las hojas trabadas |
+| Un movimiento más rápido o más lento | **Rate** de los LFO que lo dibujan | Un movimiento rápido dura 0,32 s; uno pesado, 0,75 s |
+| Una caída más profunda al pasar la hoja | El punto más bajo de la forma de LFO 4 | Un movimiento rápido cae casi 6 semitonos; uno pesado, 8,5 |
+
+## Las partes de un sable de luz, preset a preset
+
+Los ocho vienen del pack gratis [Sonidos de encendido, apagado y espada láser
+gratis](/es/packs/power-up-power-down-energy-sword-sfx/). Todos menos la hoja inestable usan las mismas capas, y cada
+uno las mueve a su manera. Las cifras salen de los ajustes de cada preset.
+
+| Parte | Qué se mueve | Las cifras |
+|---|---|---|
+| Encendido, zumbido y apagado, <OpenPreset preset='energy-sword' inline /> | Mantén una tecla: un siseo de ruido blanco mientras sube la altura, y luego el zumbido mientras la mantengas. Suéltala: la altura cae mientras el sonido se apaga | Sube 10 semitonos en 0,3 s, cae 10 semitonos en 0,45 s, se apaga en 0,55 s |
+| Movimiento rápido, <OpenPreset preset='energy-sword-swing-fast' inline /> | El zumbido se vuelve más agudo, más fuerte, más brillante y con más ruido cuando llega la hoja, y su altura cae cuando pasa, mientras el sonido se va a la derecha | Sube 4 semitonos en 0,14 s y luego baja casi 6 en 80 ms |
+| Movimiento pesado, <OpenPreset preset='energy-sword-swing-heavy' inline /> | Lo mismo, más lento y más grave, y el sonido se va a la izquierda | Sube 5 semitonos y luego baja 8,5 en 0,19 s |
+| Choque, <OpenPreset preset='energy-sword-clash' inline /> | Un movimiento que acaba en golpe. En lo alto del movimiento llega una ráfaga de ruido que chisporrotea y cuya altura salta una octava, mientras sube el drive de la distorsión y se abre el filtro; luego un rebote | El golpe a los 0,32 s, Drive +6 dB, el filtro unas 3 octavas más brillante |
+| Hojas trabadas, <OpenPreset preset='energy-swords-locked-loop' inline /> | Dos zumbidos separados por un tono entero (dos semitonos) se frotan entre sí, mientras un ruido que chisporrotea salta a un nivel nuevo 20 veces por segundo, todo a través de una distorsión hard clip | G2 y A2; en el pack, un loop sin cortes de 8 s |
+| Cortando metal, <OpenPreset preset='energy-sword-cutting-through-metal' inline /> | Mientras la hoja está en el metal: más ruido, que chisporrotea unas 33 veces por segundo, un filtro más brillante, más drive y un zumbido que se hunde | Unos 4 s en el metal, el zumbido hasta 1,5 semitonos por debajo de su altura |
+| Hoja lanzada, <OpenPreset preset='energy-sword-thrown' inline /> | La sierra, el ruido y el filtro laten 6 veces por segundo mientras la hoja pasa girando de izquierda a derecha, y su altura cae al pasar | Un zumbido giratorio de 6 Hz, una caída de 3 semitonos |
+| Hoja inestable, <OpenPreset preset='unstable-energy-sword' inline /> | Una wavetable que gruñe (*Laser Bite*) con un pulso del 3,125 %, un filtro **Ladder 24** con mucho drive, ruido que chisporrotea y una altura que tiembla al azar. Se entrecorta al encenderse | Sus osciladores bajan de volumen 4 veces en los primeros 0,7 s; la altura salta hasta 0,3 semitonos unas 28 veces por segundo |
+
+## Crea un sable de luz desde Init
+
+<Try title='Un zumbido desde Init' preset='energy-sword'>
+
+1. Carga *Init* (la flecha circular junto al nombre del preset). Pulsa <kbd>↓</kbd> o <kbd>↑</kbd> hasta que el
+   recuadro a la izquierda de las teclas en pantalla muestre C2, y mantén pulsada la <kbd>B</kbd>: una sierra grave en
+   G2. (En un móvil, usa las flechas de ese recuadro y toca el G de las teclas en pantalla.)
+2. Haz clic en el título de Osc 2 para encenderlo. Sube su **Wave** hasta la penúltima onda (*Wave 8/9*), un pulso
+   estrecho, arrastra su **Fine** hasta más o menos +7, pon su **Unison** en 1 y baja su **Gain** a más o menos un
+   25 %, la mitad del de Osc 1. Vuelve a mantener la <kbd>B</kbd>.
+3. Haz clic en el título de Sub para encenderlo y arrastra su **Oct** hasta −1.
+4. Enciende el filtro con un clic en su título, haz clic en el nombre de su tipo y elige **Low 24** en **Low Pass**.
+   Sube **Cutoff** hasta unos 2 kHz.
+
+Deberías oír un zumbido grave y constante con un tono áspero encima, y debajo una senoidal una octava más grave. Apaga
+Osc 2 y vuelve a encenderlo para oír lo que añade el tono áspero. La sierra y el pulso juntos son el zumbido. El preset
+de abajo añade el movimiento: una envolvente que sube la altura cuando la hoja se enciende, un siseo de ruido al
+principio, una deriva lenta de la altura, un temblor rápido del tono áspero y una distorsión soft clip.
+
+</Try>
+
+<Try title='Un encendido más lento, un apagado más lento' preset='energy-sword'>
+
+1. Abre *Energy Sword* con el botón al final de este ejercicio. Pulsa <kbd>↓</kbd> o <kbd>↑</kbd> hasta que el recuadro
+   muestre C2, como en los clips. Mantén la <kbd>B</kbd> dos segundos y luego suéltala: la hoja se enciende, zumba y se
+   apaga.
+2. Haz clic en el título de **Noise** para apagarlo y vuelve a tocar: el siseo del principio desaparece. Luego
+   enciéndelo otra vez.
+3. Haz clic en la pestaña **ENV 3** y sube **Attack** de 0,3 s a más o menos 1 s. Vuelve a tocar.
+4. En ENV 3, sube **Release** hasta unos 1,5 s. Haz clic en la pestaña **ENV 1** y sube también su **Release** hasta
+   unos 1,5 s. Mantén la <kbd>B</kbd> y suéltala.
+
+Deberías oír la altura subir durante un segundo entero antes de que el zumbido se asiente, con el siseo apagándose
+mientras sube: un encendido lento y pesado. Con los dos **Release** más largos, la altura sigue cayendo mientras el
+sonido se apaga, así que la hoja tarda más en apagarse, y el siseo vuelve mientras cae la altura. Deja **Release** de
+ENV 1 al menos tan largo como el de ENV 3, o el sonido se acabará antes de que su altura haya caído.
+
+</Try>
+
+<Try title='Un movimiento sin su caída, y luego más rápido' preset='energy-sword-swing-fast'>
+
+1. Abre *Energy Sword Swing Fast* con el botón al final de este ejercicio. Pulsa <kbd>↓</kbd> o <kbd>↑</kbd> hasta que
+   el recuadro muestre C2, y pulsa la <kbd>B</kbd> varias veces.
+2. Haz clic en la pestaña **LFO 4**. Su forma es la altura del movimiento: empieza plana, sube hasta un pico, baja por
+   debajo del nivel plano y luego vuelve. Arrastra el punto más bajo hacia arriba hasta que quede a la altura de la
+   parte plana y vuelve a tocar.
+3. Arrastra ese punto otra vez cerca del fondo para recuperar la caída.
+4. Haz clic en la pestaña **LFO 2** y lleva su **Rate** de 2 s a más o menos 1 s. Haz lo mismo en **LFO 3** y
+   **LFO 4**. Mantén la <kbd>B</kbd> tres segundos.
+
+Sin la caída, el zumbido sigue subiendo y creciendo, y luego vuelve a asentarse: la altura ya no cae cuando pasa la
+hoja, aunque el sonido sigue yéndose a la derecha. Con **Rate** en 1 s en los tres LFO, el movimiento dura la mitad.
+Mientras mantienes la tecla, los LFO empiezan su forma de nuevo en cada ciclo, así que la hoja se mueve una vez por
+segundo.
+
+</Try>
+
+## Cómo guardar un sonido de sable de luz en WAV
+
+Cada uno de los ocho presets trae un clip corto. Abre el preset, haz clic en **Clip** junto al piano en pantalla para
+abrir el piano roll y luego en **.wav** en su cabecera. El archivo es el clip tocado con el sonido tal como está ahora,
+así que incluye los cambios que hiciste en las perillas. (En un ordenador, la ficha de un preset en la ventana Presets
+también tiene un **.wav**, pero ese toca el preset tal como se guardó.) El clip de *Energy Sword* es una sola nota
+mantenida: la hoja se enciende, zumba y se apaga en un mismo archivo. En el diálogo de exportación eliges 16 bits,
+24 bits o 32 bits float, 44,1 o 48 kHz, y la longitud: **Clip + tail** conserva lo que aún suena después del final del
+clip, como el release y la reverb, y **Seamless loop** hace un archivo que se repite sin cortes. Un loop contiene todo
+lo que toca el clip, también el encendido y el apagado: para un zumbido constante de fondo en un juego, usa los loops
+de zumbido de 8 segundos del pack. Todos los pasos están en
+[el manual](/es/manual/primeros-pasos/#cómo-exporto-un-clip-como-wav).
+
+## Preguntas frecuentes
+
+### ¿Puedo usar estos sonidos de sable de luz en mi juego o mi vídeo?
+
+Sí. Los sonidos del pack son gratis y libres de derechos con licencia CC0: puedes usarlos en videojuegos, vídeos y
+apps, también comerciales, sin dar crédito.
+
+### ¿En qué se diferencia el sonido de un sable de luz del de un láser?
+
+Un disparo láser es un solo golpe: un tono brillante cuya altura cae rápido, en una fracción de segundo. Un sable de
+luz se sostiene: un zumbido grave que dura mientras la tecla está pulsada y cambia sobre todo cuando se mueve la hoja. Los
+dos usan ondas brillantes y una envolvente en la altura. La receta del láser está en
+[Cómo hacer un sonido láser](/es/diseno-de-sonido/como-hacer-un-sonido-laser/).
+
+### ¿Necesito instalar un plugin o comprar un sintetizador?
+
+No. Chisper funciona en Chrome, Edge, Firefox o Safari (16.4 o posterior), en un ordenador, un Chromebook o un móvil.
+No necesita cuenta para tocar, cambiar y exportar un sonido.
+
+## ¿Y ahora qué?
+
+- Cómo funcionan las envolventes, los LFO y sus formas, con más ejercicios:
+  [Modulación](/es/manual/modulacion-envolventes-lfo/).
+- Qué son las ondas de un oscilador y cómo una tabla cambia el sonido:
+  [¿Qué es la síntesis wavetable?](/es/aprende/que-es-la-sintesis-wavetable/)
+- Escucha todos los sonidos del pack, de los power-ups a la espada láser, y abre el que te guste: [Sonidos de
+  encendido, apagado y espada láser gratis](/es/packs/power-up-power-down-energy-sword-sfx/).
+- Los demás sonidos que necesita un juego, evento por evento:
+  [Sonidos para videojuegos](/es/diseno-de-sonido/sonidos-para-videojuegos/).
+- O [abre *Energy Sword* en Chisper](/?preset=07f982b1-8bce-4556-8a17-477d0c564e67&ref=seo-how-to-make-a-lightsaber-sound)
+  y haz tu propia hoja.

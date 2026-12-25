@@ -1,0 +1,178 @@
+---
+title: 'How to Make a Lightsaber Sound: Ignition, Hum, Swings, Clash'
+h1: 'How to make a lightsaber sound, from the hum to the clash'
+description: 'A lightsaber sounds like a low hum with a buzz on top. Build the hum, then shape its ignition, swings and clash in 8 free presets and save each as a WAV.'
+nav: 'How to make a lightsaber sound'
+updated: 2026-12-24
+preset: energy-sword
+cover:
+  src: ../covers/how-to-make-a-lightsaber-sound.webp
+  alt: 'Five sounds of an energy sword side by side as threads of light, its harmonics, low at the bottom and high at the top: steady as it lights up and hums, arched up and down by two swings, broken up at a clash, bent down as it goes out'
+---
+A lightsaber sound is a low, steady hum with a harsh buzz on top of it. A swing makes the hum louder and higher as the
+blade comes closer, then its pitch falls as the blade passes, like the siren of an ambulance going by (the Doppler
+effect). A synth builds the hum from two layers, a low tone and a narrow pulse wave that buzzes, and shapes it over
+time with envelopes and LFOs, the controls that change a sound while a note plays. In the presets on this page, the
+blade lights up with a hiss while its pitch climbs to the hum and goes out as its pitch falls, and a clash is a burst
+of crackling noise.
+
+This page builds those two layers from Init, then changes the ignition and the swings of ready presets. Every part,
+the clash included, opens as a preset in Chisper, a free synth that runs in your browser with nothing to install. You
+can hear them all first on the [page of the free pack](/packs/power-up-power-down-energy-sword-sfx/), which also has a
+seamless 8-second loop of the hum. They are our own energy swords, built on the synth. They contain no sound from the films, and Chisper is not affiliated with or
+endorsed by Star Wars or Lucasfilm.
+
+## How the original lightsaber sound was made
+
+The sound designer Ben Burtt made the first lightsaber sound for *Star Wars* (1977) from two recordings: the hum of the
+idling motors of old film projectors, and a buzz that a microphone picked up when it passed behind the picture tube of
+a television set. On a 1993 laserdisc set, quoted on [Wikipedia](https://en.wikipedia.org/wiki/Lightsaber), he called
+the result a "fifty-fifty kind of combination of those two sounds". For the swings, the tone was played through a
+loudspeaker and recorded with a moving microphone, which produced the rising and falling pitch.
+
+The presets on this page rebuild each of these on a synth:
+
+| In the film | On a synth |
+|---|---|
+| The hum of the projector motors | A low saw, with a sine an octave below it from the sub oscillator |
+| The buzz of the television | A narrow pulse wave, a few cents above the saw |
+| The microphone moving past the speaker | An LFO that lifts the pitch and the volume, then drops the pitch |
+
+## The lightsaber recipe in one minute
+
+1. **A low tone.** A saw with two voices, slightly detuned so that the hum is never quite still, and a sine an octave
+   below it from the sub oscillator.
+2. **A buzz.** A pulse wave that is high for only 6.25% of each cycle. A narrower pulse puts more of its energy into
+   the upper harmonics, so it sounds thin and buzzy. Tune it a few cents above the saw.
+3. **A filter and a little distortion.** A low-pass filter keeps the buzz from getting shrill, and soft-clip distortion
+   makes the layers denser.
+4. **An envelope for the ignition and the retraction.** It lifts the pitch when the key goes down and lowers it again
+   when you let go: in *Energy Sword* the oscillators and the sub start 10 semitones low, and ENV 3 lifts them back by 10. A second, short envelope opens a burst of white noise at the start: the hiss. You connect an
+   envelope to a knob by dragging its tab onto the knob ([how routes work](/manual/modulation-envelopes-lfo/)).
+5. **An LFO for each swing.** An LFO with a shape of its own starts the swing with each note: the pitch and the volume
+   go up, then the pitch drops fast.
+
+## What each knob does to a lightsaber
+
+| You want | Change this | In the presets below |
+|---|---|---|
+| A deeper or higher hum | The key you play | The clips play G2, about 98 Hz |
+| More or less buzz | **Gain** of Osc 2, the narrow pulse | A pulse of 6.25%, of 3.125% on the unstable blade |
+| A slower ignition | **Attack** of ENV 3, the envelope on the pitch | 0.3 s, 0.45 s on the unstable blade |
+| A longer retraction | **Release** of ENV 3 and of ENV 1 | 0.45 s and 0.55 s |
+| A longer hiss as it lights up | **Decay** of ENV 2, the envelope on the noise | 0.45 s |
+| A darker blade | **Cutoff** of the filter | **Low 24** at 4.4 kHz on the sword, 2.4 kHz on the swings and the clash; **Ladder 24** at 600 Hz on the unstable blade |
+| An angrier, crackling blade | **Noise** on *Crackly White*, an LFO on **S&H** moving it, the distortion on **Hard clip** | The unstable blade, the locked blades |
+| A faster or slower swing | **Rate** of the LFOs that draw it | A fast swing lasts 0.32 s, a heavy one 0.75 s |
+| A deeper drop as the blade passes | The lowest point of the shape of LFO 4 | A fast swing drops almost 6 semitones, a heavy one 8.5 |
+
+## The parts of a lightsaber, preset by preset
+
+All eight come from the free pack [Free Power Up & Power Down Sound Effects, Energy Sword
+SFX](/packs/power-up-power-down-energy-sword-sfx/). All but the unstable blade use the same layers, and each moves
+them its own way. The numbers come from each preset's own settings.
+
+| Part | What moves | The numbers |
+|---|---|---|
+| Ignition, hum and retraction, <OpenPreset preset='energy-sword' inline /> | Hold a key: a hiss of white noise as the pitch rises, then the hum for as long as you hold it. Let go: the pitch falls as the sound fades | Rises 10 semitones in 0.3 s, falls 10 semitones in 0.45 s, fades in 0.55 s |
+| Fast swing, <OpenPreset preset='energy-sword-swing-fast' inline /> | The hum gets higher, louder, brighter and noisier as the blade comes, then its pitch drops as it passes, while the sound moves to the right | Up 4 semitones in 0.14 s, then down almost 6 in 80 ms |
+| Heavy swing, <OpenPreset preset='energy-sword-swing-heavy' inline /> | The same, slower and deeper, and the sound moves to the left | Up 5 semitones, then down 8.5 in 0.19 s |
+| Clash, <OpenPreset preset='energy-sword-clash' inline /> | A swing into a hit. At the top of the swing comes a burst of crackling noise whose pitch jumps an octave, while the drive of the distortion goes up and the filter opens; then a recoil | The hit at 0.32 s, Drive +6 dB, the filter about 3 octaves brighter |
+| Locked blades, <OpenPreset preset='energy-swords-locked-loop' inline /> | Two hums a whole tone apart grind against each other, while crackling noise jumps to a new level 20 times a second, all through hard-clip distortion | G2 and A2; in the pack, a seamless loop of 8 s |
+| Cutting through metal, <OpenPreset preset='energy-sword-cutting-through-metal' inline /> | While the blade is in the metal: more noise, which crackles about 33 times a second, a brighter filter, more drive, and a hum that sags | About 4 s in the metal, the hum down to 1.5 semitones under its pitch |
+| Thrown, <OpenPreset preset='energy-sword-thrown' inline /> | The saw, the noise and the filter pulse 6 times a second as the blade spins past from left to right, and its pitch drops as it passes | A whir of 6 Hz, a drop of 3 semitones |
+| Unstable blade, <OpenPreset preset='unstable-energy-sword' inline /> | A growling wavetable (*Laser Bite*) with a pulse of 3.125%, a **Ladder 24** filter with a lot of drive, crackling noise and a pitch that jitters at random. It sputters as it lights up | Its oscillators dip 4 times in the first 0.7 s; the pitch jumps by up to 0.3 semitone about 28 times a second |
+
+## Build a lightsaber from Init
+
+<Try title='A hum from Init' preset='energy-sword'>
+
+1. Load *Init* (the circular arrow by the preset name). Press <kbd>↓</kbd> or <kbd>↑</kbd> until the box to the left
+   of the on-screen keys shows C2, and hold <kbd>B</kbd>: a low saw on G2. (On a phone, use the arrows of that box and
+   play G on the on-screen keys.)
+2. Click the title of Osc 2 to switch it on. Turn its **Wave** up to the next-to-last wave (*Wave 8/9*), a narrow
+   pulse, drag its **Fine** up to about +7, set its **Unison** to 1 and turn its **Gain** down to about 25%, half that
+   of Osc 1. Hold <kbd>B</kbd> again.
+3. Click the title of Sub to switch it on, and drag its **Oct** down to −1.
+4. Click the title of the Filter to switch it on, click the name of its type and pick **Low 24** under **Low Pass**.
+   Turn **Cutoff** up to about 2 kHz.
+
+You should hear a low, steady tone with a buzz on top, and under it a sine an octave down. Switch Osc 2 off and on
+again to hear what the buzz adds. The saw and the pulse together are the hum. The preset below adds the movement: an
+envelope that lifts the pitch as the blade lights up, a hiss of noise at the start, a slow drift of the pitch, a fast
+flutter of the buzz and soft-clip distortion.
+
+</Try>
+
+<Try title='A slower ignition, a slower retraction' preset='energy-sword'>
+
+1. Open *Energy Sword* with the button at the end of this box. Press <kbd>↓</kbd> or <kbd>↑</kbd> until the box shows
+   C2, as in the clips. Hold <kbd>B</kbd> for two seconds, then let go: the blade lights up, hums and goes out.
+2. Click the title of **Noise** to switch it off and play again: the hiss at the start is gone. Switch it back on.
+3. Click the **ENV 3** tab and turn **Attack** from 0.3 s up to about 1 s. Play again.
+4. On ENV 3, turn **Release** up to about 1.5 s. Click the **ENV 1** tab and turn its **Release** up to about 1.5 s
+   too. Hold <kbd>B</kbd> and let go.
+
+You should hear the pitch climb for a whole second before the hum settles, with the hiss fading as it climbs: a slow,
+heavy ignition. With both **Release** knobs longer, the pitch keeps falling while the sound fades, so the blade takes
+longer to go out, and the hiss comes back as the pitch falls. Keep **Release** of ENV 1 at least as long as that of
+ENV 3, or the sound is gone before its pitch has fallen.
+
+</Try>
+
+<Try title='A swing without its drop, then faster' preset='energy-sword-swing-fast'>
+
+1. Open *Energy Sword Swing Fast* with the button at the end of this box. Press <kbd>↓</kbd> or <kbd>↑</kbd> until the
+   box shows C2, and press <kbd>B</kbd> a few times.
+2. Click the **LFO 4** tab. Its shape is the pitch of the swing: it starts flat, rises to a peak, dips below the flat
+   level, then comes back. Drag the lowest point up until it is level with the flat part, and play again.
+3. Drag that point back down near the bottom, to get the drop back.
+4. Click the **LFO 2** tab and turn its **Rate** from 2 s to about 1 s. Do the same on **LFO 3** and **LFO 4**. Hold
+   <kbd>B</kbd> for three seconds.
+
+Without the drop, the hum still rises and swells, then settles back: the pitch no longer falls as the blade passes,
+though the sound still moves to the right. With **Rate** at 1 s on the three LFOs, the swing takes half as long. While
+you hold the key, the LFOs start their shape again every cycle, so the blade swings once a second.
+
+</Try>
+
+## How to save a lightsaber sound as a WAV
+
+Each of the eight presets comes with a short clip. Open the preset, click **Clip** next to the on-screen piano to open
+the piano roll, then click **.wav** in its header. The file is the clip played by the sound as it is now, so the knobs
+you changed are in it. (On a computer, the card of a preset in the Presets window has a **.wav** too, but it plays the
+preset as it was saved.) The clip of *Energy Sword* is one held note: the blade lights up, hums and goes out in one
+file. The export dialog lets you choose 16-bit, 24-bit or 32-bit float, 44.1 or 48 kHz, and the length: **Clip + tail**
+keeps what still sounds after the end of the clip, such as the release and the reverb, and **Seamless loop** makes a
+file that loops without a gap. A loop holds whatever the clip plays, ignition and retraction included: for a steady hum
+under a game, take the 8-second hum loops of the pack. All the steps are in [the manual](/manual/getting-started/#how-do-i-export-a-clip-as-a-wav).
+
+## Questions people ask
+
+### Can I use these lightsaber sounds in my game or video?
+
+Yes. The sounds of the pack are free and royalty-free under CC0: you can use them in games, videos and apps,
+commercial ones included, with no credit needed.
+
+### What is the difference between a lightsaber sound and a laser sound?
+
+A laser shot is one hit: a bright tone whose pitch falls fast, in a fraction of a second. A lightsaber holds: a low hum
+that lasts while the key is down and changes mostly when the blade moves. Both use bright waves and an envelope on the
+pitch. The recipe of the laser is in
+[How to make a laser sound](/sound-design/how-to-make-a-laser-sound/).
+
+### Do I need to install a plugin or buy a synth?
+
+No. Chisper runs in Chrome, Edge, Firefox or Safari (16.4 or later), on a computer, a Chromebook or a phone. It needs
+no account to play, change and export a sound.
+
+## Next steps
+
+- How envelopes, LFOs and their shapes work, with more exercises: [Modulation](/manual/modulation-envelopes-lfo/).
+- What the waves of an oscillator are and how a table changes the sound:
+  [What is wavetable synthesis?](/learn/what-is-wavetable-synthesis/)
+- Hear every sound of the pack, from power-ups to the energy sword, and open the one you like: [Free Power Up & Power
+  Down Sound Effects, Energy Sword SFX](/packs/power-up-power-down-energy-sword-sfx/).
+- The other sounds a game needs, event by event: [Sound effects for games](/sound-design/sound-effects-for-games/).
+- Or [open *Energy Sword* in Chisper](/?preset=07f982b1-8bce-4556-8a17-477d0c564e67&ref=seo-how-to-make-a-lightsaber-sound)
+  and make the blade your own.

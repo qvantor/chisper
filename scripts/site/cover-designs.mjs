@@ -165,6 +165,163 @@ export const drawCover = (canvas, design, sounds, plan) => {
         x += width + gap;
       });
     },
+
+    // the spectrum of the sounds one after another as bands of light, the frequency up on a log scale: the harmonics
+    // of the hum as threads that bend with its pitch, a noise as a haze, the loudest white
+    blade: () => {
+      // a pause between two sounds
+      const gap = 14;
+      const columns = sounds.reduce((sum, { cells }) => sum + cells.length, 0) + gap * (sounds.length - 1);
+      const rows = sounds[0].cells[0].length;
+      const image = new ImageData(columns, rows);
+      const stops = [
+        [0, rgb('#1b4f72')],
+        [0.45, rgb('#3498db')],
+        [0.8, rgb('#7fe0a8')],
+        [1, [255, 255, 255]],
+      ];
+      const ramp = (t) => {
+        const k = stops.findIndex(([at]) => at >= t);
+        const [a, ca] = stops[Math.max(0, k - 1)];
+        const [b, cb] = stops[Math.max(0, k)];
+        const u = b > a ? (t - a) / (b - a) : 0;
+        return ca.map((v, i) => Math.round(v + (cb[i] - v) * u));
+      };
+      // 1 inside, to 0 over `width` at either end of 0..n - 1
+      const fade = (k, n, width) => Math.min(1, (k + 0.5) / width, (n - 0.5 - k) / width);
+      let column = 0;
+      for (const { cells } of sounds) {
+        cells.forEach((cell, k) => {
+          // each sound faded in and out at its ends
+          const along = fade(k, cells.length, 8);
+          for (let y = 0; y < rows; y++) {
+            // the top third of the levels
+            const t = Math.max(0, (cell[rows - 1 - y] - 0.66) / 0.34);
+            const [r, g, b] = ramp(t);
+            const alpha = along * fade(y, rows, rows * 0.12) * t ** 1.6;
+            image.data.set([r, g, b, Math.round(255 * alpha)], (y * columns + column) * 4);
+          }
+          column++;
+        });
+        column += gap;
+      }
+      const band = document.createElement('canvas');
+      band.width = columns;
+      band.height = rows;
+      band.getContext('2d').putImageData(image, 0, 0);
+      const pad = 90;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [blur, alpha] of [
+        [24, 0.5],
+        [5, 0.5],
+        [0, 1],
+      ]) {
+        ctx.filter = blur ? `blur(${blur}px)` : 'none';
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(band, 0, pad, W, H - 2 * pad);
+      }
+    },
+
+    // noises one after another as gusts of air: each a bundle of threads that hold its energy in equal shares over the
+    // frequency (up on a log scale), so the bundle climbs and falls as the noise brightens and darkens and narrows
+    // where it has a band; a thread is as bright as the noise is loud, in strokes of its own along the way
+    gusts: () => {
+      const threads = 150;
+      const pad = 40;
+      // how much of its width a gust lies over the one before
+      const overlap = 0.34;
+      const colors = ['#5dade2', '#2ecc71', '#9b59b6', '#7cc4f5', '#1abc9c'];
+      const mean = (row, half) =>
+        row.map((_, i) => {
+          let sum = 0;
+          let weight = 0;
+          for (let d = -half; d <= half; d++) {
+            const w = row[i + d] === undefined ? 0 : 1 + Math.cos((Math.PI * d) / (half + 1));
+            sum += w * (row[i + d] ?? 0);
+            weight += w;
+          }
+          return sum / weight;
+        });
+      // a number 0..1 of a thread, the same at every run
+      const random = (...seed) => {
+        const v =
+          Math.sin(seed.reduce((sum, k, i) => sum + k * [12.9898, 78.233, 37.719][i], 0.5)) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const gusts = sounds.map(({ cells }) => {
+        const power = cells.map((cell) => cell.map((level) => (level ? 10 ** ((level - 1) * 7.2) : 0)));
+        const loud = power.map((row) => Math.sqrt(row.reduce((sum, v) => sum + v, 0)));
+        const top = Math.max(...loud);
+        // the shares of a moment by the rows, evened out over the moments around it: a noise is rough
+        const rows = cells[0].map((_, r) =>
+          mean(
+            power.map((row, c) => row[r] / (loud[c] ** 2 || 1)),
+            Math.max(3, Math.round(cells.length / 14))
+          )
+        );
+        const heights = Array.from({ length: threads }, (_, k) => {
+          const share = (k + 0.5) / threads;
+          const line = cells.map((_, c) => {
+            const total = rows.reduce((sum, row) => sum + row[c], 0) || 1;
+            let sum = 0;
+            for (let r = 0; r < rows.length; r++) {
+              const next = sum + rows[r][c] / total;
+              if (next >= share) return (r + (share - sum) / (next - sum)) / rows.length;
+              sum = next;
+            }
+            return 1;
+          });
+          return mean(line, Math.max(2, Math.round(cells.length / 20)));
+        });
+        return { loud: loud.map((v) => v / top), heights, weight: Math.sqrt(cells.length) };
+      });
+      const across = gusts.reduce(
+        (sum, { weight }, i) => sum + weight * (i < gusts.length - 1 ? 1 - overlap : 1),
+        0
+      );
+      const unit = (W - 2 * pad) / across;
+      // the threads once, then the glow of them under them
+      const layer = document.createElement('canvas');
+      layer.width = W;
+      layer.height = H;
+      const air = layer.getContext('2d');
+      air.globalCompositeOperation = 'lighter';
+      air.lineWidth = 1.7;
+      let x0 = pad;
+      gusts.forEach(({ loud, heights, weight }, i) => {
+        const [r, g, b] = rgb(colors[i % colors.length]);
+        const n = loud.length;
+        const span = weight * unit;
+        heights.forEach((line, k) => {
+          const speed = 1.5 + 3 * random(k, i);
+          const phase = random(i, k, 7);
+          const light = air.createLinearGradient(x0, 0, x0 + span, 0);
+          air.beginPath();
+          for (let c = 0; c < n; c++) {
+            // a stroke fades in and out as it goes along, all of them at either end of the gust
+            const stroke = Math.sin(Math.PI * (((c / n) * speed + phase) % 1)) ** 0.7;
+            const ends = Math.min(1, c / 8, (n - 1 - c) / (n * 0.3));
+            const alpha = 0.72 * stroke * ends * loud[c] ** 0.85;
+            light.addColorStop(c / (n - 1), `rgb(${r} ${g} ${b} / ${alpha.toFixed(3)})`);
+            air.lineTo(x0 + (c / (n - 1)) * span, H - pad - line[c] * (H - 2 * pad));
+          }
+          air.strokeStyle = light;
+          air.stroke();
+        });
+        x0 += span * (1 - overlap);
+      });
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [blur, alpha] of [
+        [22, 0.55],
+        [0, 1],
+      ]) {
+        ctx.filter = blur ? `blur(${blur}px)` : 'none';
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(layer, 0, 0);
+      }
+    },
   };
 
   background();

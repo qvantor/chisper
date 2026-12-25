@@ -40,10 +40,42 @@ const COVERS = {
   'how-to-make-8-bit-sound-effects': { design: 'pixels', cols: 22, rows: 26, low: 150, high: 12000 },
   // the ambience (the loop) under the events, each to 40 dB under its peak
   'sound-effects-for-games': { design: 'session' },
+  // the life of a sword in five sounds of light, the seconds of each row (by its title in the pack, from where it
+  // starts) one after another: it lights up, swings fast, swings heavy, clashes and goes out
+  'how-to-make-a-lightsaber-sound': {
+    design: 'blade',
+    low: 80,
+    high: 5000,
+    bands: 300,
+    perSecond: 100,
+    parts: [
+      { title: 'Energy Sword Ignite', from: 0, to: 1 },
+      { title: 'Energy Sword Swing Fast', from: 0.1, to: 0.75 },
+      { title: 'Energy Sword Swing Heavy', from: 0.1, to: 1.15 },
+      { title: 'Energy Sword Clash', from: 0.1, to: 1.3 },
+      { title: 'Energy Sword Retract', from: 0, to: 0.9 },
+    ],
+  },
+  // five whooshes, one after another: a swish, a fast one, a fluttering one, a long fly-by, then a
+  // downlifter
+  'how-to-make-a-whoosh-sound': {
+    design: 'gusts',
+    low: 60,
+    high: 16000,
+    bands: 96,
+    perSecond: 120,
+    parts: [
+      { title: 'Swish' },
+      { title: 'Whoosh Fast' },
+      { title: 'Whoosh Flutter' },
+      { title: 'Whoosh Fly-by' },
+      { title: 'Downlifter' },
+    ],
+  },
 };
 
-// the preview of every sound of the packs of the site, by its preset
-const previews = async () => {
+// the rows of the packs of the site (each with its preview)
+const packRows = async () => {
   const get = async (url) => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} answered ${response.status}`);
@@ -52,7 +84,7 @@ const previews = async () => {
   const packs = await Promise.all(
     (await get(`${SITE}/api/packs`)).map(({ slug }) => get(`${SITE}/api/packs/${slug}`))
   );
-  return new Map(packs.flatMap((pack) => pack.presets.map((preset) => [preset.id, preset])));
+  return packs.flatMap((pack) => pack.presets);
 };
 
 // the mp3 of a preview, downloaded once
@@ -79,6 +111,34 @@ const READS = {
     };
   },
   pixels: (x, plan) => ({ cells: spectrogram(x, { ...plan, ...extent(x) }) }),
+  blade: (x, plan, { name, title }) => {
+    const { from, to } = plan.parts.find((row) => row.title === (title ?? name));
+    const start = extent(x, -40).from;
+    return {
+      cells: spectrogram(x, {
+        cols: Math.round((to - from) * plan.perSecond),
+        rows: plan.bands,
+        low: plan.low,
+        high: plan.high,
+        from: start + Math.round(from * RATE),
+        to: start + Math.round(to * RATE),
+      }),
+    };
+  },
+  gusts: (x, { bands: rows, perSecond, low, high }) => {
+    const { from, to } = extent(x, -34);
+    return {
+      cells: spectrogram(x, {
+        cols: Math.round(((to - from) / RATE) * perSecond),
+        rows,
+        low,
+        high,
+        from,
+        to,
+        size: 1024,
+      }),
+    };
+  },
   session: (x, _, { loop }) => {
     const { from, to } = loop ? { from: 0, to: Math.min(x.length, 20 * RATE) } : extent(x, -40);
     return { duration: (to - from) / RATE, peaks: peaks(x, 600, from, to) };
@@ -90,7 +150,10 @@ const main = async () => {
   const articles = SOUND_ARTICLES.filter(({ id }) => COVERS[id] && (!only || id === only));
   if (only && !articles.length)
     throw new Error(`no cover of ${only} (COVERS of scripts/site/article-covers.mjs)`);
-  const sounds = await previews();
+  const rows = await packRows();
+  // a sound of a preset: its row (the last one of a preset of several), or a row by its title (`parts` of a plan)
+  const sounds = new Map(rows.map((row) => [row.id, row]));
+  const titled = new Map(rows.map((row) => [row.title ?? row.name, row]));
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
@@ -99,13 +162,20 @@ const main = async () => {
   fs.mkdirSync(OUT, { recursive: true });
   for (const { id, presets } of articles) {
     const plan = COVERS[id];
-    const chosen = presets
-      .map(({ presetId, name }) => {
-        const sound = sounds.get(presetId);
-        if (!sound?.preview) throw new Error(`${name} (${id}) has no preview on ${SITE}`);
-        return sound;
-      })
-      .filter(({ name }) => plan.design !== 'beams' || plan.sounds[name]);
+    const chosen = plan.parts
+      ? plan.parts.map(({ title }) => {
+          const row = titled.get(title);
+          if (!row?.preview || !presets.some(({ presetId }) => presetId === row.id))
+            throw new Error(`${title} (${id}) is no row of a preset of the article on ${SITE}`);
+          return row;
+        })
+      : presets
+          .map(({ presetId, name }) => {
+            const sound = sounds.get(presetId);
+            if (!sound?.preview) throw new Error(`${name} (${id}) has no preview on ${SITE}`);
+            return sound;
+          })
+          .filter(({ name }) => plan.design !== 'beams' || plan.sounds[name]);
     // a session plays over its loops
     const ordered = [...chosen.filter(({ loop }) => loop), ...chosen.filter(({ loop }) => !loop)];
     const read = await Promise.all(
