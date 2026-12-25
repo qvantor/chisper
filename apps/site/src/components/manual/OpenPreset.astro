@@ -38,7 +38,12 @@ const label = fill(m.packs.openSound, { name: preset.name });
 <style>
   .open-preset {
     min-height: 40px;
+    padding-block: 8px;
     font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+    /* a long name on a phone goes onto a second line */
+    white-space: normal;
   }
 
   /* a key in the line of a cell: the name as the text has it, not the caps of a key */
@@ -48,6 +53,7 @@ const label = fill(m.packs.openSound, { name: preset.name });
     margin: 2px 0;
     padding: 0 10px;
     font-size: 14px;
+    line-height: 1;
     letter-spacing: 0;
     text-transform: none;
     white-space: nowrap;
@@ -57,6 +63,16 @@ const label = fill(m.packs.openSound, { name: preset.name });
 
   .inline:hover {
     box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  /* on a phone a long name wraps too: on one line it takes the width of the table from its text */
+  @media (max-width: 560px) {
+    .inline {
+      padding-block: 5px;
+      line-height: 1.3;
+      text-align: left;
+      white-space: normal;
+    }
   }
 
   .arrow {

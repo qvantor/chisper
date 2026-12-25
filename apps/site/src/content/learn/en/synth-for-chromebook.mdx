@@ -1,0 +1,178 @@
+---
+title: 'Synth for Chromebook: Play Online, Nothing to Install'
+h1: 'A synth for your Chromebook, with nothing to install'
+description: 'Play a free synth on a Chromebook in a Chrome tab: no install, no account, no Linux. What works on a school Chromebook, what does not, and how to save a WAV.'
+nav: 'Synth for Chromebook'
+updated: 2026-12-24
+preset: pumping-house-chords
+---
+You can play a full synth on a Chromebook without installing anything. [Open this house chord
+preset](/?preset=cdd4101e-d7b8-45f3-8ba4-b1700c00fd34&ref=seo-synth-for-chromebook) in Chrome and press <kbd>Space</kbd>
+to hear it, or hold <kbd>Q</kbd> to play a note yourself. It runs in Chisper, our free online synth, and needs no
+account, no Android app and no Linux. It has two limits you should know first: it doesn't load plugins such as VSTs, and
+it doesn't open without an internet connection.
+
+This page gets you playing in a minute, then covers school Chromebooks, the other ways to get a synth on ChromeOS, and
+how to save what you made as an audio file.
+
+## Your first minute
+
+<Try title='Play a sound, change it, play your own notes' preset='pumping-house-chords'>
+
+1. Open the preset with the button below and press <kbd>Space</kbd>. You hear eight bars of house chords with a melody
+   on top, and the volume dips on every beat.
+2. While it plays, find **Cutoff** in the **Filter** section. Press on the knob, hold, and move your finger down the
+   touchpad: the sound gets darker. Move it up and the sound opens again.
+3. Press <kbd>Space</kbd> to stop, then play the letter keys yourself. Hold several for a chord.
+4. Click **▶** to the right of the preset's name for the next preset.
+
+</Try>
+
+The two rows of letters are two octaves of a piano. <kbd>↑</kbd> and <kbd>↓</kbd> move them an octave up or down.
+
+<KeyboardMap />
+
+Four more sounds to start with:
+
+| Open | What you get |
+|---|---|
+| <OpenPreset preset='rhodes-keys' inline /> | An electric piano with a slow tremolo. Good for chords. |
+| <OpenPreset preset='harp-pluck' inline /> | Short plucked notes, a harp with a nylon guitar an octave above it. |
+| <OpenPreset preset='acid-bass' inline /> | An acid bass that plays one note at a time. |
+| <OpenPreset preset='supersaw-lead' inline /> | A wide lead of detuned saws. It plays 12 voices for every note, where the other three play 3. |
+
+*Supersaw Lead* is also a quick test of your Chromebook: hold a four-note chord on it. If it crackles, see [the
+fixes](#no-sound-crackles-or-a-cut-off-screen) below.
+
+## What works on a Chromebook, and what doesn't
+
+People play Chisper on Chromebooks every day. On a Chromebook laptop it looks the same as on any other computer, with
+every knob and effect.
+
+| What you want to do | In Chisper | Good to know |
+|---|---|---|
+| Play with the computer keyboard or touchpad | Yes | Two rows of letters, or the piano at the bottom of the screen |
+| Play a USB MIDI keyboard | Yes | Chrome asks for permission first ([setup](/manual/midi-keyboard-setup/)). If you refuse, the letters still play |
+| Change a sound or build your own | Yes | Start from *Init*, the circular arrow beside the preset's name |
+| Write a melody | Yes | Draw notes in the piano roll, or record the ones you play |
+| Take the sound to another program | Yes | Export a WAV or a MIDI file |
+| Record your voice or a guitar | No | Use an online DAW, and import your Chisper WAV there |
+| Load VSTs or other plugins | No | Chisper has its own effects. For plugins you need [Linux](#browser-android-app-or-linux) |
+| Use Chisper as a plugin inside a DAW | No | Export a WAV and import it |
+| Open it without internet | No | Pick an Android app or a Linux program that works offline |
+
+## How do I use it on a school Chromebook?
+
+There is nothing to install and no account to make, so the only question is whether your school lets the site through.
+On a managed Chromebook the administrator [decides which sites
+open](https://support.google.com/chrome/a/answer/7532419). Google shows [how to tell if yours is
+managed](https://support.google.com/chromebook/answer/1331549).
+
+If the synth doesn't open, ask your teacher or the administrator to allow these addresses:
+
+- `chisper.qvantor.org` is enough to play. The presets, the waves and the noises all come through it.
+- `challenges.cloudflare.com` is needed too if you want to save presets or sign in by email. It checks that you aren't a
+  bot.
+
+Two tips for a class:
+
+- Many presets come from other users, under names they chose. To see only the ones made for Chisper, click the preset's
+  name and set **Origin** to **Factory**.
+- A preset saved without an account is public, so leave real names out of its name and description. It is deleted 90
+  days after you last save or open it, unless people on at least two other networks have each played it for a minute
+  by then. Classmates on the school's network don't count. To keep a preset, sign in before you save it, or open it
+  again now and then in the browser you saved it in.
+
+## Browser, Android app or Linux?
+
+There are three ways to get a synth on a Chromebook. Chisper is ours, so check the other two columns for yourself: the
+links go to Google's help pages.
+
+| | In the browser (Chisper) | Android app | Linux program |
+|---|---|---|---|
+| Before you play | Open a link | You need a [Chromebook with the Google Play Store](https://support.google.com/chromebook/answer/7021273); not every model has it | [Turn on Linux](https://support.google.com/chromebook/answer/9145439) (it can take 10 minutes or more), then install the program |
+| At school | Works unless the site is blocked | The school may not allow it | The school may not allow it |
+| USB MIDI keyboard | Yes | Depends on the app | Google says USB devices other than Android ones aren't supported yet |
+| Plugins | No | Not VSTs | A DAW for Linux can load plugins made for Linux |
+| Without internet | No | Depends on the app | Depends on the program |
+
+The browser is the quickest way to try a synth. If you have to play where there is no connection, choose an app that
+works offline. If your music depends on certain plugins, check before you set Linux up that each has a version for Linux
+and for [your Chromebook's type of
+processor](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Locations+Format/Plugin+Format.html).
+
+## No sound, crackles or a cut-off screen
+
+### I don't hear anything
+
+Click the page once: browsers keep a page silent until you do. Then check the volume of the Chromebook and the
+**Master** knob at the top right.
+
+### The sound crackles
+
+Click the gear in the header and set **Latency** to **Normal**. The page reloads and keeps your sound. If it still
+crackles, lower **Unison** on the oscillators or the number of **Poly** voices, close other tabs and plug in the
+charger.
+
+### The piano is cut off at the bottom
+
+A small Chromebook screen leaves little height for the page. Press the full screen key in the top row of the keyboard
+([or F4](https://support.google.com/chromebook/answer/177891)), or scroll down.
+
+### How do I right-click a knob?
+
+[Tap the touchpad with two fingers](https://support.google.com/chromebook/answer/1047367), or hold <kbd>Alt</kbd> and
+click. The menu of the knob opens; **Default** in it sets the knob to its default value.
+
+## How do I save my sound as a WAV?
+
+1. Click the clip at the bottom right of the screen. The piano roll opens with the notes of the preset. Change them, or
+   press **New** and draw your own.
+2. Click **.wav** in its header, then **Export**. The file goes to your **Downloads** folder.
+3. Move the file to Google Drive if you want to keep it. A Chromebook [sometimes deletes downloaded
+   files](https://support.google.com/chromebook/answer/1700055) to free up space.
+
+You can import the WAV into an online DAW or a video editor. The format, the tail and the seamless loop are explained
+[in the manual](/manual/getting-started/#how-do-i-export-a-clip-as-a-wav).
+
+## Does it work on other computers and phones?
+
+Yes. The link that opens a preset on your Chromebook opens it on these too:
+
+<CompatTable />
+
+**Latency choice** is the **Latency** setting from above. A phone gets a layout of its own, with the keys on a separate
+screen.
+
+## Questions people ask
+
+### Can I use VST plugins on a Chromebook?
+
+Not in a browser tab. A VST is [built for Windows, macOS or
+Linux](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/VST+Module+Architecture/Index.html)
+and loaded by a DAW. On a Chromebook that means turning on Linux, installing a DAW for Linux and finding plugins with a
+version for Linux and for your Chromebook's processor.
+
+### What if the internet drops while I'm playing?
+
+Don't reload the page. The preset you have open goes on playing, and its knobs still work. You need the connection back
+to open another preset, or to export your first WAV since the page opened.
+
+### Is it free?
+
+Yes. You can play, change and export sounds without paying or signing up. An account is optional: with one, your presets
+stay until you delete them, and you can make them private.
+
+### Will it run on an old Chromebook?
+
+It needs Chrome 99 (March 2022) or later, and a Chromebook that stopped getting updates before that can't play it. On a
+slow one, start with the **Normal** latency and presets with few unison voices.
+
+## Next steps
+
+- The whole screen, part by part, and your first sound from scratch: [Getting started](/manual/getting-started/).
+- Connect a keyboard or a controller: [MIDI and devices](/manual/midi-keyboard-setup/).
+- What the moving wave on the screen does: [What is wavetable synthesis?](/learn/what-is-wavetable-synthesis/)
+- Ready-made loops and sound effects to open and change: [Free sound effects and loops](/packs/).
+- Or [open *Pumping House Chords* in
+  Chisper](/?preset=cdd4101e-d7b8-45f3-8ba4-b1700c00fd34&ref=seo-synth-for-chromebook) and press <kbd>Space</kbd>.

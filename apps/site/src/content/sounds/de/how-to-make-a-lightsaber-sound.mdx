@@ -1,0 +1,190 @@
+---
+title: 'Lichtschwert-Sound erstellen: Zünden, Summen, Schwünge'
+h1: 'Lichtschwert-Sound erstellen, vom Summen bis zum Zusammenprall'
+description: 'Ein Lichtschwert klingt nach tiefem Summen mit Schnarren. Bau das Summen und forme Zünden, Schwünge und Zusammenprall mit 8 kostenlosen Presets, alles als WAV.'
+nav: 'Lichtschwert-Sound erstellen'
+updated: 2026-12-24
+preset: energy-sword
+cover:
+  src: ../covers/how-to-make-a-lightsaber-sound.webp
+  alt: 'Fünf Sounds eines Laserschwerts nebeneinander als Fäden aus Licht, seine Teiltöne, die tiefen unten, die hohen oben: ruhig beim Zünden und Summen, auf und ab gebogen von zwei Schwüngen, zerrissen beim Zusammenprall, nach unten gebogen beim Ausschalten'
+---
+Ein Lichtschwert-Sound ist ein tiefes, gleichmäßiges Summen mit einem rauen Schnarren darüber. Ein Schwung macht das
+Summen lauter und höher, während die Klinge näher kommt; danach fällt die Tonhöhe, wenn die Klinge vorbeizieht, so wie
+die Sirene eines vorbeifahrenden Krankenwagens tiefer wird (der Doppler-Effekt). Ein Synthesizer baut das Summen aus
+zwei Schichten, einem tiefen Ton und einer schmalen Pulswelle, die schnarrt, und formt es mit Hüllkurven und LFOs, den
+Quellen der Modulation, die einen Sound verändern, während eine Note klingt. In den Presets dieser Seite zündet die
+Klinge mit einem Zischen, während ihre Tonhöhe bis zum Summen steigt, und geht mit fallender Tonhöhe aus, und ein
+Zusammenprall ist ein Stoß knisternden Rauschens.
+
+Diese Seite baut die beiden Schichten aus Init und ändert dann das Zünden und die Schwünge fertiger Presets. Jeder
+Teil, auch der Zusammenprall, öffnet sich als Preset in Chisper, einem kostenlosen Synth, der im Browser läuft, ohne
+Installation. Alle kannst du vorher auf der [Seite des kostenlosen Packs](/de/packs/power-up-power-down-energy-sword-sfx/)
+anhören, die auch einen nahtlosen 8-Sekunden-Loop des Summens hat. Es sind unsere eigenen Laserschwerter, mit dem Synth gebaut. Kein Sound aus den Filmen steckt
+darin, und Chisper steht in keiner Verbindung zu Star Wars oder Lucasfilm und wird von ihnen nicht unterstützt.
+
+## Wie der Original-Lichtschwert-Sound entstand
+
+Der Sounddesigner Ben Burtt baute den ersten Lichtschwert-Sound für *Star Wars* (1977) aus zwei Aufnahmen: dem Summen
+der Motoren alter Filmprojektoren im Leerlauf und einem Störgeräusch, das ein Mikrofon auffing, als es hinter der
+Bildröhre eines Fernsehers vorbeikam. Auf der Laserdisc-Box von 1993, zitiert in der
+[englischen Wikipedia](https://en.wikipedia.org/wiki/Lightsaber), beschrieb er das Ergebnis als Mischung der beiden
+Klänge „halb und halb“. Für die Schwünge wurde der Ton über einen Lautsprecher abgespielt und mit einem bewegten
+Mikrofon aufgenommen; so entstand das Steigen und Fallen der Tonhöhe.
+
+Die Presets dieser Seite bauen jeden dieser Teile auf einem Synth nach:
+
+| Im Film | Auf einem Synth |
+|---|---|
+| Das Summen der Projektormotoren | Ein tiefer Sägezahn, mit einem Sinus eine Oktave darunter vom Sub-Oszillator |
+| Das Störgeräusch des Fernsehers | Eine schmale Pulswelle, ein paar Cent über dem Sägezahn |
+| Das Mikrofon, das am Lautsprecher vorbeizieht | Ein LFO, der Tonhöhe und Lautstärke anhebt und dann die Tonhöhe fallen lässt |
+
+## Das Lichtschwert-Rezept in einer Minute
+
+1. **Ein tiefer Ton.** Ein Sägezahn mit zwei Stimmen, leicht verstimmt, damit das Summen nie ganz stillsteht, und ein
+   Sinus eine Oktave darunter vom Sub-Oszillator.
+2. **Ein Schnarren.** Eine Pulswelle, die nur 6,25 % jedes Zyklus oben ist. Ein schmalerer Puls legt mehr Energie in
+   die hohen Teiltöne, darum klingt er dünn und schnarrend. Stimm ihn ein paar Cent über den Sägezahn.
+3. **Ein Filter und etwas Distortion.** Ein Tiefpassfilter hält das Schnarren davon ab, schrill zu werden, und eine
+   Soft-Clip-Distortion macht die Schichten dichter.
+4. **Eine Hüllkurve für Zünden und Ausschalten.** Sie hebt die Tonhöhe, wenn die Taste gedrückt wird, und senkt sie
+   wieder, wenn du loslässt: In *Energy Sword* beginnen die Oszillatoren und der Sub 10 Halbtöne tiefer, und ENV 3
+   hebt sie um 10 zurück. Eine zweite, kurze Hüllkurve öffnet am Anfang einen Stoß weißen Rauschens: das Zischen.
+   Eine Hüllkurve verbindest du mit einem Regler, indem du ihren Tab auf den Regler ziehst ([wie Routen
+   funktionieren](/de/anleitung/modulation-huellkurven-lfo/)).
+5. **Ein LFO für jeden Schwung.** Ein LFO mit eigener Form startet den Schwung mit jeder Note: Tonhöhe und Lautstärke
+   steigen, dann fällt die Tonhöhe schnell.
+
+## Was jeder Regler mit einem Lichtschwert macht
+
+| Du willst | Ändere das | In den Presets unten |
+|---|---|---|
+| Ein tieferes oder höheres Summen | Die Taste, die du spielst | Die Clips spielen G2, etwa 98 Hz |
+| Mehr oder weniger Schnarren | **Gain** von Osc 2, dem schmalen Puls | Ein Puls von 6,25 %, bei der instabilen Klinge 3,125 % |
+| Ein langsameres Zünden | **Attack** von ENV 3, der Hüllkurve der Tonhöhe | 0,3 s, bei der instabilen Klinge 0,45 s |
+| Ein längeres Ausschalten | **Release** von ENV 3 und von ENV 1 | 0,45 s und 0,55 s |
+| Ein längeres Zischen beim Zünden | **Decay** von ENV 2, der Hüllkurve des Rauschens | 0,45 s |
+| Eine dunklere Klinge | **Cutoff** des Filters | **Low 24** bei 4,4 kHz beim Schwert, bei 2,4 kHz bei den Schwüngen und dem Zusammenprall; **Ladder 24** bei 600 Hz bei der instabilen Klinge |
+| Eine wütendere, knisternde Klinge | **Noise** auf *Crackly White*, ein LFO auf **S&H**, der es bewegt, die Distortion auf **Hard clip** | Die instabile Klinge, die verkeilten Klingen |
+| Einen schnelleren oder langsameren Schwung | **Rate** der LFOs, die ihn zeichnen | Ein schneller Schwung dauert 0,32 s, ein schwerer 0,75 s |
+| Einen tieferen Abfall, wenn die Klinge vorbeizieht | Der tiefste Punkt der Form von LFO 4 | Ein schneller Schwung fällt fast 6 Halbtöne, ein schwerer 8,5 |
+
+## Die Teile eines Lichtschwerts, Preset für Preset
+
+Alle acht stammen aus dem kostenlosen Pack [Power-up-, Power-down- und Laserschwert-Sounds
+kostenlos](/de/packs/power-up-power-down-energy-sword-sfx/). Alle außer der instabilen Klinge verwenden dieselben
+Schichten, und jedes bewegt sie auf seine Art. Die Zahlen stammen aus den Einstellungen des jeweiligen Presets.
+
+| Teil | Was sich bewegt | Die Zahlen |
+|---|---|---|
+| Zünden, Summen und Ausschalten, <OpenPreset preset='energy-sword' inline /> | Halte eine Taste: ein Zischen weißen Rauschens, während die Tonhöhe steigt, dann das Summen, solange du hältst. Lass los: Die Tonhöhe fällt, während der Sound ausklingt | Steigt 10 Halbtöne in 0,3 s, fällt 10 Halbtöne in 0,45 s, klingt in 0,55 s aus |
+| Schneller Schwung, <OpenPreset preset='energy-sword-swing-fast' inline /> | Das Summen wird höher, lauter, heller und rauschiger, während die Klinge kommt, dann fällt seine Tonhöhe, wenn sie vorbeizieht, und der Sound wandert nach rechts | 4 Halbtöne hoch in 0,14 s, dann fast 6 hinunter in 80 ms |
+| Schwerer Schwung, <OpenPreset preset='energy-sword-swing-heavy' inline /> | Dasselbe, langsamer und tiefer, und der Sound wandert nach links | 5 Halbtöne hoch, dann 8,5 hinunter in 0,19 s |
+| Zusammenprall, <OpenPreset preset='energy-sword-clash' inline /> | Ein Schwung, der in einen Treffer mündet. Oben im Schwung kommt ein Stoß knisternden Rauschens, dessen Tonhöhe eine Oktave springt, während der Drive der Distortion steigt und das Filter aufgeht; dann ein Rückprall | Der Treffer bei 0,32 s, Drive +6 dB, das Filter etwa 3 Oktaven heller |
+| Verkeilte Klingen, <OpenPreset preset='energy-swords-locked-loop' inline /> | Zwei Summen im Abstand eines Ganztons reiben aneinander, während knisterndes Rauschen 20-mal pro Sekunde auf einen neuen Pegel springt, alles durch eine Hard-Clip-Distortion | G2 und A2; im Pack ein nahtloser Loop von 8 s |
+| Durch Metall schneiden, <OpenPreset preset='energy-sword-cutting-through-metal' inline /> | Solange die Klinge im Metall steckt: mehr Rauschen, das etwa 33-mal pro Sekunde knistert, ein helleres Filter, mehr Drive und ein Summen, das absackt | Etwa 4 s im Metall, das Summen bis zu 1,5 Halbtönen unter seiner Tonhöhe |
+| Geworfen, <OpenPreset preset='energy-sword-thrown' inline /> | Sägezahn, Rauschen und Filter pulsieren 6-mal pro Sekunde, während die Klinge sich drehend von links nach rechts an dir vorbeizieht, und ihre Tonhöhe fällt im Vorbeiflug | Ein Surren von 6 Hz, ein Abfall von 3 Halbtönen |
+| Instabile Klinge, <OpenPreset preset='unstable-energy-sword' inline /> | Eine knurrende Wavetable (*Laser Bite*) mit einem Puls von 3,125 %, einem Filter **Ladder 24** mit viel Drive, knisterndem Rauschen und einer Tonhöhe, die zufällig zittert. Die Klinge stottert beim Zünden | Ihre Oszillatoren sacken in den ersten 0,7 s 4-mal ab; die Tonhöhe springt etwa 28-mal pro Sekunde um bis zu 0,3 Halbtönen |
+
+## Ein Lichtschwert aus Init bauen
+
+<Try title='Ein Summen aus Init' preset='energy-sword'>
+
+1. Lade *Init* (der Kreispfeil neben dem Preset-Namen). Drück <kbd>↓</kbd> oder <kbd>↑</kbd>, bis das Feld links von
+   den Bildschirmtasten C2 zeigt, und halte <kbd>B</kbd>: ein tiefer Sägezahn auf G2. (Auf einem Handy
+   nimm die Pfeile dieses Felds und spiel das G der Bildschirmtasten.)
+2. Schalte Osc 2 mit einem Klick auf seinen Titel ein. Dreh sein **Wave** auf die vorletzte Welle (*Wave 8/9*), einen
+   schmalen Puls, zieh sein **Fine** auf etwa +7, stell sein **Unison** auf 1 und dreh sein **Gain** auf etwa 25 %,
+   die Hälfte des Gain von Osc 1. Halte wieder <kbd>B</kbd>.
+3. Schalte Sub mit einem Klick auf seinen Titel ein und zieh sein **Oct** auf −1.
+4. Schalte das Filter mit einem Klick auf seinen Titel ein, klick auf den Namen seines Typs und wähl **Low 24** unter
+   **Low Pass**. Dreh **Cutoff** auf etwa 2 kHz.
+
+Du solltest ein tiefes, gleichmäßiges Summen mit einem Schnarren darüber hören und darunter einen Sinus eine Oktave
+tiefer. Schalte Osc 2 aus und wieder ein, um zu hören, was das Schnarren beiträgt. Sägezahn und Puls zusammen sind das
+Summen. Das Preset unten fügt die Bewegung hinzu: eine Hüllkurve, die die Tonhöhe hebt, wenn die Klinge zündet, ein
+zischendes Rauschen am Anfang, ein langsames Driften der Tonhöhe, ein schnelles Flattern des Schnarrens und eine
+Soft-Clip-Distortion.
+
+</Try>
+
+<Try title='Langsamer zünden, langsamer ausschalten' preset='energy-sword'>
+
+1. Öffne *Energy Sword* mit der Taste am Ende dieses Kastens. Drück <kbd>↓</kbd> oder <kbd>↑</kbd>, bis das Feld C2
+   zeigt, wie in den Clips. Halte <kbd>B</kbd> zwei Sekunden lang und lass dann los: Die Klinge zündet, summt und geht
+   aus.
+2. Klick auf den Titel von **Noise**, um es auszuschalten, und spiel noch einmal: Das Zischen am Anfang ist weg.
+   Schalte es dann wieder ein.
+3. Klick auf den Tab **ENV 3** und dreh **Attack** von 0,3 s auf etwa 1 s. Spiel noch einmal.
+4. Dreh bei ENV 3 **Release** auf etwa 1,5 s. Klick auf den Tab **ENV 1** und dreh auch sein **Release** auf etwa
+   1,5 s. Halte <kbd>B</kbd> und lass los.
+
+Du solltest hören, wie die Tonhöhe eine ganze Sekunde lang steigt, bevor sich das Summen einpendelt, und das Zischen
+dabei verklingt: ein langsames, schweres Zünden. Sind beide **Release** länger, fällt die Tonhöhe weiter, während der
+Sound ausklingt, sodass die Klinge länger zum Ausgehen braucht, und das Zischen kommt zurück, während die Tonhöhe
+fällt. Lass **Release** von ENV 1 mindestens so lang wie das von ENV 3, sonst ist der Sound weg, bevor seine Tonhöhe
+gefallen ist.
+
+</Try>
+
+<Try title='Ein Schwung ohne seinen Abfall, dann schneller' preset='energy-sword-swing-fast'>
+
+1. Öffne *Energy Sword Swing Fast* mit der Taste am Ende dieses Kastens. Drück <kbd>↓</kbd> oder <kbd>↑</kbd>, bis das
+   Feld C2 zeigt, und drück ein paarmal <kbd>B</kbd>.
+2. Klick auf den Tab **LFO 4**. Seine Form ist die Tonhöhe des Schwungs: Sie beginnt flach, steigt zu einer Spitze,
+   sinkt unter die flache Höhe und kommt dann zurück. Zieh den tiefsten Punkt nach oben, bis er auf einer Höhe mit dem
+   flachen Teil liegt, und spiel noch einmal.
+3. Zieh diesen Punkt wieder nach unten, nahe an den Boden, um den Abfall zurückzuholen.
+4. Klick auf den Tab **LFO 2** und dreh sein **Rate** von 2 s auf etwa 1 s. Mach dasselbe bei **LFO 3** und
+   **LFO 4**. Halte <kbd>B</kbd> drei Sekunden lang.
+
+Ohne den Abfall steigt und schwillt das Summen noch immer an und pendelt sich dann wieder ein: Die Tonhöhe fällt nicht
+mehr, wenn die Klinge vorbeizieht, auch wenn der Sound noch nach rechts wandert. Mit **Rate** auf 1 s bei allen drei
+LFOs dauert der Schwung halb so lang. Solange du die Taste hältst, beginnen die LFOs ihre Form in jedem Zyklus von
+vorn, sodass die Klinge einmal pro Sekunde schwingt.
+
+</Try>
+
+## Einen Lichtschwert-Sound als WAV speichern
+
+Jedes der acht Presets bringt einen kurzen Clip mit. Öffne das Preset, klick auf **Clip** neben dem Bildschirmklavier,
+um die Piano Roll zu öffnen, und dann auf **.wav** in ihrer Kopfzeile. Die Datei enthält den Clip, gespielt mit dem
+Sound in seinem jetzigen Zustand, also auch mit den Reglern, die du geändert hast. (Am Computer gibt es **.wav** auch
+auf der Karte eines Presets im Fenster Presets, aber dort spielt das Preset so, wie es gespeichert wurde.) Der Clip von
+*Energy Sword* ist eine gehaltene Note: Die Klinge zündet, summt und geht aus, alles in einer Datei. Im Exportdialog
+wählst du 16 Bit, 24 Bit oder 32 Bit Float, 44,1 oder 48 kHz und die Länge: **Clip + tail** behält, was nach dem Ende des
+Clips noch klingt, etwa das Release und den Reverb, und **Seamless loop** macht eine Datei, die sich ohne Lücke
+wiederholt. Ein Loop enthält alles, was der Clip spielt, auch Zünden und Ausschalten: Für ein gleichmäßiges Summen
+unter einem Spiel nimm die 8-Sekunden-Loops des Summens aus dem Pack. Alle Schritte stehen in [der Anleitung](/de/anleitung/erste-schritte/#wie-exportiere-ich-einen-clip-als-wav).
+
+## Häufige Fragen
+
+### Darf ich diese Lichtschwert-Sounds in meinem Spiel oder Video verwenden?
+
+Ja. Die Sounds des Packs sind kostenlos und lizenzfrei unter CC0: Du kannst sie in Spielen, Videos und Apps verwenden,
+auch in kommerziellen, ohne Namensnennung.
+
+### Was unterscheidet einen Lichtschwert-Sound von einem Laser-Sound?
+
+Ein Laserschuss ist ein einzelner Treffer: ein heller Ton, dessen Tonhöhe schnell fällt, in einem Bruchteil einer
+Sekunde. Ein Lichtschwert-Sound bleibt: ein tiefes Summen, das anhält, solange die Taste gedrückt ist, und sich vor allem
+dann verändert, wenn sich die Klinge bewegt. Beide nutzen helle Wellen und eine Hüllkurve auf der Tonhöhe. Das Rezept des
+Lasers steht in [Laser-Sound erstellen](/de/sounddesign/laser-sound-erstellen/).
+
+### Muss ich ein Plugin installieren oder einen Synth kaufen?
+
+Nein. Chisper läuft in Chrome, Edge, Firefox oder Safari (16.4 oder neuer), auf einem Computer, einem Chromebook oder
+einem Handy. Zum Spielen, Ändern und Exportieren eines Sounds brauchst du kein Konto.
+
+## Wie geht es weiter?
+
+- Wie Hüllkurven, LFOs und ihre Formen funktionieren, mit mehr Übungen:
+  [Modulation](/de/anleitung/modulation-huellkurven-lfo/).
+- Was die Wellen eines Oszillators sind und wie eine Tabelle den Sound verändert:
+  [Was ist Wavetable-Synthese?](/de/lernen/was-ist-wavetable-synthese/)
+- Hör dir alle Sounds des Packs an, von Power-ups bis zum Laserschwert, und öffne den, der dir gefällt:
+  [Power-up-, Power-down- und Laserschwert-Sounds kostenlos](/de/packs/power-up-power-down-energy-sword-sfx/).
+- Die anderen Sounds, die ein Spiel braucht, Ereignis für Ereignis: [Game-Sounds](/de/sounddesign/game-sounds/).
+- Oder [öffne *Energy Sword* in Chisper](/?preset=07f982b1-8bce-4556-8a17-477d0c564e67&ref=seo-how-to-make-a-lightsaber-sound)
+  und mach die Klinge zu deiner eigenen.
